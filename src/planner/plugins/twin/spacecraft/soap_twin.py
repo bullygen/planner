@@ -83,16 +83,16 @@ def telemetry_rows(result, epoch):
     rows = []
     required = {prefix + axis for prefix, axes in (("coord_", "xyz"), ("quat_", "wxyz")) for axis in axes}
     for kind in ("ephemeris", "telemetry"):
-        path = result.artifacts.get(kind)
+        path = result.native_artifacts.get(kind)
         if path and Path(path).is_file():
             for columns, timestamp, values in iter_table_rows(path):
                 row = {"time_s": (timestamp - start).total_seconds(), "table": kind,
                        **dict(zip(columns[1:], values))}
                 if kind == "ephemeris":
                     if not required.issubset(row):
-                        raise ValueError("ephemeris lacks position or quaternion columns")
+                        raise PlannerError("SOAP_OUTPUT_INVALID", "В эфемеридах отсутствуют координаты или компоненты кватерниона")
                     if not math.isclose(math.hypot(*(row['quat_' + axis] for axis in 'wxyz')), 1., abs_tol=1e-3, rel_tol=0):
-                        raise ValueError("ephemeris quaternion norm differs from one")
+                        raise PlannerError("SOAP_OUTPUT_INVALID", "Норма кватерниона в эфемеридах отличается от единицы")
                 rows.append(row)
     return rows
 
@@ -136,7 +136,7 @@ class SoapTwin:
                             'program_metrics': '../../outer/spacecraft/spacecraft_programs.py',
                             "receiver_groups": '../../../physics/instrumentation/instrument_bands.py',
                             "label_sources": 'telemetry/label_sources.py', "label_contract": '../label_sources.py',
-                            "simulator_request": '../../../ports/simulator.py', "simulator_adapter": 'soap_adapter/adapter.py',
+                            "simulator_request": '../../../domain/simulation/__init__.py', "simulator_adapter": 'soap_adapter/adapter.py',
                             "recovery": 'faults/recovery.py', "recovery_assessment": '../recovery/__init__.py',
                             "named_failures": 'faults/failures.py',
                             "parameter_failures": 'faults/parameter_failures.py', "parameter_sampling": '../failures/parameter_sampling.py',
@@ -377,17 +377,11 @@ class SoapTwin:
         from planner.plugins.twin.spacecraft.radio.reception import ReceiverAdmissions
         reception = (ReceiverAdmissions(schedule, self.receiver_admissions)
                      if self.receiver_admissions is not None else None)
-        from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-        registry, _ = checked_passport(schedule.snapshot)
+        from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, resource_trace
+        prepared = prepare_resources(schedule.snapshot)
         config = schedule.snapshot.config
         from planner.plugins.twin.spacecraft.equipment.wheels import validated_wheel_limits
         limits, wheel_count = validated_wheel_limits(config)
-        from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-        validate_thermal(schedule.snapshot)
-        from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-        validate_battery(schedule.snapshot, registry=registry)
-        from planner.plugins.twin.spacecraft.equipment.hardware import cryocooler_available
-        cryocooler_available(config)
         from planner.plugins.outer.spacecraft.spacecraft_metrics import normalization
         from planner.plugins.outer.spacecraft.spacecraft_metrics import summarize
         program.validate(schedule.snapshot, schedule.goals.get_items())
@@ -410,9 +404,6 @@ class SoapTwin:
             telemetry = []
             output_errors.append(Violation(name="soap-output-invalid", code="1225_SOAP_OUTPUT_INVALID",
                 message="SOAP не дал корректную временную последовательность", observed=str(error)))
-        # L3 КА: импорт ресурcной модели ленивый. Регистрация SOAP-плагина не
-        # навязывает native resource extension пользователю антенного варианта.
-        from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
         from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
         ephemeris = [row for row in telemetry if row["table"] == "ephemeris"]
         errors = [*output_errors, *geometry_trace(schedule, ephemeris)]
@@ -428,10 +419,9 @@ class SoapTwin:
                 orbit = trajectory_from_telemetry(schedule, telemetry, units, max_gap_s=data['max_gap_s'])
                 if trajectory_geometry_hash(orbit) != data['geometry_hash']:
                     raise PlannerError("RECEIVER_TRAJECTORY_MISMATCH", "Повторный расчёт аппарата дал другую траекторию; сопровождение нужно пересчитать")
-        resource_errors, resource_trace, resource_state = spacecraft_resource_trace(schedule, failed_downlinks=failed_links,
-                                                                                    native_telemetry=telemetry,
-                                                                                    receiver_admissions=self.receiver_admissions,
-                                                                                    control_check=self.resource_control_check)
+        resource_errors, samples, resource_state = resource_trace(
+            schedule, prepared, failed_downlinks=failed_links, native_telemetry=telemetry,
+            receiver_admissions=self.receiver_admissions, control_check=self.resource_control_check)
         errors.extend(resource_errors)
         from planner.plugins.twin.spacecraft.faults.dump_feedback import confirm_recovery_execution
         from planner.plugins.twin.spacecraft.faults.dump_feedback import dump_feedback
@@ -442,9 +432,9 @@ class SoapTwin:
         errors.extend(duration_errors)
         realized_durations.update(duration_hints)
         if not result.ok:
-            errors.append(Violation(name="soap-result", code=error_code(f"SOAP_{result.status.value}"),
+            errors.append(Violation(name="soap-result", code=error_code(f"SOAP_{result.status}"),
                                     message="SOAP не подтвердил полное исполнение последовательности",
-                                    observed=[issue.to_dict() for issue in result.issues]))
+                                    observed=result.issues))
         from planner.plugins.twin.spacecraft.equipment.wheels import initial_wheel_violations
         errors.extend(initial_wheel_violations(payload, limits, schedule.snapshot.horizon_s))
         native = [row for row in telemetry if row["table"] == "telemetry"]
@@ -519,7 +509,7 @@ class SoapTwin:
         if schedule.blocks:
             from planner.domain.hierarchy import block_trace_violations
             from planner.physics.telemetry.telemetry_samples import spacecraft_state_samples
-            extra = block_trace_violations(schedule, spacecraft_state_samples(schedule.snapshot, [*telemetry, *resource_trace]))
+            extra = block_trace_violations(schedule, spacecraft_state_samples(schedule.snapshot, [*telemetry, *samples]))
             errors.extend(extra)
             rejected = {action for error in extra for action in error.activity_ids}
             executed = [action for action in executed if action.name not in rejected]
@@ -545,9 +535,9 @@ class SoapTwin:
             # Скорость самого SOAP учитывает собранный им tensor инерции.
             final["angular_velocity_body_rad_s"] = [native[-1][f"omega_{axis}"] for axis in "xyz"]
         output = TwinRunResult(name=f"twin-{schedule.name}", schedule=schedule.clone(), success=not errors,
-                             executed_actions=executed, final_state=final, telemetry=[*telemetry, *resource_trace],
+                             executed_actions=executed, final_state=final, telemetry=[*telemetry, *samples],
                              telemetry_units=units,
-                             feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=resource_trace,
+                             feedback=DynamicConstraintFeedback(name="feedback", violations=errors, resource_profiles=samples,
                                                                 realized_durations=realized_durations),
                              fidelity="F1", provenance={"engine": self.spec.clone(), "seed": seed,
                                                         "soap_result": adapter.capture_result(result, store=self.artifact_store, project_id=self.project_id),

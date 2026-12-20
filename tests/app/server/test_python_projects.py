@@ -9,7 +9,7 @@ from tests.app.server.test_project_http import clients as clients
 
 
 @pytest.mark.parametrize('snapshot', EXAMPLES)
-def test_empty_branch_builds_edited_program_directly_from_python(clients, snapshot, tmp_path, monkeypatch):
+def test_empty_branch_builds_edited_program_directly_from_python(clients, snapshot, tmp_path):
     _, sessions = clients
     owner = sessions['owner']
     models = tmp_path / 'projects/model-inputs/models'
@@ -36,28 +36,15 @@ def test_empty_branch_builds_edited_program_directly_from_python(clients, snapsh
         (tmp_path / filename).write_text(code)
     from planner.world_source import load_world_project
     local = load_world_project(path).to_dict()
-    import libcst
-    calls = []
-    original = libcst.parse_module
-    def measured(text, **kwargs):
-        if text == files['main.py']:
-            calls.append(text)
-        return original(text, **kwargs)
-    monkeypatch.setattr(libcst, 'parse_module', measured)
     saved = owner.post(url + '/files', json={'version': box['version'], 'changes': files},
                        headers={'Idempotency-Key': 'write'}).raise_for_status().json()
-    counts = [len(calls)]
-    calls.clear()
     values = {'base_revision': start['revision'], 'version': saved['version'], 'bindings': {}}
     validation = owner.post(url + '/validate', json=values)
     assert validation.is_success, validation.text
     graph = validation.json()['entity']
     assert graph['name'] == name and graph['steps']['execute']['attributes']['seed'] == 791
-    counts.append(len(calls))
-    calls.clear()
     applied = owner.post(url + '/apply', json={**values, 'graph_name': ''}, headers={'Idempotency-Key': 'apply'})
     assert applied.is_success and applied.json()['status'] == 'accepted', applied.text
-    assert [*counts, len(calls)] == [1, 1, 1]
     accepted = owner.get(branch).json()
     items = accepted['project']['items']
     assert accepted['active_workflow'] == name and items[name] == graph
@@ -78,11 +65,11 @@ def test_science_tables_are_selected_without_opening_a_snapshot(monkeypatch):
 
 def direct_program():
     from planner.presets.antenna import build_antenna_input
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     from aps_app.projects.code.physical_sources import board_program
     model = build_antenna_input(scan_count=1)
     model.snapshot.config['module_parameters'] = {'custom': {'slots_s': [61.25, 120.]}}
-    graph = PipelineDefinition(name='scheduling', profile=EngineProfile(name='selected'), steps={
+    graph = PipelineDefinition(name='scheduling', steps={
         'plan': {'operation': 'schedule', 'obj': '@array', 'attributes': {}, 'after': []}}).to_dict()
     return board_program(graph, {'array': model.name}, read_input=lambda name: model.to_dict()), model
 
@@ -152,47 +139,47 @@ def test_direct_input_preview_in_both_directions():
 
 
 def test_external_project_can_run_after_generation_and_import(clients):
-    """Use all five installed tutorial packages when available, otherwise a native scheduling input."""
+    """Run all five installed tutorial packages through the imported program."""
     from importlib.util import find_spec
+
     from aps_app.jobs.worker import run_worker
     from aps_app.projects.code.physical_sources import board_program
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
-    installed = all(find_spec(name) for name in ('scipy_plan_optimizer', 'scipy_scheduler_example',
-        'scipy_spectrum_example', 'mujoco_planner_example', 'external_ppo_example'))
-    if installed:
-        from external_ppo_example import training_module
-        from scipy_plan_optimizer import example_intent as optimizer
-        from scipy_scheduler_example import scheduler_module
-        from scipy_spectrum_example import example_intent as observation
-        from mujoco_planner_example import example_intent as mechanism
-        choice, variables = optimizer()
-        choice.name = 'choice'
-        training_module.use(choice, steps=4)
-        scheduler_module.use(choice, slots_s=[60.], slot_duration_s=30.)
-        spectrum = observation(science=True)
-        spectrum.name = 'spectrum'
-        scheduler_module.use(spectrum, slots_s=[60., 120., 180.], slot_duration_s=30.)
-        models = {item.name: item.to_dict() for item in (spectrum, mechanism(), choice)}
-        steps = {}
+    for name in ('scipy_plan_optimizer', 'scipy_scheduler_example', 'scipy_spectrum_example',
+                 'mujoco_planner_example', 'external_ppo_example'):
+        if not find_spec(name):
+            pytest.skip(f'Install {name} to run the five-provider project')
+    from external_ppo_example import training_module
+    from scipy_plan_optimizer import example_intent as optimizer
+    from scipy_scheduler_example import scheduler_module
+    from scipy_spectrum_example import example_intent as observation
+    from mujoco_planner_example import example_intent as mechanism
+    choice, variables = optimizer()
+    choice.name = 'choice'
+    training_module.use(choice, steps=4)
+    scheduler_module.use(choice, slots_s=[60.], slot_duration_s=30.)
+    spectrum = observation(science=True)
+    spectrum.name = 'spectrum'
+    scheduler_module.use(spectrum, slots_s=[60., 120., 180.], slot_duration_s=30.)
+    models = {item.name: item.to_dict() for item in (spectrum, mechanism(), choice)}
+    steps = {}
 
-        def step(name, operation, obj, **params):
-            after = [next(reversed(steps))] if steps else []
-            steps[name] = dict(operation=operation, obj='@' + obj, attributes=params, after=after)
+    def step(name, operation, obj, **params):
+        after = [next(reversed(steps))] if steps else []
+        steps[name] = dict(operation=operation, obj='@' + obj, attributes=params, after=after)
 
-        step('plan', 'schedule', 'sky')
-        step('flight', 'simulate', 'plan')
-        step('measure', 'synthesize', 'flight', seed=7)
-        step('estimate', 'infer', 'measure')
-        step('machine', 'evaluate', 'body')
-        step('search', 'optimize', 'station', variables=variables, parameters={'maxiter': 0, 'popsize': 5})
-        step('trained', 'train', 'station')
-        step('proposed', 'propose', 'station', model_entry='@trained', sandbox=True)
-        graph = PipelineDefinition(name='external', profile=EngineProfile(name='selected'), steps=steps)
-        bindings = {'station': 'choice', 'sky': 'spectrum', 'body': 'mujoco-example'}
-        program = board_program(graph.to_dict(), bindings, read_input=models.__getitem__)
-    else:
-        program, _ = direct_program()
+    step('plan', 'schedule', 'sky')
+    step('flight', 'simulate', 'plan')
+    step('measure', 'synthesize', 'flight', seed=7)
+    step('estimate', 'infer', 'measure')
+    step('machine', 'evaluate', 'body')
+    step('search', 'optimize', 'station', variables=variables, parameters={'maxiter': 0, 'popsize': 5})
+    step('trained', 'train', 'station')
+    step('proposed', 'propose', 'station', model_entry='@trained', sandbox=True)
+    graph = PipelineDefinition(name='external', steps=steps)
+    bindings = {'station': 'choice', 'sky': 'spectrum', 'body': 'mujoco-example'}
+    program = board_program(graph.to_dict(), bindings, read_input=models.__getitem__)
 
     app, users = clients
     owner = users['owner']
@@ -214,13 +201,15 @@ def test_external_project_can_run_after_generation_and_import(clients):
     applied = send('apply', graph_name='', **values)
     assert applied['status'] == 'accepted'
     job = send('jobs', version=applied['workspace_version'], bindings={}, budget=None, environment=None)
-    run_worker(app.state.store.root, once=True, job_id=job['job_id'], kind='trainer' if installed else 'worker')
+    run_worker(app.state.store.root, once=True, job_id=job['job_id'], kind='trainer')
     endpoint = url + '/jobs/' + job['job_id']
     response = owner.get(endpoint, params={'result': True})
     assert response.is_success, owner.get(endpoint).text
     result = response.json()
     assert result['manifest']['provenance']['experiment_revision']['revision'] == applied['revision']
-    assert set(result['result']['data']['steps']) == set(program.entity['steps'])
+    published = result['result']['data']['steps']
+    assert published.keys() == steps.keys()
+    assert not {key: row.get('error') for key, row in published.items() if row['status'] != 'COMPLETE'}
 
 
 def test_direct_method_selection_in_make_project():

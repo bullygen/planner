@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from planner.runtime.catalogue.input_forms import InputForm
 from planner.errors import PlannerError
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.plugins.science_channels import validate_channels
 
 
@@ -17,8 +17,7 @@ def analysis_workflow(name, channels, *, seed=None):
         if type(seed) is not int or seed < 0:
             raise PlannerError('SCIENCE_SEED_INVALID', 'seed должен быть неотрицательным целым')
         attributes['seed'] = seed
-    return PipelineDefinition(name=name, profile=EngineProfile(name='processing', outer='', scheduler=''),
-                              fidelity='workflow', repair_limit=0, steps={'analysis':attributes},
+    return PipelineDefinition(name=name, steps={'analysis':attributes},
                               provenance={'step_titles':{'analysis':'Обработка данных'}})
 
 
@@ -55,13 +54,11 @@ def processing_input_form():
         }}
     draft = analysis_workflow('processing-draft', [{'channel_id':'Основной','observation':'ariadna_nominal','science':'workflow_science'}]).to_dict()
     draft['name'] = ''
-    schema = {'type':'object','title':'Обработка результата опыта', 'required':['type','name','profile','steps'],
+    schema = {'type':'object','title':'Обработка результата опыта', 'required':['type','name','steps'],
         'description':'Выберите генератор и обработчик. Номинальные модули проверяют только прохождение workflow.',
         'properties':{
             'type':{'const':'PipelineDefinition','x-hidden':True},
             'name':{**text,'title':'Название обработки'},
-            'profile':{'const':deepcopy(draft['profile']),'x-hidden':True},
-            'repair_limit':{'const':0,'x-hidden':True},'fidelity':{'const':'workflow','x-hidden':True},
             'steps':{'type':'object','title':'Последовательность', 'x-inline':True, 'required':['analysis'],
                      'additionalProperties':False,'properties':{'analysis':step}},
         }}

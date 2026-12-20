@@ -1,5 +1,6 @@
 """Inspect persisted preparation inputs and the graph result after the browser closes."""
 
+from planner.domain import ArtifactRef
 import hashlib
 import json
 import sys
@@ -29,11 +30,11 @@ def verify(directory):
     assert execution['telemetry'][0]['movement']['settle_s'] == expected_settle
     preparation = json.loads((project / 'runs' / report['preparationJob'] / 'request.json').read_text())
     input_ref = preparation['input_project']
-    raw = (project / input_ref['relative_path']).read_bytes()
+    raw = (project / ArtifactRef.from_dict(input_ref).relative_path).read_bytes()
     assert hashlib.sha256(raw).hexdigest() == input_ref['sha256']
     source = json.loads(raw)['items'][preparation['object_name']]
     def read(ref):
-        content = (project / ref['relative_path']).read_bytes()
+        content = (project / ArtifactRef.from_dict(ref).relative_path).read_bytes()
         assert len(content) == ref['size_bytes'] and hashlib.sha256(content).hexdigest() == ref['sha256']
         return content
     bundle = json.loads(read(source['data']['code_ref']))

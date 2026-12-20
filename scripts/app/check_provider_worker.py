@@ -18,7 +18,7 @@ def execute_worker(store, project, api, operation, subject, attributes, receipt,
     submitted = attributes | ({'compute_budget': {'wall_time_s': .01}} if args.budget_failure else {})
     job = jobs.enqueue(project.name, operation, subject.name, submitted, 'reference-contract', project.fingerprint())
     envelope = JobEnvelope.from_dict(jobs.read_request(job))
-    receipt['idempotency_key'] = envelope.idempotency_key
+    receipt['idempotency_key'] = envelope.content_key()
     receipt['executor'] = envelope.provenance['executor']
     api.close()
     run_worker(store.root, kind=job['execution_kind'], once=True, job_id=job['id'])

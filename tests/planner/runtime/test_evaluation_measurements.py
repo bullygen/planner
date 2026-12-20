@@ -1,5 +1,6 @@
 """A25: счётчики на крошечных двойниках контракта, без научной кампании."""
 
+from planner.domain import ArtifactRef
 import json
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -174,7 +175,7 @@ def test_published_receipts_reopen_stream_select_and_detect_corruption(tmp_path,
     with pytest.raises(Exception, match='REPORT_MEASUREMENT_MISSING'):
         reopened.run_task(reopened.project.get_item(evaluation.name), run_name='run', measurement_id='missing', task='evaluation_measurements')
     ref = manifest.provenance['evaluation_measurements']
-    path = store.project_path('measured')/ref['relative_path']
+    path = store.project_path('measured')/ArtifactRef.from_dict(ref).relative_path
     content = path.read_bytes(); path.write_bytes(content.replace(b'"random_seed":123', b'"random_seed":124'))
     with pytest.raises(PlannerError, match='ARTIFACT_CORRUPTED'):
         read_measurement(store, 'measured', ref, evaluation)

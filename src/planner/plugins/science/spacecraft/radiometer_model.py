@@ -43,6 +43,12 @@ def require_memory(observations, parameters, config, *, extra_bytes=0):
             "accounting": "dense-workspace-and-python-payload-reserve; not-measured-peak"}
 
 
+def evaluation_origin(dataset, registry, config, engine):
+    return {'engine': engine.clone(), 'measurement_hash': dataset.provenance['measurement_hash'],
+            'parameter_registry_hash': registry.content_hash, 'demonstration': registry.demonstration,
+            'data_location': config['data_location'], 'validity_scope': 'science_evaluated', 'hardware_certified': False}
+
+
 def additive_covariance(noise, rows, config):
     """Select the declared joint covariance; never diagonalize correlated calibration."""
     if noise["type"] == "independent":

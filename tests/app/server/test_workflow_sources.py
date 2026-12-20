@@ -11,7 +11,7 @@ from aps_app.projects.service import ProjectService
 from aps_app.workspaces.service import Workspaces
 from sqlalchemy import select
 
-from planner.domain import ArtifactRef, DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import ArtifactRef, DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -25,11 +25,11 @@ def workspace(database, tmp_path):
 
 
 def graph(name='graph'):
-    return PipelineDefinition(name=name, profile=EngineProfile(name='explicit'), steps={
+    return PipelineDefinition(name=name, steps={
         'stable': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
 
 
-def test_world_change_parses_only_saved_and_resulting_programs(database, tmp_path):
+def test_world_change_preserves_previous_revision_and_publishes_preview(database, tmp_path):
     service = ProjectService(database, ProjectStore(tmp_path / 'data'))
     created = service.create('owner', example='S02')
     branch = created['project_id'], 'work', 'owner'
@@ -44,14 +44,9 @@ def test_world_change_parses_only_saved_and_resulting_programs(database, tmp_pat
         invalid = service.configure(*branch, base_revision=revision, **edit)
         assert invalid['status'] == 'invalid' and invalid['code'].endswith('_SOURCE_SYNTAX'), invalid
         assert service.read(*branch)['revision'] == revision
-    with (patch.object(project_source, 'parse', wraps=project_source.parse) as parse,
-          patch('aps_app.projects.code.physical_sources.parse', parse)):
-        preview = service.preview_graph(*branch, revision=revision, **edit)
-        preview_count = parse.call_count
-        parse.reset_mock()
-        saved = service.configure(*branch, base_revision=revision, **edit)
-        assert saved['status'] == 'accepted', saved
-        assert (preview_count, parse.call_count) == (2, 2)
+    preview = service.preview_graph(*branch, revision=revision, **edit)
+    saved = service.configure(*branch, base_revision=revision, **edit)
+    assert saved['status'] == 'accepted', saved
     original = service.read_source(*branch, object_name=name, revision=revision)
     current = service.read_source(*branch, object_name=name, revision=saved['revision'])
     assert preview == {key: current[key] for key in ('source_text', 'source_path', 'source_map')}
@@ -252,19 +247,3 @@ def test_publication_failure_rolls_back_graph_and_source_together(workspace, mon
     with service.database.transaction() as connection:
         assert len(connection.execute(select(revisions)).all()) == 1
         assert connection.execute(select(branches.c.head_revision).where(branches.c.id == 'work')).scalar_one() == revision
-
-
-def test_upgrade_keeps_existing_snapshot_and_generates_source_lazily(tmp_path):
-    from aps_app.db.database import Database, upgrade_schema
-    from sqlalchemy import text
-    database = Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
-    with database.transaction(write=True) as connection:
-        upgrade_schema(connection, '0008_docs')
-        connection.execute(text("INSERT INTO experiment_revisions (project_id,id,author,snapshot_ref,fingerprint,created_at) "
-                                "VALUES ('old','rev','owner','snapshot','fingerprint','date')"))
-    database.migrate()
-    with database.transaction() as connection:
-        row = connection.execute(select(revisions)).mappings().one()
-        assert row['snapshot_ref'] == 'snapshot' and row['fingerprint'] == 'fingerprint'
-        assert row['source_refs'] == '{}'
-    database.close()

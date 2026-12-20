@@ -154,7 +154,7 @@ def test_legacy_ids_csrf_and_path_guards(clients):
 def test_http_revision_queue_worker_result_and_legacy_job_protection(clients):
     from aps_app.jobs.worker import run_worker
 
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     app, sessions = clients
     owner, stranger = sessions['owner'], sessions['stranger']
     created = owner.post('/api/v1/projects', json={}).json()
@@ -162,7 +162,7 @@ def test_http_revision_queue_worker_result_and_legacy_job_protection(clients):
     url = '/api/v1/projects/' + project
     assert owner.post(url + '/branches', json={'revision': revision, 'branch_id': 'work'}).status_code == 200
     data = {'type': 'DataProduct', 'name': 'input', 'format_id': 'test', 'data': {'value': 4}}
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     for item in (data, graph):
         accepted = owner.post(url + '/branches/work/configure', json={'base_revision': revision, 'entity': item})

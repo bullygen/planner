@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 import uvicorn
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.storage.local_project_store import atomic_json
 from aps_app.jobs.worker import run_worker
 
@@ -44,7 +44,6 @@ def baseline(app, connection, directory):
     svc.fork(project, revision, "baseline", actor, request_key="baseline-branch")
     graph = PipelineDefinition(
         name="read-settings",
-        profile=EngineProfile(name="read"),
         steps={"read": {"operation": "inspect", "obj": "@input", "get": "data"}},
     )
     for item in (

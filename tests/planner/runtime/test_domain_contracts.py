@@ -11,23 +11,20 @@ from planner.domain import DataProduct, EngineProfile, MissionProject, ModelSnap
 from planner.domain.content import content_identity
 from planner.domain.rules.goal_references import rebind_goal_parameters
 from planner.errors import PlannerError
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.ports.operation import object_schema
 from planner.storage.local_project_store import ProjectStore
 from planner.storage.payloads import externalize, hydrate
 
 
 def test_new_data_format_uses_same_msb_type_and_task_dispatch():
-    class Normalize(ProjectTask):
-        TASK = 'normalize_test_data'
-        INPUT_FORMATS = {'dataproduct': ('laboratory-readings-1.0',)}
-        PARAMETERS_SCHEMA = object_schema({'scale': {'type': 'number', 'exclusiveMinimum': 0}}, required=('scale',))
-        RESULT_TYPES = (DataProduct,)
-
-        def run_dataproduct(self, obj, attributes):
-            result = obj.clone()
-            result.data['readings'] = [value / attributes['scale'] for value in obj.data['readings']]
-            return self.keep(result)
+    @project_task('normalize_test_data', (DataProduct,), (DataProduct,),
+        input_format_variants={'DataProduct': ('laboratory-readings-1.0',)},
+        parameters_schema=object_schema({'scale': {'type': 'number', 'exclusiveMinimum': 0}}, required=('scale',)))
+    def Normalize(task, obj, attributes):
+        result = obj.clone()
+        result.data['readings'] = [value / attributes['scale'] for value in obj.data['readings']]
+        return task.keep(result)
 
     product = DataProduct(name='input', format_id='laboratory-readings-1.0',
         data={'readings': [4., 8.]}, data_schema={'type': 'object', 'required': ['readings'],
@@ -35,11 +32,12 @@ def test_new_data_format_uses_same_msb_type_and_task_dispatch():
     planner = MissionPlanner(MissionProject(name='generic'),
         plugins=(ApplicationPlugin(name='test', tasks=(Normalize,)),))
     planner.project.add_item(product)
-    result = planner.run_task(product, task=Normalize.TASK, scale=2.)
+    result = planner.run_task(product, task=Normalize.name, scale=2.)
     assert type(result) is DataProduct and result.data['readings'] == [2., 4.]
     assert product.data['readings'] == [4., 8.]
     assert DataProduct.from_dict(result.to_dict()).to_dict() == result.to_dict()
-    assert planner.get_catalogue()['tasks'][Normalize.TASK]['input_formats'] == Normalize.INPUT_FORMATS
+    assert planner.get_catalogue()['public_operations'][Normalize.name]['input_format_variants'] == {
+        'DataProduct': ('laboratory-readings-1.0',)}
     with pytest.raises(ValueError):
         DataProduct(name='bad', format_id='laboratory-readings-1.0', data={'readings': ['bad']}, data_schema=product.data_schema)
     with pytest.raises(ValueError):
@@ -48,17 +46,17 @@ def test_new_data_format_uses_same_msb_type_and_task_dispatch():
 
 def test_function_tasks_publish_and_read_through_run_task(tmp_path):
     from runpy import run_path
-    from planner.ports.tasks import project_task
     from planner.runtime.source_version import registry_manifest
 
-    @project_task('sample', ('missionproject',), (DataProduct,))
+    @project_task('sample', (MissionProject,), (DataProduct,))
     def sample(context, obj, attributes):
         return context.keep(DataProduct(name='sample', format_id='sample', data={'reading': 42}))
 
     module = tmp_path / 'measure.py'
-    module.write_text("""from planner.ports.tasks import project_task
+    module.write_text("""from planner.domain import DataProduct
+from planner.ports.tasks import project_task
 
-@project_task('read', ('dataproduct',), (dict,), read_only=True)
+@project_task('read', (DataProduct,), (dict,), read_only=True)
 def read(context, obj, attributes):
     return {'reading': obj.data['reading']}
 """)
@@ -67,7 +65,7 @@ def read(context, obj, attributes):
     with MissionPlanner(MissionProject(name='lab'), plugins=(plugin,)) as planner:
         result = planner.run_task(planner.project, task='sample')
         assert planner.run_task(result, task='read') == {'reading': 42}
-        assert planner.get_catalogue()['tasks']['read']['read_only']
+        assert planner.get_catalogue()['public_operations']['read']['side_effect_class'] == 'read'
         before = registry_manifest(planner.registry)['providers']['lab']['tasks']
         module.write_text(module.read_text().replace("obj.data['reading']", "0"))
         after = registry_manifest(planner.registry)['providers']['lab']['tasks']

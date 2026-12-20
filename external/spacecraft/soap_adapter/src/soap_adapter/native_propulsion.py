@@ -156,13 +156,13 @@ def patch_propulsion(source_dir):
     # Эти четыре файла base patch не меняет: exact upstream identity обязательна.
     for name, sha in expected.items():
         if hashlib.sha256(originals[name]).hexdigest() != sha:
-            raise RuntimeError("SOAP propulsion patch: неверный upstream " + name)
+            raise RuntimeError("2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP propulsion patch: неверный upstream " + name)
     texts = {name: raw.decode().replace("\r\n", "\n") for name, raw in originals.items()}
 
+    from soap_adapter.native_patches import replace_checked
+
     def replace(name, before, after, count=1):
-        if texts[name].count(before) != count:
-            raise RuntimeError("SOAP propulsion patch: изменился контекст " + name + ": " + before[:60])
-        texts[name] = texts[name].replace(before, after)
+        texts[name] = replace_checked(texts[name], before, after, count=count)
 
     replace("satellite.cpp", '#include "stdafx.h"', '#include "stdafx.h"\n#include "Highs.h"')
     begin = texts["satellite.cpp"].index("void Satellite::setThrustersMomentum(")
@@ -191,8 +191,8 @@ def patch_propulsion(source_dir):
     start = texts["input.cpp"].index('if (control_systems.isMember("pulse_engines")')
     end = texts["input.cpp"].index('if (control_systems.isMember("correction_engines")', start)
     block = texts["input.cpp"][start:end]
-    block = block.replace('mass = thr[i]["mass"].asDouble();', 'mass = thr[i]["propellant_mass_kg"].asDouble();')
-    block = block.replace('total_mass += mass;', '''const double max_thrust = thr[i]["max_thrust_n"].asDouble();
+    block = replace_checked(block, 'mass = thr[i]["mass"].asDouble();', 'mass = thr[i]["propellant_mass_kg"].asDouble();')
+    block = replace_checked(block, 'total_mass += mass;', '''const double max_thrust = thr[i]["max_thrust_n"].asDouble();
                         if (!thr[i].isMember("propellant_mass_kg") || !std::isfinite(mass) || mass < 0
                             || !std::isfinite(limits.norm()) || limits.norm() <= 0
                             || !std::isfinite(max_thrust) || max_thrust <= 0)

@@ -8,7 +8,9 @@ import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
-from planner.ports.schema import finite_number
+from planner.plugins.experiment.forms.inputs import enum_field, kind_variants, number
+from planner.ports.schema import checked_repair_limit, finite_number
+from planner.runtime.engines.optimization import optimizer_contract, optimizer_parameters
 
 DESIGN_DOMAIN = "system-design"
 DESIGN_KEY = "system_design"
@@ -31,6 +33,153 @@ PARAMETER_POLICY = {
     "profile_path": ['snapshot', "profile"],
     "module_roles": ["twin", "observation", "science"],
 }
+
+
+def design_schema():
+    """Численные пути выбираются из существующих входов; настройки движка — из каталога."""
+    text = {"type": "string", "minLength": 1, "pattern": r"\S"}
+    variable = {
+        "type": "object",
+        "title": "Изменяемая величина",
+        "additionalProperties": False,
+        "required": ["name"],
+        "x-discriminator": "kind",
+        "properties": {
+            "name": {**text, "title": "Имя величины в результате"},
+            "kind": enum_field(
+                "Что выбирать",
+                {
+                    "parameter": "Значение параметра",
+                    "participant": "Участие прибора в наблюдении",
+                },
+                default="parameter",
+            ),
+            "targets": {
+                "type": "array",
+                "title": "Связанные поля",
+                "minItems": 1,
+                "x-inline": True,
+                "x-keep-minimum": True,
+                "items": {
+                    "type": "object",
+                    "title": "Поле",
+                    "x-inline": True,
+                    "additionalProperties": False,
+                    "required": ["path"],
+                    "properties": {
+                        "input_ref": {
+                            **text,
+                            "title": "Где менять параметр",
+                            "x-empty-label": "Программа опыта",
+                            "x-options-from": {"path": ["data", "model_bindings"], "value": "input_ref"},
+                        },
+                        "path": {
+                            "type": "array",
+                            "title": "Параметр",
+                            "minItems": 1,
+                            "items": {"type": ["string", "integer"]},
+                            "x-parameter-path": {
+                                "system_path": ["data"],
+                                "input_field": "input_ref",
+                                "policy": deepcopy(PARAMETER_POLICY),
+                            },
+                        },
+                    },
+                },
+            },
+            "bounds": {
+                "type": "array",
+                "title": "Диапазон значений",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {"type": "number"},
+                "prefixItems": [
+                    number("Нижняя граница"),
+                    number("Верхняя граница"),
+                ],
+            },
+            "step": number("Шаг допустимых значений", exclusiveMinimum=0),
+            "component_id": {
+                **text,
+                "title": "Прибор",
+                "x-options-from": {
+                    "path": ["data", "components"],
+                    "value": "id",
+                    "label": "title",
+                    "where": {"field": "roles", "contains": "instrument"},
+                },
+            },
+            "observation_ids": {
+                "type": "array",
+                "title": "Наблюдения с выбираемым участием",
+                "minItems": 1,
+                "uniqueItems": True,
+                "description": "Без списка — все наблюдения с этим прибором.",
+                "items": {
+                    **text,
+                    "title": "Наблюдение",
+                    "x-options-from": {"path": ["data", "observations"], "value": "id"},
+                },
+            },
+        },
+        "oneOf": kind_variants(
+            {"parameter": ["targets", "bounds"], "participant": ["component_id"]},
+            optional={"parameter": ["step"], "participant": ["observation_ids"]},
+        ),
+    }
+    return {
+        "type": "object",
+        "title": "Подбор вариантов опыта",
+        "additionalProperties": False,
+        "description": "Каждый вариант заново проходит планирование и выбранные физические модели. Используются общие критерии состава; одна модель без общих критериев использует свои. Исходные входы сохраняются.",
+        "required": ["variables"],
+        "x-module-settings": {
+            "kind": "outer",
+            'domain': DESIGN_DOMAIN,
+            "engine": "engine",
+            "parameters": "parameters",
+            "mode": "mode",
+        },
+        "properties": {
+            "engine": {**text, "title": "Алгоритм поиска", "default": "nsga"},
+            "mode": enum_field(
+                "Результат поиска",
+                {
+                    "pareto": "Компромиссы между критериями",
+                    "extrema": "Лучший вариант по каждому критерию",
+                },
+                default="pareto",
+            ),
+            "variables": {
+                "type": "array",
+                "title": "Что изменять",
+                "minItems": 1,
+                "x-unique-key": "name",
+                "items": variable,
+            },
+            "parameters": {"type": "object", "title": "Настройки алгоритма", "default": {}},
+            "repair_limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "title": "Предел исправлений расписания",
+                "default": 3,
+            },
+        },
+    }
+
+
+def validate_design_settings(planner, settings):
+    """Проверить движок и бюджет до привязки физических входов."""
+    if not isinstance(settings, dict) or settings.keys() - design_schema()["properties"].keys():
+        raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
+    engine = planner.registry.get("outer", settings.get("engine", "nsga"))
+    mode = settings.get("mode", "pareto")
+    modes = optimizer_contract(engine)
+    if DESIGN_DOMAIN not in engine.spec.domains or mode not in ("pareto", "extrema") or mode not in modes:
+        raise PlannerError("SYSTEM_DESIGN_INVALID", "Модуль не поддерживает выбранный поиск по составу")
+    optimizer_parameters({"parameters": settings.get("parameters", {})}, modes[mode])
+    checked_repair_limit(settings.get("repair_limit", 3))
 
 
 def _fail(message, **details):
@@ -76,46 +225,25 @@ def parameter_target(system, inputs, target):
 
 def normalize_variables(system, inputs, variables):
     """Проверить диапазоны, типы и непересекающиеся назначения перед поиском."""
-    if not isinstance(variables, list) or not variables:
-        _fail("Объявите хотя бы одну переменную поиска")
+    from jsonschema import Draft202012Validator
+    if not Draft202012Validator(design_schema()["properties"]["variables"]).is_valid(variables):
+        _fail("Задайте переменные с именем, допустимым диапазоном и назначением")
     result, names, paths, participants = [], set(), set(), set()
     observations = {row["id"]: row for row in system["observations"]}
     for raw in variables:
-        if not isinstance(raw, dict) or set(raw) - {
-            "name",
-            "kind",
-            "bounds",
-            "step",
-            "targets",
-            "component_id",
-            "observation_ids",
-        }:
-            _fail("Неизвестные поля переменной поиска")
         spec = deepcopy(raw)
         name, kind = spec.get("name"), spec.get("kind", "parameter")
-        if not isinstance(name, str) or not name.strip() or name in names:
+        if name in names:
             _fail("Имена переменных должны быть разными и непустыми")
         names.add(name)
         spec["kind"] = kind
         if kind == "participant":
-            if "targets" in spec or "step" in spec or spec.get("bounds", [0, 1]) != [0, 1]:
-                _fail("Выбор участника имеет только два состояния: 0 и 1")
             component = spec.get("component_id")
             ids = spec.get(
                 "observation_ids",
                 [key for key, row in observations.items() if component in row["instrument_ids"]],
             )
-            if (
-                not isinstance(component, str)
-                or not isinstance(ids, list)
-                or not ids
-                or any(not isinstance(key, str) for key in ids)
-                or len(ids) != len(set(ids))
-                or any(
-                    key not in observations or component not in observations[key]["instrument_ids"]
-                    for key in ids
-                )
-            ):
+            if not ids or any(key not in observations or component not in observations[key]["instrument_ids"] for key in ids):
                 _fail("Выбирать можно участника, уже объявленного в указанных наблюдениях")
             for identity in ids:
                 pair = identity, component
@@ -123,12 +251,8 @@ def normalize_variables(system, inputs, variables):
                     _fail("Две переменные меняют одного участника одного наблюдения")
                 participants.add(pair)
             spec.update(type="bool", bounds=[0, 1], observation_ids=ids)
-        elif kind == "parameter":
-            if "component_id" in spec or "observation_ids" in spec:
-                _fail("Численный параметр задаётся через targets")
-            targets = spec.get("targets")
-            if not isinstance(targets, list) or not targets:
-                _fail("У переменной должен быть хотя бы один параметр")
+        else:
+            targets = spec["targets"]
             types = set()
             for target in targets:
                 _, value = parameter_target(system, inputs, target)
@@ -144,23 +268,16 @@ def normalize_variables(system, inputs, variables):
                 if spec.get("bounds", [0, 1]) != [0, 1] or "step" in spec:
                     _fail("Логический параметр имеет только состояния 0 и 1")
                 spec["bounds"] = [0, 1]
-            bounds = spec.get("bounds")
-            if (
-                not isinstance(bounds, list)
-                or len(bounds) != 2
-                or any(not finite_number(v) for v in bounds)
-                or bounds[0] >= bounds[1]
-            ):
+            bounds = spec["bounds"]
+            if any(not finite_number(v) for v in bounds) or bounds[0] >= bounds[1]:
                 _fail("Укажите конечные нижнюю и верхнюю границы")
             step = spec.get("step")
-            if step is not None and (not finite_number(step) or step <= 0):
-                _fail("Шаг параметра должен быть положительным конечным числом")
+            if step is not None and not finite_number(step):
+                _fail("Шаг параметра должен быть конечным числом")
             if spec["type"] == "int":
                 if any(int(v) != v for v in bounds) or step is not None and int(step) != step:
                     _fail("Целому параметру нужны целые границы и шаг")
                 spec.setdefault("step", 1)
-        else:
-            _fail("Неизвестный вид переменной", kind=kind)
         result.append(spec)
     return result
 

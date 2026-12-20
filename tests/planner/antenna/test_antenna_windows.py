@@ -19,21 +19,12 @@ def program():
     return intent
 
 
-def test_automatic_windows_have_small_matrices_and_unchanged_epoch(monkeypatch):
-    from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-    init = AntennaTwin.__init__
-    models = []
-
-    def track(model):
-        models.append(model)
-        init(model)
-
-    monkeypatch.setattr(AntennaTwin, '__init__', track)
+def test_automatic_windows_have_small_matrices_and_unchanged_epoch():
     intent = program()
     original = intent.to_dict()
     plan = AntennaWindowScheduler().plan(intent)
     require_checked(plan)
-    assert len(models) == 1
+    assert plan.diagnostics["dynamic_twin"]["name"] == "antenna"
     assert plan.snapshot.epoch_utc == intent.snapshot.epoch_utc
     assert plan.snapshot.horizon_s == 420. and len(plan.actions) == 3
     assert plan.diagnostics["antenna_windows"]["status"] == "REFINED"
@@ -60,7 +51,8 @@ def test_public_resume_preserves_last_confirmed_prefix_on_future_outage(monkeypa
     assert 120. in horizons
     first_record = first.schedule.actions[0].to_dict()
     second = planner.run_task(MissionProgress.from_dict(first.to_dict()), task='refine_mission')
-    assert second.processed_window_ids == ["antenna-0000", "antenna-0001"]
+    assert second.last_attempt is None
+    assert [row["window_id"] for row in second.history] == ["antenna-0000", "antenna-0001"]
     assert {**first_record, "locked": True} == second.schedule.actions[0].to_dict()
     failed = planner.run_task(second, task='refine_mission')
     assert failed.status == "REPAIR_REQUIRED" and failed.schedule.to_dict() == second.schedule.to_dict()
@@ -78,7 +70,7 @@ def test_ambiguous_assignment_requires_temporal_decision_and_budget_is_prealloca
         allocate_antenna(intent, window_duration_s=120.)
     intent.decisions["preferred_starts_s"]["scan-0"] = 200.
     allocation = allocate_antenna(intent, windows=explicit)
-    assert allocation.assignments["antenna-0000"] == ["scan-0"]
+    assert allocation.windows[0]["goal_ids"] == ["scan-0"]
     with pytest.raises(PlannerError, match="COMPUTE_BUDGET"):
         allocate_antenna(intent, window_duration_s=5., max_windows=2)
     intent.snapshot.config["max_gds_grid_cells"] = 20

@@ -38,7 +38,7 @@ def test_standalone_check_catches_the_same_recorder_overflow_as_execution(monkey
     for result in (checked, check_schedule(structural, dynamics=True)):
         assert result.status == 'INFEASIBLE' and result.checked_hash is None
         assert [v.to_dict() for v in result.violations] == [v.to_dict() for v in execution.feedback.violations]
-        assert result.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
+        assert result.diagnostics['dynamic_twin']['name'] == 'antenna'
 
 
 class BoundScheduler:
@@ -82,8 +82,8 @@ def context():
     project.add_item(intent)
     planner = MissionPlanner(project, registry=registry)
     # The template registry is not the mutable state owned by this project/run.
-    return (planner, intent, planner.registry.get('twin', twin.spec.plugin_id),
-            planner.registry.get('scheduler', scheduler.spec.plugin_id))
+    return (planner, intent, planner.registry.get('twin', twin.spec.name),
+            planner.registry.get('scheduler', scheduler.spec.name))
 
 
 def test_plan_check_and_repair_bind_the_same_selected_twin_without_mutating_registry():

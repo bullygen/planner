@@ -8,23 +8,13 @@ from planner.errors import PlannerError
 from planner.physics.instrumentation.spectral_line import gaussian_channels
 from planner.physics.statistics.linear_gaussian import root_information
 from planner.plugins.science.label_sources import declare
-from planner.plugins.science.spacecraft import radiometer_model as model
-from planner.plugins.science.spacecraft.reduction.reference_subtraction import pair_rows
+from planner.plugins.science.spacecraft import measured_value, radiometer_model as model
+from planner.plugins.science.spacecraft.reduction.reference_subtraction import pair_rows, reference_fields
 from planner.ports.runtime_budget import check_budget
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
 FORMAT = 'single-dish-channel-spectrum-1.0'
-UNKNOWN = {'0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN', '0856_PARAMETER_NOT_FOUND'}
-
-
-def _value(registry, name, unit):
-    try:
-        return registry.get(name).require_value(unit)
-    except PlannerError as error:
-        if error.code not in UNKNOWN:
-            raise
-        return None
 
 
 def _window(spec, snapshot, bandwidth):
@@ -61,12 +51,12 @@ def measure(config, registry, snapshot, goals, rows, parameters, truth, excluded
     if (any(b != band for _, b in parameters) or target not in sources or set(spec['slope_parameters']) != sources
             or any(p['band'] != band for p in config.get('on_off_pairs', []))):
         raise PlannerError('SPECTRUM_BAND_INVALID', 'Задайте одну полосу, источник линии и наклон континуума каждого направления')
-    bandwidth = _value(registry, config['receivers'][band]['bandwidth'], 'Hz')
-    profile = [_value(registry, spec[key], unit) for key, unit in (
+    bandwidth = measured_value(registry, config['receivers'][band]['bandwidth'], 'Hz')
+    profile = [measured_value(registry, spec[key], unit) for key, unit in (
         ('amplitude_parameter','Jy'), ('center_parameter','Hz'), ('sigma_parameter','Hz'))]
     if any(v is not None and v <= 0 for v in profile[1:]):
         raise PlannerError('SPECTRUM_PROFILE_INVALID', 'Частота и стандартное отклонение линии должны быть положительными')
-    slopes = {name: _value(registry, key, 'Jy') for name, key in spec['slope_parameters'].items()}
+    slopes = {name: measured_value(registry, key, 'Jy') for name, key in spec['slope_parameters'].items()}
     usable = []
     for row in rows:
         name = row['target_id']
@@ -116,9 +106,7 @@ def measure(config, registry, snapshot, goals, rows, parameters, truth, excluded
         if off is not None:
             ref = usable[off]
             operator[i, off] = -1.
-            record.update(reference_observation_id=ref['observation_id'], reference_goal_id=ref['goal_id'],
-                          reference_target_id=ref['target_id'], reference_exposure_s=ref['exposure_s'],
-                          reference_usable_intervals_s=ref['usable_intervals_s'])
+            record.update(reference_fields(ref))
         record['parameter_index'] = group
         records.append(record)
     spectra = operator @ np.asarray(samples).reshape(len(usable), channels) @ response.T
@@ -232,9 +220,7 @@ def infer(dataset, config, registry, engine):
     result = ScienceEvaluation(name='science-'+dataset.name, metrics=metrics, metric_units=units, inference=fit,
         fidelity=dataset.fidelity, applicability=[config['measurement_assumptions'], 'Local linearized covariance at fitted parameters',
             'Receiver-frame frequency; no Doppler correction or line detection probability'],
-        provenance={'engine':engine.clone(), 'schedule_hash':dataset.schedule_hash, 'measurement_hash':dataset.provenance['measurement_hash'],
-                    'parameter_registry_hash':registry.content_hash, 'demonstration':registry.demonstration,
-                    'data_location':config['data_location'], 'validity_scope':'science_evaluated', 'hardware_certified':False})
+        provenance=model.evaluation_origin(dataset, registry, config, engine))
     return declare(result, dataset, producer='single_dish.spectral_line_fit', kind='validated_science_outcome',
                    information=('covariance','formal_sigma'), quality=('estimate',), information_kind='fast_estimate',
                    overrides={k:'fast_estimate' for k in metrics if '_sigma_' in k})

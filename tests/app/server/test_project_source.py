@@ -63,7 +63,7 @@ def test_free_code_and_multiple_files_are_never_executed(tmp_path):
     lambda text: text.replace("system = project.get_item('user-program')", "system = project.get_item('user-program')\n    if option:\n        system = other"),
 ])
 def test_unsupported_or_ambiguous_code_stays_out_of_the_graph(replace):
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
         parse(manifest(), {'main.py': replace(tutorial())})
 
 
@@ -317,13 +317,19 @@ def test_only_main_declares_a_project():
 @pytest.mark.parametrize('code', list(EXAMPLES))
 def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path):
     """Trace real Python execution, including the references inside the two training pipelines."""
+    import gzip
+    import json
     import runpy
     from types import SimpleNamespace
     from aps_app.projects.inputs.examples import load
     from aps_app.projects.code.physical_sources import board_program
     from aps_app.projects.code.embedded import read_manifest
 
+    from aps_app.projects.code.physical_sources import source_inputs
+
     _, snapshot, source = load(code)
+    with gzip.open(Path('tests/app/fixtures/benchmarks') / (code + '.json.gz')) as stream:
+        benchmark = json.load(stream)['project']['items']
 
     class Value(str):
         def __getitem__(self, key):
@@ -337,7 +343,9 @@ def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path)
         module = runpy.run_path(str(tmp_path / 'main.py'))
         from planner.client.project_inputs import create_project
         project = create_project(module['run_experiment'])
-        assert project.to_dict()['items'] == snapshot['project']['items']
+        assert source_inputs(parsed)[0] == project.to_dict()['items'] == snapshot['project']['items']
+        for target in parsed.bindings.values():
+            assert project.get_item(target).to_dict() == benchmark[target]
         trace = {}
         order = iter(parsed.source_map)
         aliases = {name: alias for alias, name in parsed.bindings.items()}
@@ -357,11 +365,19 @@ def test_executed_calls_match_the_board_before_and_after_editing(code, tmp_path)
         outputs = module['run_experiment'](Recorder(), SimpleNamespace(get_item=item))
         assert outputs == tuple('@' + key for key in expected['provenance']['python_return'])
         assert trace == expected['steps']
+        assert outputs[:2] == ('@check', '@execute')
+        if code != 'S05':
+            assert outputs[3] == '@estimate'
 
     verify(source['files'], source['entity'])
     changed = deepcopy(source['entity'])
     changed['steps']['execute']['attributes']['seed'] = 106
     edited = patch(source['manifest'], source['files'], changed)
     verify(edited.files, changed)
-    generated = board_program(changed, source['bindings'], read_input=snapshot['project']['items'].__getitem__)
-    verify(generated.files, changed)
+    for graph in (source['entity'], changed):
+        generated = board_program(graph, source['bindings'], read_input=benchmark.__getitem__)
+        assert max(map(len, generated.text.splitlines())) <= 120
+        if code in ('S04', 'S05', 'S09'):
+            world = generated.files['world.py']
+            assert "spacecraft='body'" in world and "roles=['carrier', 'receiver']" in world
+        verify(generated.files, graph)

@@ -3,7 +3,7 @@
 import pytest
 
 from planner import MissionPlanner
-from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.domain import DataProduct, MissionProject, PipelineDefinition
 from planner.errors import PlannerError
 from planner.operations.workflow import PlannerOperation
 from planner.ports.operation import OperationDescriptor
@@ -45,7 +45,6 @@ def test_standalone_contract_is_rejected_before_pipeline_dispatch():
     plugin = ApplicationPlugin(name='lab', version='1.0', operations=((Bounded, contract),))
     project = MissionProject(name='standalone')
     project.add_item(DataProduct(name='input', format_id='plain'))
-    definition = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-        steps={'nested': {'operation': 'lab__bounded', 'obj': '@input'}})
+    definition = PipelineDefinition(name='graph', steps={'nested': {'operation': 'lab__bounded', 'obj': '@input'}})
     with MissionPlanner(project, plugins=(plugin,)) as planner, pytest.raises(PlannerError, match='PIPELINE_OPERATION'):
         validate_pipeline(planner, definition, bindings={'input': 'input'})

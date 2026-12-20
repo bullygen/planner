@@ -37,7 +37,7 @@ def _context(plan, program):
 
 def _size(content):
     if not isinstance(content, bytes) or len(content) > MAX_SCHEDULE_BYTES:
-        raise PlannerError('INPUT_INVALID', 'Нужен файл расписания JSON до 4 МиБ')
+        raise PlannerError('SCHEDULE_DOCUMENT_LIMIT', 'Нужен файл расписания JSON до 4 МиБ')
 
 
 def _validate(plan, source, changes, movable, blocks):
@@ -48,11 +48,11 @@ def _validate(plan, source, changes, movable, blocks):
     names = {a.name for a in plan.actions}
     if any(c['action_id'] in names or 'goal_id' in c['insert'] and c['insert']['goal_id'] not in plan.goals.items
            for c in changes if 'insert' in c):
-        raise PlannerError('INPUT_INVALID', 'Выберите цель этого плана и свободное имя действия')
+        raise PlannerError('CALENDAR_ACTION_ID', 'Выберите цель этого плана и свободное имя действия')
     affected = {c['action_id'] for c in changes}
     if movable is not None and (not isinstance(movable, list) or not all(isinstance(k, str) for k in movable)
             or len(set(movable)) != len(movable) or not set(movable) <= names - affected):
-        raise PlannerError('INPUT_INVALID', 'Выберите разные действия для правки и подбора времени')
+        raise PlannerError('CALENDAR_ACTION_DUPLICATE', 'Выберите разные действия для правки и подбора времени')
     if ((affected | set(movable or ())) & protected_actions(plan)
             or any(c['patch'].get('start_s', plan.snapshot.horizon_s) < plan.snapshot.config.get('past_until_s', 0.)
                    for c in changes)):
@@ -129,4 +129,4 @@ def import_schedule(plan, content: bytes, *, program=None, blocks=None) -> dict:
     except PlannerError:
         raise
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError) as error:
-        raise PlannerError('INPUT_INVALID', 'Проверьте структуру и значения файла расписания') from error
+        raise PlannerError('SCHEDULE_DOCUMENT_INVALID', 'Проверьте структуру и значения файла расписания') from error

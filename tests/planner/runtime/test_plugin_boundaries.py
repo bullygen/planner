@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import pytest
-from msb_arch import Super
 
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
 from planner import MissionPlanner
@@ -12,30 +11,25 @@ from planner.domain.mission.decision_changes import decision_changes
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from tests.fixtures.measurement_engines import setup
 
 
-class ReadFixture(ProjectTask):
-    TASK = 'fixture_read'
-    READ_ONLY = True
-    PARAMETERS_SCHEMA = object_schema({'value': {'type': 'integer'}}, required=('value',))
-    RESULT_TYPES = (dict,)
-
-    def run_missionproject(self, obj, attributes):
-        return {'name': obj.name, 'value': attributes['value']}
+@project_task('fixture_read', (MissionProject,), (dict,),
+    read_only=True,
+    parameters_schema=object_schema({'value': {'type': 'integer'}}, required=('value',)))
+def ReadFixture(task, obj, attributes):
+    return {'name': obj.name, 'value': attributes['value']}
 
 
 def test_extension_adds_task_without_new_msb_operation_or_builtin_engines():
     plugin = ApplicationPlugin(name='test.lab', tasks=(ReadFixture,))
     planner = MissionPlanner(MissionProject(name='lab'), registry=EngineRegistry(plugins=(plugin,)))
     assert planner.registry.engines == {}
-    assert not issubclass(ReadFixture, Super)
     assert 'fixture_read' not in planner.describe_operations()
-    assert 'fixture_read' in planner.get_catalogue()['public_operations']
     assert 'antenna_report' not in planner.describe_operations()
     assert planner.run_task(planner.project, task='fixture_read', value=17) == {'name': 'lab', 'value': 17}
-    assert planner.registry.describe_tasks()['fixture_read']['read_only'] is True
+    assert planner.get_catalogue()['public_operations']['fixture_read']['side_effect_class'] == 'read'
     with pytest.raises(PlannerError, match='PLUGIN_TASK_DUPLICATE'):
         validate_plugins((plugin, ApplicationPlugin(name='duplicate', tasks=(ReadFixture,))))
 
@@ -43,13 +37,11 @@ def test_extension_adds_task_without_new_msb_operation_or_builtin_engines():
 def test_catalogue_and_dispatch_share_the_registered_task_schema(monkeypatch):
     plugin = ApplicationPlugin(name='test.lab', tasks=(ReadFixture,))
     with MissionPlanner(MissionProject(name='lab'), plugins=(plugin,)) as planner:
-        monkeypatch.setattr(ReadFixture, 'PARAMETERS_SCHEMA', object_schema({'value': {'type': 'string'}}))
+        monkeypatch.setitem(ReadFixture.contract, 'parameters_schema', object_schema({'value': {'type': 'string'}}))
         view = planner.get_catalogue()
-        task = view['tasks']['fixture_read']['parameters_schema']
-        contract = view['public_operations']['fixture_read']['parameters_schema']
-        assert task == contract and task['properties']['value']['type'] == 'integer'
-        task['properties'].clear()
-        assert 'value' in contract['properties']
+        schema = view['public_operations']['fixture_read']['parameters_schema']
+        assert schema['properties']['value']['type'] == 'integer'
+        schema['properties'].clear()
         assert planner.run_task(planner.project, task='fixture_read', value=17)['value'] == 17
     with MissionPlanner(MissionProject(name='updated'), plugins=(plugin,)) as current:
         assert current.run_task(current.project, task='fixture_read', value='new')['value'] == 'new'
@@ -129,13 +121,13 @@ assert finite_number(0) and not finite_number(10**400)
 assert 'jsonschema' not in sys.modules and 'referencing' not in sys.modules
 from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
 spec = GdsScheduler().spec
-assert spec.plugin_id == 'gds' and spec.implementation_digest
+assert spec.name == 'gds' and spec.implementation_digest
 assert 'planner.runtime.registry' not in sys.modules
 assert 'planner.runtime.provenance' not in sys.modules
 from types import SimpleNamespace
 from planner.runtime.registry import EngineRegistry
 from planner.domain import EngineSpec
-custom = EngineSpec(name='lab', kind='outer', plugin_id='lab', plugin_version='1', implementation_digest='fixture',
+custom = EngineSpec(name='lab', kind='outer', plugin_version='1', implementation_digest='fixture',
                     domains=['lab'], capabilities={'optimizer_modes': {'pareto': {'type': 'object'}}})
 registry = EngineRegistry(plugins=())
 registry.register(SimpleNamespace(spec=custom, optimize=lambda: None))
@@ -143,7 +135,7 @@ registry.close()
 assert 'planner.runtime.provenance' not in sys.modules
 from planner.plugins.outer.optimization.nsga import OuterOptimizer
 optimizer = OuterOptimizer()
-assert optimizer.spec.plugin_id == 'nsga' and 'roll' in optimizer.decision_handlers
+assert optimizer.spec.name == 'nsga' and 'roll' in optimizer.decision_handlers
 assert 'planner.plugins.builtin' not in sys.modules
 """
     subprocess.run([sys.executable, "-I", "-c", script, str(Path(planner.__file__).parents[1])], check=True)
@@ -153,10 +145,10 @@ def test_builtin_computation_levels_and_experiment_operations_are_registered():
     with MissionPlanner(MissionProject(name='levels')) as planner:
         for kind, name in [('outer', 'nsga'), ('scheduler', 'gds'), ('twin', 'antenna'),
                            ('observation', 'eop'), ('science', 'fisher')]:
-            assert planner.registry.get(kind, name).spec.plugin_id == name
+            assert planner.registry.get(kind, name).spec.name == name
         catalogue = planner.get_catalogue()
         assert {'train', 'benchmark', 'propose'} <= catalogue['public_operations'].keys()
-        assert {'compile_experiment_system', 'evaluate_experiment_system'} <= catalogue['tasks'].keys()
+        assert {'compile_experiment_system', 'evaluate_experiment_system'} <= catalogue['public_operations'].keys()
 
 
 @pytest.mark.parametrize('missing', ['soap_adapter', 'gds', 'pymoo,astropy_healpix,skimage'])
@@ -180,7 +172,7 @@ from tests.fixtures.antenna import demo_intent
 
 with MissionPlanner(MissionProject(name='ground')) as planner:
     registry = planner.registry
-    assert registry.get('twin', 'antenna').spec.plugin_id == 'antenna'
+    assert registry.get('twin', 'antenna').spec.name == 'antenna'
     info = planner.get_catalogue()['providers']['aps.builtin']
     assert info['status'] == 'partial' and set(info['missing_modules']) == set(missing)
     snapshot = software_manifest(planner=planner)
@@ -195,7 +187,7 @@ with MissionPlanner(MissionProject(name='ground')) as planner:
         else:
             raise AssertionError('The absent SOAP adapter was registered')
     else:
-        assert registry.get('twin', 'soap').spec.plugin_id == 'soap'
+        assert registry.get('twin', 'soap').spec.name == 'soap'
     if 'gds' in missing:
         assert ('scheduler', 'gds') not in registry.engines
     else:

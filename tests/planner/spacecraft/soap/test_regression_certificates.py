@@ -195,3 +195,20 @@ def test_repeat_difference_or_changed_input_is_recorded(tmp_path, damage, error)
         certificates.certify_regressions(*args)
     report = json.loads((args[3] / 'report.json').read_text())
     assert report['status'] == 'failed' and error in report['error']
+
+
+def test_physical_failures_are_detected_with_python_optimization():
+    import subprocess
+    import sys
+
+    result = subprocess.run([sys.executable, "-I", "-B", "-O", "-c", """
+from soap_adapter.native_certificates import _check_propulsion_residuals
+for value, fuel in ((1e-8, (1., 1.)), (0., (1., 1.1)), (0., (1., 1.))):
+    try:
+        _check_propulsion_residuals(value, *fuel)
+    except RuntimeError as error:
+        print(str(error).split(':')[0])
+    else:
+        print('ok')
+"""], text=True, capture_output=True, check=True)
+    assert result.stdout.splitlines() == ['2269_SOAP_WHEEL_RESIDUAL', '2237_SOAP_FUEL_STEP_DEPENDENCE', 'ok']

@@ -157,7 +157,7 @@ def test_complete_pipeline_passes_produced_dataset_to_benchmark(workflow, monkey
     steps = dataset_pipeline(source.config, source=source.name)
     steps.update(training={'operation': 'train', 'obj': '@dataset', 'configuration': config},
                  comparison={'operation': 'benchmark', 'obj': '@training', 'dataset': '@dataset', 'configuration': {'role': role}},
-                 registry={'operation': 'register_model', 'obj': '@training', 'benchmark': '@comparison'})
+                 registry={'operation': 'register_model', 'obj': '@training', 'benchmarks': ['@comparison']})
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)
     before = store.open(planner.project.name)

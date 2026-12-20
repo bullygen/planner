@@ -36,7 +36,7 @@ def test_external_algorithm_evaluates_real_antenna_schedule_without_gds(module, 
     assert [a.start_s for a in result.schedule.actions] == [30., 60.]
     assert len(result.twin.executed_actions) == 2
     assert result.schedule.diagnostics['check_level'] == 'dynamics'
-    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
+    assert result.schedule.diagnostics['dynamic_twin']['name'] == 'antenna'
     assert intent.to_dict() == before
 
 

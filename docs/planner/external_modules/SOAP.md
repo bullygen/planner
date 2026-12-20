@@ -24,10 +24,10 @@ JSON выбранной библиотеки. Его собственные по
 ```python
 import json
 from planner.domain import SimulatorRequestEnvelope
-from planner.ports.simulator import SimulatorRequest
+from soap_adapter import SimulatorRequest
 
 request = SimulatorRequest(simulator='soap', operation='propagate', payload=payload)
-envelope = request.to_envelope()
+envelope = SimulatorRequestEnvelope.from_native(request.to_dict())
 restored = SimulatorRequestEnvelope.from_dict(json.loads(json.dumps(envelope.to_dict())))
 assert restored.fingerprint() == envelope.fingerprint()
 assert restored.native_dict() == request.to_dict()
@@ -35,16 +35,12 @@ assert restored.native_dict() == request.to_dict()
 
 Этот блок только готовит и восстанавливает данные. Самостоятельному
 `soap_adapter.SoapAdapter.run` можно передать `restored.native_dict()`.
-Связующий адаптер planner принимает `soap_adapter.SimulatorRequest`,
-`planner.ports.simulator.SimulatorRequest`, запрос MSB и его словарь.
-На границе с симулятором можно передать и нативный словарь из шести
-полей. Для записи такого запроса в проект преобразуйте его явно вызовом
-`SimulatorRequestEnvelope.from_native(fields)`. Для объекта запроса
-planner используйте `request.to_envelope()`, как в примере выше.
-
-Ответ из словаря библиотеки преобразуйте явно вызовом
-`SimulatorResultEnvelope.from_native(fields, simulator='soap')`. Для результата
-связующего адаптера planner используйте `result.to_envelope(simulator='soap')`.
+Связующий адаптер planner принимает запрос MSB, объект
+`soap_adapter.SimulatorRequest` и словари каждого из этих типов.
+Ответ этого адаптера уже имеет тип `SimulatorResultEnvelope`.
+Для сохранения ответа самостоятельной библиотеки преобразуйте его
+вызовом `SimulatorResultEnvelope.from_native(fields, simulator='soap')`.
+Признак `ok` сверяется со статусом при импорте и вычисляется при чтении.
 Сохраняйте в проекте полученный объект MSB или его представление `to_dict()`.
 Функция `native_result_view(execution.provenance['soap_result'])` из
 `planner.domain.simulation` возвращает служебные данные этого вызова.
@@ -163,10 +159,10 @@ with helper['temporary_adapter']() as adapter:
     print('Библиотеки доступны:', state['runtime']['ok'])
 ```
 
-`ensure_ready(force_check=False)` проверяет готовую установку. Без неё
-возникает `SoapUnavailableError`. `force_check=True` — уже операция
-обслуживания: она может обратиться к источнику версий и подготовить
-обновление. Для обычной проверки местной установки этот флаг не требуется.
+`ensure_ready()` проверяет сведения о сертификации, исполняемый файл
+и библиотеки местной установки. При отказе возникает `SoapUnavailableError`
+с полем `code`. Для установки или обновления используйте сборку из
+закреплённого исходного кода. Обычный запуск не обращается к сети.
 
 ## Физический `payload`
 
@@ -552,14 +548,6 @@ SoapAdapter.install(
 `SoapUnavailableError`. Это откат **версии программы**, а не состояния
 аппарата или результата интегрирования. История расчётов находится
 в отдельном каталоге данных.
-
-### `SoapAdapter.relocate(old_root=..., runtime=..., data_root=...)`
-
-Переносит известные части установки кода в новый каталог и обновляет
-связи с научными данными. Метод проверяет целостность исполняемого файла,
-отсутствие работающего SOAP из переносимой установки и отсутствие
-конфликтующих файлов назначения. Научные входы и история не перезаписываются.
-Обычные импорты и расчёты такой перенос не выполняют.
 
 ## Ошибки вызова и исход физического расчёта
 

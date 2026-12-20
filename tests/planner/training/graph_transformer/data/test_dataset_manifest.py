@@ -9,7 +9,7 @@ import pytest
 from planner.domain import EngineSpec
 from planner.errors import PlannerError
 from planner.plugins.training.core.storage import by_role, publish_json, publish_records, read_json
-from planner.plugins.training.graph_transformer.data.instance_contract import selected_engine_profiles
+from planner.plugins.training.graph_transformer.data.instance_contract import build_instance
 from planner.plugins.training.graph_transformer.data.manifests import (
     finalize_manifest,
     source_metadata,
@@ -23,7 +23,7 @@ from planner.storage.local_project_store import digest
 
 
 def engine_profiles(version='1.0'):
-    return {kind: EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
+    return {kind: EngineSpec(name='fixture-' + kind, kind=kind, plugin_version=version,
                 implementation_digest=digest([kind, version]), domains=['laboratory']).to_dict()
             for kind in ('twin', 'observation', 'science')}
 
@@ -55,18 +55,20 @@ def test_complete_manifest_counts_all_inputs_and_uses_saved_engine_versions(mani
 
 
 def test_engine_capture_uses_only_selected_profiles_without_execution():
-    records = engine_profiles()
-    calls = []
-    def resolve(kind, scene):
-        calls.append((kind, scene))
-        return NS(spec=EngineSpec.from_dict(records[kind]))
-    scene = NS(profile=NS(twin='fixture-twin', observation='fixture-observation', science='fixture-science'))
-    assert selected_engine_profiles(NS(registry=NS(resolve=resolve)), scene) == records
-    assert calls == [(kind, scene) for kind in ('twin', 'observation', 'science')]
-    calls.clear()
-    scene.profile.observation = scene.profile.science = ''
-    assert selected_engine_profiles(NS(registry=NS(resolve=resolve)), scene) == {'twin': records['twin']}
-    assert calls == [('twin', scene)]
+    from tests.fixtures.dataset import fixture_registry, make_input
+    from contextlib import closing
+    from unittest.mock import patch
+    with closing(fixture_registry()) as registry, patch.object(registry, 'resolve', wraps=registry.resolve) as resolve:
+        planner = NS(registry=registry)
+        intent, record = make_input(planner)
+        assert [call.args[0] for call in resolve.call_args_list] == ['scheduler', 'twin']
+        assert set(record['engine_profiles']) == {'scheduler', 'twin'}
+        resolve.reset_mock()
+        intent.snapshot.profile.observation = 'fixture-observation'
+        intent.snapshot.profile.science = 'fixture-science'
+        record = build_instance(planner, intent, instance_id='input', family_id='family', split='train')
+        assert [call.args[0] for call in resolve.call_args_list] == ['scheduler', 'twin', 'observation', 'science']
+        assert record['engine_profiles']['twin'] == engine_profiles()['twin']
 
 
 def test_required_manifest_fields_cannot_disappear(manifest_factory):
@@ -120,10 +122,11 @@ def test_missing_source_metadata_is_not_replaced_with_current_installation(manif
     elif damage == 'incomplete': del instance['engine_profiles']['twin']['plugin_version']
     elif damage == 'domains': instance['engine_profiles']['twin']['domains'] = None
     elif damage == 'versions': instance['domain_versions'] = ['wrong']
-    else: instance['engine_profiles']['twin']['plugin_id'] = 'another'
+    else: instance['engine_profiles']['twin']['name'] = 'another'
     ref = publish_json(planner, 'training-instance', instance)
     index, _ = publish_records(planner, 'instances-index', [{**row, 'reference': ref.to_dict()}])
-    with pytest.raises(PlannerError, match='DATASET_SOURCE_METADATA_(MISSING|INVALID)'):
+    expected = '0251_DATASET_SOURCE_METADATA_MISSING' if damage == 'missing' else '0250_DATASET_SOURCE_METADATA_INVALID'
+    with pytest.raises(PlannerError, match=expected):
         source_metadata(planner, index)
 
 

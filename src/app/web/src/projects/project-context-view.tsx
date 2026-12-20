@@ -91,8 +91,7 @@ export default function ProjectContextView({ project, branch, graph, onGuide }: 
     {engines.length ? <table data-testid="selected-engines"><thead><tr><th>Уровень</th><th>Профиль</th><th>Движок</th><th>Состояние</th></tr></thead>
       <tbody>{engines.map(engine => <tr key={engine.path + engine.kind}><td>{engine.level}, {engine.kind}</td><td>{engine.profile}<small>{readableName(engine.path,'Профиль')}</small></td>
         <td>{engine.id}</td><td>{engine.specification ? 'Зарегистрирован в текущем runtime' : 'Нет в текущем runtime'}
-          {engine.specification?.capabilities.workflow_placeholder === true && <small>Номинальная проверка; не научная модель</small>}
-          {engine.scope === 'pipeline-metadata' && <small>Профиль вычислений. Выбор движка зависит от входных данных операции.</small>}</td></tr>)}</tbody></table>
+          {engine.specification?.capabilities.workflow_placeholder === true && <small>Номинальная проверка; не научная модель</small>}</td></tr>)}</tbody></table>
       : <p>В доступной части конфигурации нет явно выбранных EngineProfile.</p>}
     <h2>Сохранённые запуски этой ветви</h2>
     {!fullRead ? <p>Результаты запусков требуют чтения всех их входов; частичный доступ к конфигурации не открывает эти данные.</p> : <>

@@ -131,7 +131,7 @@ def test_session_defers_future_requests_and_preserves_previous_dump_constraints(
     assert progress.history[0]["momentum_search"]["pending_start_indices"] == [0]
     initial = [a.to_dict() for a in progress.schedule.actions]
     progress = refine_next_window(allocation, scheduler, twin, progress=progress)
-    assert progress.status == "REFINED", progress.last_attempt.to_dict()
+    assert progress.status == "REFINED", progress.history
     assert sorted(a.start_s for a in progress.schedule.actions if a.kind == "momentum_dump") == [1., 141.]
     assert len([c for c in progress.schedule.snapshot.config["constraints"] if c.get("generated_momentum_dump")]) == 2
     assert progress.schedule.repaired_decisions["dump_start_indices"] == [0, 1]

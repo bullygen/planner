@@ -17,6 +17,7 @@ from scipy.sparse.csgraph import maximum_bipartite_matching
 from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
 from planner.errors import PlannerError
+from planner.plugins.science.spacecraft import measured_value
 from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.units import physical_unit
 from planner.plugins.parameters import ParameterRegistry, SourceKind
@@ -70,15 +71,8 @@ def _response(context, registry):
     result, unavailable = {}, []
     for field, unit in [('threshold', context['measurement_unit']), ('minimum_exposure', 's'),
                         ('merge_gap', 's'), ('minimum_match_overlap', 's'), ('processing_delay', 's')]:
-        try:
-            value = registry.get(context['response'][field + '_parameter']).require_value(unit)
-        except PlannerError as error:
-            if error.code not in ('0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
-                raise
-            result[field] = None
-            unavailable.append({'parameter': field, 'reason': error.code})
-            continue
-        if field != 'threshold' and (value < 0 or field == 'minimum_exposure' and value == 0):
+        value = measured_value(registry, context['response'][field + '_parameter'], unit, unavailable, parameter=field)
+        if value is not None and field != 'threshold' and (value < 0 or field == 'minimum_exposure' and value == 0):
             raise PlannerError('SOLAR_RESPONSE_INVALID', 'Временные параметры неотрицательны, exposure положительна')
         result[field] = value
     return result, unavailable
@@ -278,7 +272,7 @@ class SolarEventScienceEngine:
     """Временное покрытие и обнаружимость событий по измерениям и явному отклику."""
 
     DOMAINS = ('spacecraft',)
-    IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py',
+    IMPLEMENTATION_FILES = {'schema_validation': '../../../ports/schema.py', 'measured_values': '__init__.py',
                             'schema': 'schemas/solar-event-observations-1.0.json',
         'intervals': 'coverage/masks.py', 'age':'../../../physics/data_transport/freshness.py', 'parameters': '../../parameters.py', 'labels': '../label_sources.py', 'interval_coverage': '../../../physics/data_transport/coverage.py'}
     IMPLEMENTATION_PACKAGES = ('scipy', 'numpy', 'jsonschema')

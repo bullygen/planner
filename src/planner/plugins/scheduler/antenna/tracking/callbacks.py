@@ -55,7 +55,6 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
     )
     instruments = instrument_definitions(snapshot) if 'system_instruments' in config else None
     eop, source_ids = eop_values(config), sorted(sources)
-    counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
 
     def unpack(vector):
         if len(vector) != GDS_STATE_WIDTH * len(stations) + 1 or vector[-1] not in (0., 1.):
@@ -80,11 +79,10 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
 
     def operation_duration(request):
         """Проверка scan и непрерывное продолжение q/v участвующих станций."""
-        counters["operation_provider_calls"] += 1
         count_gds(operation_provider_calls=1)
         answer = gds.DurationResult()
         goal, states = goals[request.after], unpack(list(request.state))
-        entry_states = {key: dict(value) for key, value in states.items()}
+        entry_states = states.copy()
         answer.seconds, answer.status = goal.duration_s, gds.DurationStatus.FEASIBLE
         start, end = origin_s + request.start_seconds, origin_s + request.start_seconds + goal.duration_s
         # Compilation asks about the whole horizon before applying action.windows.
@@ -99,15 +97,22 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
             answer.status = gds.DurationStatus.INFEASIBLE
             return answer
         source = sources[goal.target_id]
+        participants = [(s["station_id"], s) for s in stations if s["station_id"] in goal.resources]
+
+        def tracked_state(key, station, at_s):
+            previous = entry_states[key]
+            begin = previous["ready_s"] if previous.get("tracking_source_id") == goal.target_id else start
+            tracked = track_until(station, source, snapshot.epoch_utc, begin, at_s, eop,
+                                  reference_az_deg=previous["az_deg"])
+            return dict(tracked, ready_s=at_s, time_s=at_s, tracking_source_id=goal.target_id,
+                        long_slew_count=previous["long_slew_count"], cumulative_slew_deg=previous["cumulative_slew_deg"])
+
         try:
             if goal.kind == 'science_scan':
                 check_instrument_interval(snapshot, goal.parameters, goal.resources, start, end, definitions=instruments)
             if not observing_available(source, start, end):
                 raise PlannerError("SOURCE_UNAVAILABLE", "Наблюдение источника запрещено на этом интервале")
-            for station in stations:
-                key = station["station_id"]
-                if key not in goal.resources:
-                    continue
+            for key, station in participants:
                 if not available(station, start, end) or not observing_available(station, start, end):
                     raise PlannerError("STATION_OBSERVATION_UNAVAILABLE", "Наблюдения станции недоступны")
                 view = visibility(source, station, snapshot.epoch_utc, start, end, eop,
@@ -119,14 +124,7 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
                     raise PlannerError("VISIBILITY", "Источник ниже допустимого горизонта")
                 # GDS вызывает provider также с initial_state для построения
                 # domains. Тогда acquisition ещё отсутствует: проверяем сам scan.
-                previous = states[key]
-                tracking_begin = previous["ready_s"] if previous.get("tracking_source_id") == goal.target_id else start
-                tracked = track_until(station, source, snapshot.epoch_utc, tracking_begin, end, eop,
-                                      reference_az_deg=previous["az_deg"])
-                states[key] = {field: tracked[field] for field in DRIVE_STATE_FIELDS}
-                states[key].update(ready_s=end, tracking_source_id=goal.target_id,
-                                   long_slew_count=previous["long_slew_count"],
-                                   cumulative_slew_deg=previous["cumulative_slew_deg"])
+                states[key] = tracked_state(key, station, end)
             if request.state[-1] == 1.:
                 from planner.domain.plans import placed_action
                 from planner.domain.simulation.routine_conditions import first_termination, has_runtime_conditions
@@ -136,19 +134,7 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
                     action = placed_action(goal, start)
                     context.actions = [action]
                     def read_state(at_s):
-                        values = {}
-                        for station in stations:
-                            key = station["station_id"]
-                            if key not in goal.resources:
-                                continue
-                            previous = entry_states[key]
-                            begin = previous["ready_s"] if previous.get("tracking_source_id") == goal.target_id else start
-                            tracked = track_until(station, source, snapshot.epoch_utc, begin, at_s, eop,
-                                                  reference_az_deg=previous["az_deg"])
-                            values[key] = dict(tracked, ready_s=at_s, time_s=at_s,
-                                               long_slew_count=previous["long_slew_count"],
-                                               cumulative_slew_deg=previous["cumulative_slew_deg"], tracking_source_id=goal.target_id)
-                        return {"states": values}
+                        return {"states": {key: tracked_state(key, station, at_s) for key, station in participants}}
                     reader = tracking_reader(snapshot, action, read_state)
                     event = first_termination(context, lambda a, r, entry: condition_samples(
                         a, r, entry, read_state=reader, quantum=quantum))
@@ -162,7 +148,6 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
 
     def transition_duration(request):
         """Network ready определяется самым медленным приводом; v остаётся непрерывной."""
-        counters["transition_provider_calls"] += 1
         count_gds(transition_provider_calls=1)
         answer = gds.DurationResult()
         answer.status, answer.seconds = gds.DurationStatus.FEASIBLE, 0.
@@ -190,4 +175,3 @@ def install_callbacks(problem, snapshot, goals, sources, stations, *, origin_s=0
     operation = operation_wrapper(operation_duration) if operation_wrapper else operation_duration
     problem.set_duration_provider(operation, "antenna-scan-v5")
     problem.set_transition_provider(transition_duration, "antenna-transition-v5", True)
-    return counters

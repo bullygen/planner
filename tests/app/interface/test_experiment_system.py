@@ -19,7 +19,7 @@ def test_system_form_semantics_versions_and_readonly_api(tmp_path):
         version = client.get(root).json()['fingerprint']
         catalogue = client.get('/api/catalogue').json()
         assert 'experiment_system' in catalogue['input_forms']
-        assert catalogue['tasks']['inspect_experiment_system']['read_only']
+        assert catalogue['public_operations']['inspect_experiment_system']['side_effect_class'] == 'read'
         entity = system_product('combined', combined_system()).to_dict()
         entity['provenance']['input_form'] = 'experiment_system'
         response = client.post(root+'/operations/configure', json={'fingerprint':version,'attributes':{'entity':entity}})

@@ -6,7 +6,9 @@ import type { Branch } from '../../../src/app/web/src/api.ts';
 
 const catalogue = { types: {
   PipelineDefinition: { lineage: ['PipelineDefinition'], description: '', field_descriptions: {},
-    presentation_schema: { properties: { profile: { $ref: '#/$defs/EngineProfile' }, steps: { type: 'object' } } } },
+    presentation_schema: { properties: { steps: { type: 'object' } } } },
+  ModelSnapshot: { lineage: ['ModelSnapshot'], description: '', field_descriptions: {},
+    presentation_schema: { properties: { profile: { $ref: '#/$defs/EngineProfile' } } } },
   EngineProfile: { lineage: ['EngineProfile'], description: '', field_descriptions: { scheduler: 'Выбранный планировщик' }, presentation_schema: { properties: {} } },
   DataProduct: { lineage: ['DataProduct'], description: '', field_descriptions: {}, presentation_schema: { properties: { data: { type: 'object' } } } },
 }, engines: [{ kind: 'scheduler', plugin_id: 'gds', plugin_version: 'test', capabilities: {} }],
@@ -16,19 +18,20 @@ field_help: { entries: [{ owner: 'DataProduct', path: ['data', 'samples', '*', '
 
 test('context lists real typed objects, never invents objects from arbitrary payload dictionaries', () => {
   const branch = { project: { items: {
-    flow: { type: 'PipelineDefinition', name: 'flow', profile: { type: 'EngineProfile', name: 'chosen', scheduler: 'gds' },
+    flow: { type: 'PipelineDefinition', name: 'flow',
       steps: { plan: { operation: 'schedule', obj: '@input' } } },
+    model: { type: 'ModelSnapshot', name: 'model', profile: { type: 'EngineProfile', name: 'chosen', scheduler: 'gds' } },
     data: { type: 'DataProduct', name: 'data', format_id: 'time-series', data: { fake: { type: 'EngineProfile', name: 'not-an-entity', scheduler: 'fake' } } },
   } } } as unknown as Branch;
   const context = projectObjects(branch, catalogue);
-  assert.deepEqual(context.objects.map(row => row.name), ['flow', 'chosen', 'data']);
+  assert.deepEqual(context.objects.map(row => row.name), ['flow', 'model', 'chosen', 'data']);
   const engines = selectedEngines(context.objects, catalogue);
   assert.equal(engines.length, 1); assert.equal(engines[0].id, 'gds');
-  assert.equal(engines[0].scope, 'pipeline-metadata');
+  assert.equal(engines[0].scope, 'configuration');
   assert.equal(projectBlocks(context.objects, catalogue)[0].level, 'L2');
-  const meaning = fieldMeaning(context.objects[2], ['data', 'samples', '0', 'time'], catalogue);
+  const meaning = fieldMeaning(context.objects[3], ['data', 'samples', '0', 'time'], catalogue);
   assert.equal(meaning.description, 'Время измерения'); assert.deepEqual(meaning.units, ['s']);
-  assert.deepEqual(fieldMeaning({ ...context.objects[2], value: { ...context.objects[2].value, format_id: 'other' } }, ['data', 'samples', '0', 'time'], catalogue).units, []);
+  assert.deepEqual(fieldMeaning({ ...context.objects[3], value: { ...context.objects[3].value, format_id: 'other' } }, ['data', 'samples', '0', 'time'], catalogue).units, []);
 });
 
 test('external L5 selections remain explicit configuration, not observed calls', () => {

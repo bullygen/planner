@@ -73,7 +73,7 @@ def test_configuration_versions_keep_original_and_publish_supported_types(server
     assert response.status_code == 409 and response.json()["code"] == "1061_REVISION_CONFLICT"
     for attributes in ([], None, {"entity": changed, "raise_on_error": True}):
         response = client.post(url + "/operations/configure", json={"fingerprint": state["fingerprint"], "attributes": attributes})
-        assert response.status_code == 400 and response.json()["code"] == "0511_INPUT_INVALID"
+        assert response.status_code == 400 and response.json()["code"] == "0798_OPERATION_REQUEST_INVALID"
     assert client.get(url).json()["fingerprint"] == state["fingerprint"]
 
 

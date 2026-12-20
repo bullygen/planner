@@ -9,23 +9,18 @@ from aps_app.jobs.job_manager import JobManager
 from planner import MissionPlanner
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import ProjectStore
 from tests.fixtures.laboratory import LabCopy
 
 
-class LabTrainerCopy(LabCopy):
-    TASK = 'laboratory_second_pool'
-    EXECUTION_KIND = 'trainer'
+LabTrainerCopy = project_task('laboratory_second_pool', (DataProduct,), (DataProduct,), execution_kind='trainer')(LabCopy.function)
 
 
-class LabView(ProjectTask):
-    TASK = 'laboratory_view'
-    READ_ONLY = True
-    RESULT_TYPES = (dict,)
-
-    def run_dataproduct(self, obj, attributes):
-        return obj.data
+@project_task('laboratory_view', (DataProduct,), (dict,),
+    read_only=True)
+def LabView(task, obj, attributes):
+    return obj.data
 
 
 PLUGIN = ApplicationPlugin(name='laboratory-pools', tasks=(LabCopy, LabTrainerCopy, LabView))
@@ -57,22 +52,20 @@ def test_task_declares_pool_without_new_operations_and_freezes_it(setup):
     planner = MissionPlanner(MissionProject(name='catalogue'), plugins=(PLUGIN,))
     from planner.catalogue import installed_operations, catalogue_manifest
     registry, catalogue = installed_operations(plugins=(PLUGIN,))
-    assert registry.task(LabTrainerCopy.TASK).TASK == LabTrainerCopy.TASK
+    assert registry.task(LabTrainerCopy.name).name == LabTrainerCopy.name
     assert catalogue.describe() == jobs.catalogue.describe() == planner.operation_catalogue.describe()
     contracts = [item['contract'] for item in catalogue_manifest(planner)['operations'].values()]
-    assert any(row['task'] == LabTrainerCopy.TASK and row['execution_kind'] == 'trainer' for row in contracts)
-    tasks = planner.registry.describe_tasks()
-    assert tasks[LabTrainerCopy.TASK]['execution_kind'] == 'trainer'
-    assert LabTrainerCopy.TASK not in planner.describe_operations()
-    assert jobs.task_kinds() == {LabCopy.TASK: 'worker', LabTrainerCopy.TASK: 'trainer'}
+    assert any(row['task'] == LabTrainerCopy.name and row['execution_kind'] == 'trainer' for row in contracts)
+    assert LabTrainerCopy.name not in planner.describe_operations()
+    assert jobs.task_kinds() == {LabCopy.name: 'worker', LabTrainerCopy.name: 'trainer'}
     # Undeclared control fields used to be silently ignored. The common
     # contract now refuses them before creating either queue's job.
-    for task, kind in ((LabTrainerCopy.TASK, 'worker'), (LabCopy.TASK, 'trainer')):
+    for task, kind in ((LabTrainerCopy.name, 'worker'), (LabCopy.name, 'trainer')):
         with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
             enqueue(setup, task, execution_kind=kind)
     assert jobs.list() == []
-    first = enqueue(setup, LabTrainerCopy.TASK)
-    second = enqueue(setup, LabCopy.TASK)
+    first = enqueue(setup, LabTrainerCopy.name)
+    second = enqueue(setup, LabCopy.name)
     assert first['execution_kind'] == 'trainer' and second['execution_kind'] == 'worker'
     assert first['attributes']['compute_budget']['rss_bytes'] == 4 * 1024**3
     assert second['attributes']['compute_budget']['rss_bytes'] == 1024**3
@@ -87,19 +80,19 @@ def test_task_declares_pool_without_new_operations_and_freezes_it(setup):
 
 def test_changed_plugin_declaration_does_not_reroute_saved_job(setup, monkeypatch):
     store, _, jobs = setup
-    job = enqueue(setup, LabTrainerCopy.TASK)
+    job = enqueue(setup, LabTrainerCopy.name)
     jobs.request(job['id'], 'pause')
-    monkeypatch.setattr(LabTrainerCopy, 'EXECUTION_KIND', 'worker')
+    monkeypatch.setattr(LabTrainerCopy, 'execution_kind', 'worker')
     reopened = JobManager(store, plugins=(PLUGIN,))
     assert reopened.request(job['id'], 'resume')['attributes'] == job['attributes']
     assert reopened.claim(kind='worker', job_id=job['id']) is None
     assert reopened.claim(kind='trainer', job_id=job['id'])['execution_kind'] == 'trainer'
-    new = enqueue((store, setup[1], reopened), LabTrainerCopy.TASK)
+    new = enqueue((store, setup[1], reopened), LabTrainerCopy.name)
     assert new['execution_kind'] == 'worker' and new['attributes']['compute_budget']['rss_bytes'] == 1024**3
 
 
 @pytest.mark.parametrize('task,code', [('missing', '1491_TASK_UNAVAILABLE'), ('', '1490_TASK_REQUIRED'),
-                                    (None, '1490_TASK_REQUIRED'), (LabView.TASK, '1489_TASK_READ_ONLY')])
+                                    (None, '1490_TASK_REQUIRED'), (LabView.name, '1489_TASK_READ_ONLY')])
 def test_unavailable_or_read_only_step_never_creates_job(setup, task, code):
     store, project, jobs = setup
     directory = store.project_path(project.name) / 'runs'
@@ -112,7 +105,7 @@ def test_unavailable_or_read_only_step_never_creates_job(setup, task, code):
 def test_controller_and_supervisor_use_frozen_task_pool(setup, monkeypatch):
     from aps_app.jobs import run_controller, worker
     store, project, jobs = setup
-    job = enqueue(setup, LabTrainerCopy.TASK)
+    job = enqueue(setup, LabTrainerCopy.name)
     claimed = jobs.claim(kind='trainer', job_id=job['id'])
     class ReachedPopen(Exception):
         pass
@@ -143,10 +136,10 @@ def test_http_uses_selected_plugins_for_task_budgets(setup):
     with TestClient(app) as client:
         login = client.post('/api/session/login', json={'username': 'operator', 'password': 'test-password-long-enough'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']
-        assert client.get('/api/resources').json()['task_kinds'] == {LabCopy.TASK: 'worker', LabTrainerCopy.TASK: 'trainer'}
+        assert client.get('/api/resources').json()['task_kinds'] == {LabCopy.name: 'worker', LabTrainerCopy.name: 'trainer'}
         response = client.post('/api/projects/laboratory/operations/run_task', json={
             'object_name': 'input', 'fingerprint': project.fingerprint(),
-            'attributes': {'task': LabTrainerCopy.TASK, 'compute_budget': {'rss_bytes': 3 * 1024**3}}})
+            'attributes': {'task': LabTrainerCopy.name, 'compute_budget': {'rss_bytes': 3 * 1024**3}}})
         assert response.status_code == 200, response.text
         job = response.json()['job']
         assert job['execution_kind'] == 'trainer' and job['attributes']['compute_budget']['rss_bytes'] == 3 * 1024**3
@@ -168,7 +161,7 @@ def test_cli_dispatches_by_saved_kind(setup, monkeypatch, capsys):
         jobs.update(job_id, claimed['token'], status='COMPLETE', result_name='input')
     monkeypatch.setattr(worker, 'run_worker', finish)
     path = store.root / 'arguments.json'
-    path.write_text(json.dumps({'task': LabTrainerCopy.TASK}))
+    path.write_text(json.dumps({'task': LabTrainerCopy.name}))
     cli.main(['--data-root', str(store.root), 'run', project.name, 'run_task', 'input', '--attributes', str(path), '--wait'])
     assert json.loads(capsys.readouterr().out)['execution_kind'] == 'trainer'
     assert calls == ['trainer']

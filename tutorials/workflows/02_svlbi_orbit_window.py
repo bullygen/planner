@@ -24,7 +24,6 @@ import numpy as np
 
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter import SoapSimulator
-from planner.ports.simulator import SimulatorRequest
 from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
 from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import with_orbit_file
 from soap_adapter.outputs import parse_table, parse_timestamp
@@ -120,20 +119,13 @@ def main(args):
         inputs = (catalogue_root(default_root()) / "Files").resolve(strict=True)
         native_root = Path(mkdtemp(prefix="orbit-soap-", dir=args.output.parent))
         (native_root / "Files").symlink_to(inputs, target_is_directory=True)
-        simulator = SoapSimulator(data_root=native_root, auto_update=False)
-        result = SoapAdapter(simulator).run(
-            SimulatorRequest(
-                simulator="soap",
-                operation="propagate",
-                payload=payload,
-                options={"timeout_seconds": args.timeout_s},
-            )
-        )
-        evidence["native"] = result.to_dict()
+        simulator = SoapSimulator(data_root=native_root)
+        result = SoapAdapter(simulator).propagate(payload, timeout_seconds=args.timeout_s)
+        evidence["native"] = result.native_dict()
         args.output.write_text(json.dumps(evidence, ensure_ascii=False, indent=2))
         if not result.ok:
-            raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {[i.to_dict() for i in result.issues]}")
-        table = parse_table(Path(result.artifacts["ephemeris"]))
+            raise RuntimeError(f"{error_code('EXAMPLE_EXECUTION_FAILED')}: {result.issues}")
+        table = parse_table(Path(result.native_artifacts["ephemeris"]))
         origin = parse_timestamp(epoch_utc)
         offsets = np.array([(t - origin).total_seconds() for t in table.timestamps])
         positions, velocities = orbit.sample(orbit.offsets(epoch_utc, offsets))

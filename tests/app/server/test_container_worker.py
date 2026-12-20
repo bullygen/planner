@@ -25,7 +25,7 @@ from aps_app.launcher.store import LaunchStore
 from sqlalchemy import select
 
 from planner import MissionPlanner
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -85,8 +85,7 @@ def rig(tmp_path, database, monkeypatch):
     store = ProjectStore(tmp_path / 'server')
     project = store.create('container-fixture')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7}))
-    project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    project.add_item(PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
     store.save(project.name, project)
     image = 'example.invalid/aps@sha256:' + 'a' * 64
     with MissionPlanner(project, plugins=()) as planner:

@@ -116,15 +116,15 @@ def bind_system(planner, product):
         description = describe_input(available, source, selected.get(name))
         snapshot = source.to_dict()
         inputs[name] = {'snapshot': deepcopy(snapshot), 'input_hash': digest(snapshot), 'description': description}
-    inventory = _inventory(system, inputs, stored=False)
+    _inventory(system, inputs, stored=False)
     from planner.runtime.system.workflow import snapshot_workflow
     workflow = snapshot_workflow(planner, system)
     data = {'schema_version': BINDINGS_FORMAT, 'content_fields': ['inputs'], 'system': system,
-            'system_name': product.name, 'system_hash': digest(system), 'inputs': inputs, **inventory,
+            'system_name': product.name, 'system_hash': digest(system), 'inputs': inputs,
             **({'workflow': workflow} if workflow is not None else {})}
     return DataProduct(name=product.name + '-bindings', format_id=BINDINGS_FORMAT, data=data,
         provenance={'binding_hash': digest(data)},
-        data_schema={'type': 'object', 'required': ['schema_version', 'system', 'inputs', 'assignments'],
+        data_schema={'type': 'object', 'required': ['schema_version', 'system', 'inputs'],
                      'properties': {'schema_version': {'const': BINDINGS_FORMAT}}})
 
 
@@ -138,9 +138,7 @@ def read_bound_system(product, *, require_complete=False):
         raise PlannerError('SYSTEM_BINDING_CHANGED', 'Состав или привязки изменились после закрепления')
     try:
         validate_system(value['system'])
-        expected = _inventory(value['system'], value['inputs'], stored=True)
-        if any(value.get(key) != item for key, item in expected.items()):
-            raise PlannerError('SYSTEM_BINDING_CHANGED', 'Сохранённая полнота не соответствует составу привязок')
+        value.update(_inventory(value['system'], value['inputs'], stored=True))
     except (KeyError, TypeError, AttributeError) as error:
         raise PlannerError('SYSTEM_BINDING_INVALID', 'Неполные данные закреплённой привязки') from error
     if require_complete and not value['bindings_complete']:

@@ -72,7 +72,7 @@ $$
 или число физических исполнений: у этих стадий отдельные настройки.
 
 Описание диапазона содержит `target`, `path`, `bounds` и `distribution`.
-`target='config'` выбирает существующее число в явной конфигурации модели.
+Путь `path` выбирает существующее число в явной конфигурации модели.
 Путь состоит из ключей словарей и индексов списков.
 `uniform` выбирает вещественное значение, `uniform_integer` — целое с
 включёнными обеими границами. Перекрывающиеся пути запрещены.
@@ -89,16 +89,16 @@ from planner.plugins.training.graph_transformer.data.generation import (
 )
 
 physical_input = {'stations': [{'max_az_speed_deg_s': 5.}]}
-family = {'parameters': [{'target': 'config', 'path': ['stations', 0, 'max_az_speed_deg_s'],
+family = {'parameters': [{'path': ['stations', 0, 'max_az_speed_deg_s'],
                           'bounds': [2., 8.], 'distribution': 'uniform'}]}
 draws = draw_parameters(family, np.random.default_rng(7))
-variant = apply_parameters(physical_input, draws, 'config')
+variant = apply_parameters(physical_input, draws)
 assert 2. <= variant['stations'][0]['max_az_speed_deg_s'] <= 8.
 assert physical_input['stations'][0]['max_az_speed_deg_s'] == 5.
 ```
 
 `draw_parameters(family, rng)` возвращает конкретные значения вместе с путями
-и описанием распределений. `apply_parameters(root, draws, target)` применяет
+и описанием распределений. `apply_parameters(root, draws)` применяет
 их к копии входа. Внутренний режим `copy_inputs=False` предназначен для уже
 созданного нового экземпляра. Он изменяет переданный словарь.
 
@@ -107,11 +107,14 @@ assert physical_input['stations'][0]['max_az_speed_deg_s'] == 5.
 `planner.generate_training_instances(config)` читает `config.config['generation']`.
 Для каждого экземпляра выбирается seed, создаётся задача и формируется её
 сохраняемое представление. Оно содержит исходный `intent`, граф,
-`input_bindings`, принадлежность семейству, выбранные модели и параметры
-варьирования. Физические значения не восстанавливаются по одному имени прибора.
+принадлежность семейству, выбранные модели и параметры варьирования.
+В `engine_profiles` у каждого движка одна запись. В `model_inputs` находятся
+дополнительные входы планировщика и двойника. Их версии в `domain_versions`
+связаны с записями движков, этими входами и адаптером обучения. Физические значения не восстанавливаются по одному имени прибора.
 
-`input_bindings` связывает разделы учебного входа с конкретными полями исходной
-задачи. При чтении `read_instance(planner, reference)` проверяет файл и формат;
+В `intent.snapshot.config` сохраняются настройки модели и ресурсов, правила,
+цели оптимизации и закреплённые действия. При чтении `read_instance(planner, reference)`
+проверяет файл, формат, идентичность физических условий и соответствие целей графу.
 `restore_intent(instance)` восстанавливает задачу из сохранённых условий.
 Текущие настройки блокнота не подставляются вместо сохранённого входа.
 

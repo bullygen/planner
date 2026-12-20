@@ -77,7 +77,7 @@ def replay_run(store, source_id, run_id, target_id, *, allow_version_change=Fals
     limits = resolve_limits(saved_limits, snapshot=True) if saved_limits is not None else None
     input_path = directory / 'input-project.json'
     model_inputs = request = None
-    fixed = manifest.get('provenance', {}).get('job_request', {}).get('request_sha256')
+    fixed = manifest.get('provenance', {}).get('request_sha256')
     if fixed is not None and (directory/'request.json').is_file():
         request = json.loads((directory/'request.json').read_bytes())
         if digest(request) != fixed:

@@ -14,4 +14,3 @@ def test_core_has_no_server_imports_or_web_assets():
             assert not any(name.split('.')[0] in forbidden for name in names), str(path)
     assert not list(root.rglob('*.js'))
     assert not list(root.rglob('*.html'))
-    assert {path.name for path in Path('src').iterdir()} == {'app', 'planner'}

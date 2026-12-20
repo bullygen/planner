@@ -72,7 +72,7 @@ def _engines(*kinds):
             schema = engine.spec.capabilities.get('parameters_schema')
             if schema is not None:
                 from planner.runtime.engines.function_context import _parameters, module_settings
-                _parameters(schema, module_settings(snapshot, engine.spec.plugin_id, {}))
+                _parameters(schema, module_settings(snapshot, engine.spec.name, {}))
     return validate
 
 

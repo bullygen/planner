@@ -25,7 +25,7 @@ def project_files(folder):
         if path.name == '__pycache__' and path.is_dir() and not path.is_symlink():
             continue
         if path.is_symlink() or not path.is_file() or path.suffix != '.py':
-            raise ValueError(f'В проекте {folder.name} нужны только файлы Python: {path.name}')
+            raise ValueError(f'2458_BUILD_REFERENCE_FILE: В проекте {folder.name} нужны только файлы Python: {path.name}')
         files.append(path.relative_to(folder))
     required = REQUIRED.copy()
     main = folder / 'main.py'
@@ -47,10 +47,10 @@ def project_files(folder):
                         if option.arg == 'dependencies':
                             required.update(ast.literal_eval(option.value))
         except (ValueError, SyntaxError, AttributeError, TypeError) as error:
-            raise ValueError(f'Проверьте подключение модулей в {folder.name}/main.py') from error
+            raise ValueError(f'2544_DOC_TUTORIAL_IMPORT: Проверьте подключение модулей в {folder.name}/main.py') from error
     missing = required - {str(path) for path in files}
     if missing:
-        raise ValueError(f'В проекте {folder.name} отсутствуют файлы: {", ".join(sorted(missing))}')
+        raise ValueError(f'2459_BUILD_REFERENCE_INCOMPLETE: В проекте {folder.name} отсутствуют файлы: {", ".join(sorted(missing))}')
     return files
 
 

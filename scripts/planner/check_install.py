@@ -25,11 +25,9 @@ def main():
         elapsed = time.perf_counter() - started
         import_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         assert Path(planner.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
-        assert importlib.util.find_spec('aps_app') is None
-        assert importlib.util.find_spec('mission_planner') is None
-        for module in ('fastapi', 'uvicorn', 'torch', 'astropy', 'gds', 'soap_adapter'):
-            assert importlib.util.find_spec(module) is None, module
-        assert importlib.util.find_spec('httpx') is None
+        for module in ('aps_app', 'fastapi', 'uvicorn', 'torch', 'astropy', 'gds', 'soap_adapter', 'httpx'):
+            if importlib.util.find_spec(module) is not None:
+                raise RuntimeError(f'2649_CHECK_INSTALL_EXTRAS: Unexpected module in base environment: {module}')
         from planner.client import RemotePlanner, WorkspaceHandle
         assert callable(WorkspaceHandle.submit_script) and callable(WorkspaceHandle.apply_workflow)
         assert 'httpx' not in sys.modules and 'aps_app' not in sys.modules
@@ -38,9 +36,9 @@ def main():
         except ImportError as error:
             assert '[remote]' in str(error)
         else:
-            raise AssertionError('The optional HTTP dependency was not reported')
+            raise AssertionError('2481_CHECK_HTTP_DEPENDENCY: The optional HTTP dependency was not reported')
         from planner import MissionPlanner
-        from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+        from planner.domain import DataProduct, PipelineDefinition
         from planner.errors import PlannerError
         from planner.integration import Module
         from planner.storage.local_project_store import ProjectStore
@@ -53,7 +51,7 @@ def main():
         assert engine.get_catalogue()['providers']['aps.builtin']['status'] == 'disabled'
         engine.configure(project, entity=DataProduct(name='input', format_id='user-measurement',
                                                      data={'flux_jy': 1.25}).to_dict())
-        definition = PipelineDefinition(name='workflow', profile=EngineProfile(name='explicit'),
+        definition = PipelineDefinition(name='workflow',
             steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
         result = engine.run_pipeline(definition, bindings={'input': 'input'})
         assert result.data['status'] == 'COMPLETE'
@@ -68,7 +66,7 @@ def main():
             assert error.code == '0376_ENGINE_UNAVAILABLE'
             assert 'models' in str(error.details)
         else:
-            raise AssertionError('Missing provider was not rejected')
+            raise AssertionError('2494_CHECK_PROVIDER_ABSENT: Missing provider was not rejected')
         # Replay a single configure request; the pipeline's result is checked above.
         from planner.domain import MissionProject
         restored = MissionProject.from_dict(initial)

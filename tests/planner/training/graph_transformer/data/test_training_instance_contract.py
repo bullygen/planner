@@ -14,7 +14,6 @@ from planner.plugins.training.core.storage import by_role, iter_records, publish
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
 from planner.plugins.training.graph_transformer.data.instance_contract import (
     build_instance,
-    project_inputs,
     read_instance,
     restore_intent,
     validate_instance,
@@ -22,7 +21,6 @@ from planner.plugins.training.graph_transformer.data.instance_contract import (
 from planner.plugins.training.graph_transformer.environment.adapters import (
     AntennaTrainingDomain,
     SpacecraftTrainingDomain,
-    binding,
 )
 from planner.plugins.training.graph_transformer.environment.registry import training_domain
 from planner.plugins.training.graph_transformer.model.graph import (
@@ -32,7 +30,7 @@ from planner.plugins.training.graph_transformer.model.graph import (
     build_graph,
     prefix_state,
 )
-from tests.fixtures.dataset import FixtureTrainingDomain, LaboratoryDomain, fixture_registry, make_input
+from tests.fixtures.dataset import FixtureTrainingDomain, fixture_registry, make_input
 
 
 @pytest.fixture
@@ -51,16 +49,16 @@ def test_complete_input_preserves_unknown_physics_and_does_not_mutate_template(p
     intent, record = make_input(planner)
     original = deepcopy(intent.to_dict())
     assert validate_instance(record) is record
-    assert record['initial_state'] == {'temperature_k': 12.}
-    assert record['resources'] == {'capacity': {'samples': 3}}
-    assert record['environment']['frame'] == 'fixture-frame'
-    assert record['locked_plan_prefix'] is None
-    assert record['constraints'] == [] and record['objectives'] == {}
+    assert 'input_bindings' not in record and 'environment' not in record
+    saved = record['intent']['snapshot']
+    assert saved['frame'] == 'fixture-frame' and saved['config'] == intent.snapshot.config
     assert set(record['domain_versions']) == {'model_schema', 'graph_schema', 'constraint_model', 'resource_model'}
-    assert all(record['model_bindings'][key]['selection'] == 'configured' for key in ('constraint_model', 'resource_model'))
-    assert 'soap' not in str(record['model_bindings']).lower()
-    record['initial_state']['temperature_k'] = -999.
-    record['resources']['capacity']['samples'] = 99
+    assert 'model_bindings' not in record
+    assert set(record['engine_profiles']) == {'scheduler', 'twin'}
+    assert set(record['model_inputs']) == {'scheduler', 'twin'}
+    assert 'soap' not in str(record['engine_profiles']).lower()
+    saved['config']['initial_temperature_k'] = -999.
+    saved['config']['capacity']['samples'] = 99
     assert intent.to_dict() == original
 
 
@@ -87,34 +85,25 @@ def test_goal_order_survives_sorted_json_and_complete_episode_build(planner):
                for index, name in enumerate(('z', 'a'))]
     episode = teacher_episode(planner, reference, actions)
     assert episode['teacher_actions'] == [0, 1, 2]
-    assert episode['initial_state']['temperature_k'] == 12.
+    assert 'initial_state' not in episode
+    index = 2 * STATE_FEATURES.index('temperature_k')
+    assert episode['state_trace_summary'][0][index:index+2] == [12., 1.]
 
 
-@pytest.mark.parametrize('field', ['initial_state', 'goals', 'constraints', 'resources', 'environment', 'objectives',
-                                 'locked_plan_prefix', 'domain_versions', 'input_bindings', 'model_bindings', 'training_adapter'])
-def test_required_instance_fields_cannot_disappear(laboratory_record, field):
-    record = laboratory_record.copy()
-    del record[field]
-    with pytest.raises(PlannerError, match='^1540_TRAINING_INSTANCE_INVALID:'):
-        validate_instance(record)
-
-
-@pytest.mark.parametrize('change', ['state', 'resources', 'seed', 'snapshot', 'goal_order', 'goal_set', 'model_kind', 'model_id',
+@pytest.mark.parametrize('change', ['state', 'removed_field', 'goal_set', 'model_kind', 'model_id',
                                   'model_version', 'adapter_version', 'twin_disagreement', 'nonfinite'])
-def test_source_views_graph_and_versions_cannot_disagree(laboratory_record, change):
+def test_source_graph_and_versions_cannot_disagree(laboratory_record, change):
     value = deepcopy(laboratory_record)
-    if change == 'state': value['initial_state']['temperature_k'] += 1
-    elif change == 'resources': value['resources']['capacity']['samples'] += 1
-    elif change == 'seed': value['seed'] += 1
-    elif change == 'snapshot': value['domain_type'] = 'another'
-    elif change == 'goal_order': value['goals'].reverse()
+    config = value['intent']['snapshot']['config']
+    if change == 'state': config['initial_temperature_k'] += 1
+    elif change == 'removed_field': value['resources'] = {}
     elif change == 'goal_set': value['graph']['goal_ids'][0] = 'missing'
-    elif change == 'model_kind': value['model_bindings']['constraint_model']['engine']['kind'] = 'twin'
-    elif change == 'model_id': value['model_bindings']['resource_model']['engine']['plugin_id'] = 'other'
+    elif change == 'model_kind': value['engine_profiles']['scheduler']['kind'] = 'twin'
+    elif change == 'model_id': value['engine_profiles']['twin']['name'] = 'other'
     elif change == 'model_version': value['domain_versions']['resource_model'] = 'sha256:'+'0'*64
     elif change == 'adapter_version': value['training_adapter']['version'] = 'other'
     elif change == 'twin_disagreement': value['engine_profiles']['twin']['plugin_version'] = 'other'
-    else: value['resources']['capacity']['samples'] = float('inf')
+    else: config['capacity']['samples'] = float('inf')
     with pytest.raises(PlannerError, match='TRAINING_INSTANCE_INVALID'):
         validate_instance(value)
 
@@ -125,10 +114,7 @@ def test_locked_prefix_objectives_and_all_other_settings_are_retained(planner):
               'objectives': [{'name': 'score', 'direction': 'max', 'unit': '1', 'source': 'science', 'metric': 'score'}],
               'locked_actions': [{'name': 'z', 'goal_id': 'z', 'start_s': 0., 'duration_s': 1.}], 'past_until_s': 1.}
     intent, record = make_input(planner, config=config)
-    assert record['locked_plan_prefix'] == {'actions': config['locked_actions'], 'past_until_s': 1.}
-    assert record['constraints'] == config['constraints']
-    assert record['objectives']['score'] == config['objectives'][0]
-    assert record['environment']['configuration']['unusual_model'] == config['unusual_model']
+    assert record['intent']['snapshot']['config'] == config
     assert restore_intent(record).to_dict() == intent.to_dict()
     config['objectives'] *= 2
     with pytest.raises(PlannerError, match='TRAINING_INSTANCE_INVALID'):
@@ -140,14 +126,12 @@ def test_antenna_input_does_not_require_spacecraft_resources(planner, monkeypatc
     config = {'stations': [{'station_id': 'station', 'initial_state': {'az_deg': 17., 'el_deg': 20., 'az_velocity_deg_s': .5}}],
               'eop': {'xp_rad': 1e-8}, 'sources': []}
     _, record = make_input(planner, 'antennaarray', config)
-    assert record['initial_state']['stations']['station'] == config['stations'][0]['initial_state']
-    assert record['resources'] == {'stations': config['stations']}
-    assert record['environment']['configuration']['eop'] == {'xp_rad': 1e-8}
-    assert 'resources' not in record['resources'] and 'resource_core_sha256' not in record['training_adapter']['inputs']
+    assert restore_intent(record).snapshot.config == config
+    assert 'resource_core_sha256' not in record['training_adapter']['inputs']
     # Уже заданный checkpoint: проверяется транспорт, не процесс торможения.
     config['antenna_execution'] = {'resume_s': 4., 'resume_states': {'station': {'az_deg': 18., 'el_deg': 20.}}}
     _, record = make_input(planner, 'antennaarray', config)
-    assert record['initial_state'] == config['antenna_execution']
+    assert restore_intent(record).snapshot.config['antenna_execution'] == config['antenna_execution']
 
 
 @pytest.mark.parametrize('snapshot', ['spacecraft', 'svlbi'])
@@ -159,12 +143,7 @@ def test_spacecraft_raw_inputs_preserve_units_states_and_unknowns(planner, monke
               'resources': {'battery': {'initial_charge_ah': 17.}, 'storage': {'initial_used_bytes': [1., 2.]},
                             'thermal': None, 'initial_propellant_kg': 19., 'cryocooler_available': False}}
     _, record = make_input(planner, snapshot, config)
-    assert record['initial_state']['spacecraft'] == config['soap_payload']['spacecraft']
-    assert record['initial_state']['reaction_wheels']['0']['initial_speed'] == [1., 2., 3., 4.]
-    assert record['initial_state']['battery'] == {'initial_charge_ah': 17.}
-    assert record['initial_state']['storage'] == {'initial_used_bytes': [1., 2.]}
-    assert 'thermal' not in record['initial_state'] and record['resources']['resources']['thermal'] is None
-    assert record['initial_state']['cryocooler_available'] is False
+    assert restore_intent(record).snapshot.config == config
     assert len(record['training_adapter']['inputs']['resource_core_sha256']) == 64
 
 
@@ -199,7 +178,7 @@ def test_input_contract_checks_saved_versions_without_current_plugin(planner, tm
 def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
     """Training §1: полные действия неизвестного прибора, без управления физикой."""
     from planner.plugins.training.graph_transformer.inference.engine import MODES, decode_proposals
-    class CompleteActionDomain(LaboratoryDomain):
+    class CompleteActionDomain(FixtureTrainingDomain):
         def hard_mask(self, intent, prefix, **kwargs):
             result = super().hard_mask(intent, prefix, **kwargs)
             for action in result['actions']:
@@ -225,10 +204,6 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
     reference = publish_json(planner, 'training-instance', record)
     restored = restore_intent(read_instance(planner, reference))
     assert restored.to_dict() == intent.to_dict()
-    assert record['initial_state'] == {'temperature_k': 12.}
-    assert record['resources'] == {'capacity': {'samples': 3}}
-    assert record['environment']['configuration']['environment_series'] == intent.snapshot.config['environment_series']
-    assert record['objectives']['quality'] == intent.snapshot.config['objectives'][0]
     calls = []
     class FixedOutput:
         def encode(self, graph):
@@ -255,20 +230,8 @@ def test_custom_domain_reaches_decoder_with_fixed_model_output(planner):
     teacher_episode(planner, reference, actions)
 
 
-@pytest.mark.parametrize('bindings', [
-    [binding('initial_state', ['x'], ['missing'])],
-    [binding('initial_state', ['x'], ['v']), binding('initial_state', ['x'], ['v'])],
-    [binding('initial_state', ['x'], ['v']), binding('initial_state', ['x', 'y'], ['v'])],
-    [binding('initial_state', ['x', 'y'], ['v']), binding('initial_state', ['x'], ['v'])],
-    [binding('initial_state', ['x'], ['v', -1])],
-])
-def test_bad_bindings_are_rejected_without_code_execution(bindings):
-    with pytest.raises(PlannerError, match='TRAINING_INSTANCE_INVALID'):
-        project_inputs({'v': [1]}, bindings)
-
-
 def test_duplicate_or_missing_training_provider_is_explicit():
-    plugins = [ApplicationPlugin(name=name, training_domains={'laboratory': LaboratoryDomain()}) for name in ('one', 'two')]
+    plugins = [ApplicationPlugin(name=name, training_domains={'laboratory': FixtureTrainingDomain()}) for name in ('one', 'two')]
     with pytest.raises(PlannerError, match='PLUGIN_TRAINING_INVALID'):
         validate_plugins(plugins)
     with pytest.raises(PlannerError, match='TRAINING_DOMAIN_UNSUPPORTED'):
@@ -287,7 +250,7 @@ def test_generator_preserves_the_supplied_prototype(planner, monkeypatch):
     assert intent.to_dict() == original
     assert output.provenance['requested_size'] == {'instance_count': 1, 'family_counts': {'family': 1}, 'split_counts': {'train': 1}}
     assert output.provenance['instance_count'] == 1
-    assert record['domain_type'] == 'laboratory' and record['goals'][0]['name'] == 'z'
+    assert record['intent']['snapshot']['domain'] == 'laboratory' and record['graph']['goal_ids'][0] == 'z'
 
 
 def test_seed_reproduces_instance_bytes_and_parameter_draws_without_solver(planner, monkeypatch):

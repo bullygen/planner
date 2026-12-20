@@ -18,9 +18,9 @@ page.setDefaultTimeout(15000);
 const errors=[];
 page.on('pageerror',e=>errors.push(e.message));
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
-async function capture(name){
+async function capture(name,target=page){
   if(errors.length)throw Error(errors.join('\n'));
-  await page.screenshot({path:path.join(directory,example+'-'+name+'.png'),animations:'disabled'});
+  await target.screenshot({path:path.join(directory,example+'-'+name+'.png'),animations:'disabled'});
 }
 try{
   await page.goto(url+'/workbench/');
@@ -32,7 +32,10 @@ try{
   await page.getByLabel('Найти проект').fill(project_id);
   await page.getByLabel('Рабочая ветвь').fill(branch);
   await button(page.locator('[data-project-id="'+project_id+'"]'),'Открыть рабочую ветвь').click();
-  const branchEndpoint='/api/v1/projects/'+project_id+'/branches/'+branch;
+  const project='/api/v1/projects/'+project_id;
+  const branchEndpoint=project+'/branches/'+branch;
+  const calendar=url+project+'/jobs/'+job_id+'/calendar';
+  const current=async()=>await (await page.request.get(url+branchEndpoint+'/workflow',{params:{object_name:graph}})).json();
   async function checkActive(){
     await expect(button(page,'Вычисления')).toBeVisible();
     const state=await (await page.request.get(url+branchEndpoint)).json();
@@ -40,12 +43,10 @@ try{
   }
   async function externalGenerator(){
     await checkActive();
-    const base='/api/v1/projects/'+project_id+'/branches/'+branch;
-    const source=await (await page.request.get(url+base+'/workflow?'+new URLSearchParams({object_name:graph}))).json();
-    const manifest=source.manifest;
+    const {manifest}=await current();
     if(!manifest?.parameters || !Object.values(manifest.sections.program.inputs).some(row=>row.prepared?.generator))
       throw Error('Для этой проверки нужен принятый снимок отдельно установленного генератора');
-    const prepared=await (await page.request.get(url+base+'/preparation?'+new URLSearchParams({object_name:world}))).json();
+    const prepared=await (await page.request.get(url+branchEndpoint+'/preparation?'+new URLSearchParams({object_name:world}))).json();
     if(prepared.status!=='prepared_snapshot')throw Error('Выберите снимок, принятый из задания подготовки');
     return manifest;
   }
@@ -92,9 +93,8 @@ try{
     await expect(page.getByRole('alert').filter({hasText:/SyntaxError/})).toBeVisible();
     await expect(field).toHaveValue(broken);
     await field.fill(accepted);
-    const base='/api/v1/projects/'+project_id;
-    const head=await (await page.request.get(url+base+'/branches/'+branch)).json();
-    const run=await (await page.request.get(url+base+'/jobs/'+job_id+'/result')).json();
+    const head=await (await page.request.get(url+branchEndpoint)).json();
+    const run=await (await page.request.get(url+project+'/jobs/'+job_id+'/result')).json();
     if(head.revision!==revision || run.revision!==revision || run.result.data.steps[seed_node].status!=='COMPLETE')
       throw Error('Invalid board draft affected the published experiment');
     if(errors.length)throw Error(errors.join('\n'));
@@ -158,12 +158,11 @@ try{
         await canvas.locator('.react-flow__node[data-id="science-profile:'+world+'"]').click();
         await button(page,'Настройки совместной модели').click();
         const cutoff=page.locator('[id$="_joint_science_config_as_of_s"]').filter({visible:true});
-        const base=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
-        const series=await page.request.get(base+'/series',{params:{step:'check'}});
+        const series=await page.request.get(calendar+'/series',{params:{step:'check'}});
         expect(series.ok()).toBe(true);
         const [dataset]=(await series.json()).baseline_datasets;
         const participants=['second-spacecraft','transmitting-spacecraft'];
-        const result=await page.request.get(base+'/baselines',{params:{step:'check',dataset,a:participants[0],b:participants[1]}});
+        const result=await page.request.get(calendar+'/baselines',{params:{step:'check',dataset,a:participants[0],b:participants[1]}});
         expect(result.ok()).toBe(true);
         const baseline=await result.json();
         await expect(cutoff).toHaveValue(String(baseline.as_of_s));
@@ -173,36 +172,29 @@ try{
         expect(times[1]).toBeGreaterThan(times[0]);
         editedCutoff=(times[0]+times[1])/2;
         await cutoff.fill(String(editedCutoff));
-        await button(page,'Сохранить мир').first().click();
-        await expect(page.getByText(/Мир сохранён/)).toBeVisible();
-        await button(page,'Вычисления').click();
-        edited='as_of_s';
       }else if(timedGoal){
         await button(page,'Цели').click();
         const goals=page.getByRole('region',{name:'Список целей'});
         await goals.getByRole('button',{name:'Открыть цель '+timedGoal,exact:true}).click();
         const duration=goals.locator('input[id$="_duration_s"]');
-        const head=await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch);
+        const head=await page.request.get(url+branchEndpoint);
         expect(head.ok()).toBe(true);
         const data=(await head.json()).project.items[world].data;
         previousDuration=[...data.observations,...data.transfers].find(item=>item.id===timedGoal).duration_s;
         editedDuration=previousDuration+1;
         await expect(duration).toHaveValue(String(previousDuration));
         await duration.fill(String(editedDuration));
-        await page.getByRole('button',{name:'Мир и модели',exact:true}).click();
+        await button(page,'Мир и модели').click();
+      }else{
+        await canvas.locator('.react-flow__node[data-id^="component:"]').first().click();
+        const title=page.locator('input[id^="world_part_components_"][id$="_title"]');
+        edited=(await title.inputValue())+', новая версия';
+        await title.fill(edited);
+      }
+      if(!editSeed && !editSurface){
         await button(page,'Сохранить мир').first().click();
         await expect(page.getByText(/Мир сохранён/)).toBeVisible();
         await button(page,'Вычисления').click();
-        edited=timedGoal;
-      }else{
-      const component=canvas.locator('.react-flow__node[data-id^="component:"]').first();
-      await component.click();
-      const title=page.locator('input[id^="world_part_components_"][id$="_title"]');
-      edited=(await title.inputValue())+', новая версия';
-      await title.fill(edited);
-      await page.getByRole('button',{name:'Сохранить мир',exact:true}).first().click();
-      await expect(page.getByText(/Мир сохранён/)).toBeVisible();
-      await button(page,'Вычисления').click();
       }
       const response=editSurface?edited:await page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/configure'));
       const reply=await response.json();
@@ -214,9 +206,7 @@ try{
       }
       const name=response.request().postDataJSON().entity.name;
       expect(name).toBe(graph);
-      const endpoint='/api/v1/projects/'+project_id+'/branches/'+branch+'/workflow?'+new URLSearchParams({
-        revision:reply.revision,object_name:name});
-      const published=await (await page.request.get(url+endpoint)).json();
+      const published=await (await page.request.get(url+branchEndpoint+'/workflow',{params:{revision:reply.revision,object_name:name}})).json();
       if(editSeed){
         if(!/planner\.synthesize\(execute,\s*seed\s*=\s*43\)/.test(published.source_text)||published.bindings.world!==world)
           throw Error('Edited seed or bound world lost from the published program: '+JSON.stringify({measure:published.entity.steps.measure,bindings:published.bindings,lines:published.source_text.split('\n').filter(line=>line.includes('planner.synthesize('))}));
@@ -232,28 +222,27 @@ try{
           expect(head.project.items[name].snapshot.config.soap_payload.geometry.polygons.parameters[1].position[1]).toBe(3.5);
           expect(published.files['world.py']).toContain('[-1.025, 3.5, 0.0]');
         }else if(timedGoal){
-          const head=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/branches/'+branch)).json();
+          const head=await (await page.request.get(url+branchEndpoint)).json();
           const data=head.project.items[published.bindings.world].data;
           const action=[...data.observations,...data.transfers].find(row=>row.id===timedGoal);
           if(head.revision!==reply.revision || action?.duration_s!==editedDuration)throw Error('Accepted physical duration differs');
-        }else if(!published.files['world.py'].includes(edited))throw Error('Edited value missing from published source');
+        }else if(!published.files['world.py'].includes(editCutoff?'as_of_s':edited))throw Error('Edited value missing from published source');
       }
       console.log('Board to published Python',name,published.bindings.world);
-      const trainer=['S06','S07'].includes(example);
-      if(trainer||editSeed||timedGoal||editCutoff||editSurface){
+      if(training||editSeed||timedGoal||editCutoff||editSurface){
         await page.getByRole('tab',{name:'Запуск',exact:true}).click();
         const settings=page.locator('.run-settings');
-        await expect(settings).toContainText(trainer?'trainer':'worker');
+        await expect(settings).toContainText(training?'trainer':'worker');
         await settings.getByLabel('Число CPU',{exact:true}).fill('1');
         await settings.getByLabel('Память, MiB',{exact:true}).fill('580');
-        await settings.getByLabel('Время задания, с',{exact:true}).fill(trainer?'450':'120');
-        await settings.getByLabel('Процессорное время, с',{exact:true}).fill(trainer?'445':'115');
+        await settings.getByLabel('Время задания, с',{exact:true}).fill(training?'450':'120');
+        await settings.getByLabel('Процессорное время, с',{exact:true}).fill(training?'445':'115');
         const queued=page.waitForResponse(r=>r.request().method()==='POST' && r.url().endsWith('/jobs'));
         await button(page,'Запустить').click();
         const response=await queued;
         if(!response.ok())throw Error(await response.text());
         const receipt=await response.json(), body=response.request().postDataJSON();
-        if(body.operation!==(trainer?'run_training_pipeline':'run_pipeline')||body.revision!==reply.revision)throw Error('Submitted graph or revision differs');
+        if(body.operation!==(training?'run_training_pipeline':'run_pipeline')||body.revision!==reply.revision)throw Error('Submitted graph or revision differs');
         await writeFile(path.join(path.dirname(fixture),'board-job.json'),JSON.stringify({...receipt,graph:name,
           ...(editSeed?{measurement_seed:43}:{}),
           ...(editSurface?{world:published.bindings.world,right_y_m:3.5}:{}),
@@ -375,7 +364,6 @@ try{
     if(await objects.getAttribute('aria-selected')==='true')await objects.click();
     const flow=page.locator('.canvas[aria-label="Схема вычислений"]');
     if(training){
-      const current=async()=>await (await page.request.get(url+branchEndpoint+'/workflow?'+new URLSearchParams({object_name:graph}))).json();
       const before=await current();
       await checkStages(flow);
       await button(flow,example==='S06'?'Подготовка выборки':'Обучение').click();
@@ -422,8 +410,7 @@ try{
     if(view==='delivery-refusal'){
       await dialog.getByLabel('Этап расчёта').selectOption('schedule');
       await dialog.getByText(/^Почему последний вариант не подошёл/).click();
-      const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar';
-      const response=await page.request.get(address,{params:{step:'schedule'}});
+      const response=await page.request.get(calendar,{params:{step:'schedule'}});
       expect(response.ok()).toBe(true);
       const diagnostics=(await response.json()).diagnostics;
       const failures=diagnostics.last_candidate_violations;
@@ -454,8 +441,7 @@ try{
       const network=dialog.getByRole('region',{name:'Решение сети GDS',exact:true});
       await expect(network.getByRole('table',{name:'Назначения GDS'})).toBeVisible();
       await expect(network.getByRole('table',{name:'Назначения GDS'}).getByRole('row').nth(1)).toBeVisible();
-      if(errors.length)throw Error(errors.join('\n'));
-      await network.screenshot({path:path.join(directory,example+'-gds.png'),animations:'disabled'});
+      await capture('gds',network);
     }else{
     const fig=dialog.locator('.aps-calendar-figure');
     await expect(fig.locator('.barlayer').first()).toBeVisible({timeout:18000});
@@ -499,7 +485,7 @@ try{
             txLabel:el.layout.yaxis.ticktext[bars.y[i]],spacing:Math.abs(el._fullLayout.yaxis.l2p(bars.y[i])-el._fullLayout.yaxis.l2p(bars.y[j]))}];
         });
       });
-      const schedule=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar',{params:{step}})).json();
+      const schedule=await (await page.request.get(calendar,{params:{step}})).json();
       const transfers=schedule.actions.filter(a=>a.kind==='system_transfer').map(a=>a.id);
       expect(lanes.map(r=>r.contact).sort()).toEqual(transfers.sort());
       if(new Set(lanes.map(r=>r.actor)).size!==2 ||
@@ -522,7 +508,7 @@ try{
     await applySelection(picker);
     await expect.poll(()=>fig.evaluate(el=>new Set(el.data.filter(t=>t.mode==='lines+markers' && t.y.some(Number.isFinite)).map(t=>t.yaxis)).size),{timeout:18000}).toBe(fields.length);
     if(example==='S05'||example==='S04'){
-      const catalog=await (await page.request.get(url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar/series',{params:{step}})).json();
+      const catalog=await (await page.request.get(calendar+'/series',{params:{step}})).json();
       const axes=await fig.evaluate(el=>el.layout.annotations.map(a=>a.text));
       for(const field of catalog.fields.filter(item=>fields.includes(item.id) && item.source.startsWith('Измерения, '))){
         const instrument='Солнечный радиометр, '+({'second-spacecraft':'КА-2','transmitting-spacecraft':'КА-1'})[field.input_ref];
@@ -547,7 +533,7 @@ try{
       await expect.poll(()=>fig.evaluate(el=>el.data.some(trace=>
         trace.mode==='lines+markers' && trace.y.some(value=>Number.isFinite(value) && value!==0)))).toBe(true);
     }
-    if(['S06','S07'].includes(example)){
+    if(training){
       await dialog.getByText('Сравнение методов, '+(example==='S06'?'compare':'comparison'),{exact:true}).click();
       const section=dialog.getByRole('region',{name:'Сравнение методов на контрольных задачах'});
       const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/benchmark';
@@ -570,8 +556,7 @@ try{
         await expect.poll(()=>section.locator('[data-family]').evaluateAll(
           (rows,name)=>rows.filter(row=>row.dataset.family===name).length,family)).toBe(count);
       }
-      if(errors.length)throw Error(errors.join('\n'));
-      await section.screenshot({path:path.join(directory,example+'-benchmark.png'),animations:'disabled'});
+      await capture('benchmark',section);
     }
     if(example==='S09'){
       const selection=await openSelection(dialog);
@@ -584,7 +569,7 @@ try{
       await expect(inspector).toContainText('record-signal');
       await expect(inspector).toContainText('GP2');
       await expect(inspector).toContainText('Interferometer_Delay_Model');
-      const address=url+'/api/v1/projects/'+project_id+'/jobs/'+job_id+'/calendar/baselines';
+      const address=calendar+'/baselines';
       const selected=['second-spacecraft','transmitting-spacecraft'];
       const catalogue=await page.request.get(address.replace('/baselines','/series'),{params:{step}});
       expect(catalogue.ok()).toBe(true);
@@ -608,7 +593,7 @@ try{
             }
           }
         }
-        await inspector.screenshot({path:path.join(directory,example+'-late-recording.png'),animations:'disabled'});
+        await capture('late-recording',inspector);
         await refused.click();
       }
       if(await choices.locator('option').count()>1){
@@ -616,8 +601,7 @@ try{
         await expect(inspector).toContainText('record-signal');
         await expect(inspector.getByText('HART15M',{exact:true}).first()).toBeVisible();
       }
-      if(errors.length)throw Error(errors.join('\n'));
-      await inspector.screenshot({path:path.join(directory,example+'-baseline.png'),animations:'disabled'});
+      await capture('baseline',inspector);
       await dialog.getByRole('button',{name:'Базы РСДБ',exact:true}).click();
     }
     if(['S04','S05','S09'].includes(example)){

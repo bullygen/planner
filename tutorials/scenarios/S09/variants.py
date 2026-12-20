@@ -1,6 +1,6 @@
 """Выбрать общую полосу корреляции по ошибке оценки потока."""
 from planner.client.study import sweep, world_input
-from pathlib import Path
+from planner.presets.geodesy import delay_inputs, c04_orientation
 from planner.world_source import load_world_project
 from copy import deepcopy
 import numpy as np
@@ -28,13 +28,6 @@ def score(result):
     _, execution, measurements, estimate = result
     return dict(max_flux_std_jy=estimate.metrics['max_flux_std_jy'],
                 visibilities=len(measurements.records), transfers=len(execution.final_state['transfers']))
-
-
-def earth_orientation(epoch, eop_path, file_refs):
-    """Интерполировать C04 к эпохе; наземная геометрия и ARIADNA используют один файл."""
-    from planner.presets.geodesy import c04_orientation
-    orientation, _ = c04_orientation(epoch, eop_path, file_refs=file_refs)
-    return orientation
 
 
 def add_ground_observer(project, world, ground, mode, participants):
@@ -93,23 +86,16 @@ def add_ground_observer(project, world, ground, mode, participants):
 def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=None, ground_mode='none'):
     """Добавить наземный телескоп или изменить число записей в существующей программе."""
     if ground_mode not in ('none', 'separate', 'shared'):
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'ground_mode должен быть none, separate или shared', field='ground_mode', example='S09')
+        raise PlannerError('GROUND_STATION_MODE', 'ground_mode должен быть none, separate или shared', field='ground_mode', example='S09')
     project = load_world_project(__file__)
     world = world_input(project).data
     config = world['joint_science']['config']
     delay = config['delay_model']
-    if file_refs is not None:
-        if ephemeris_path is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', example='S09')
-        delay['file_refs'] = file_refs
-    elif ephemeris_path is not None:
-        if eop_path is None:
-            import ariadna_data
-            eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+    if ephemeris_path is not None or file_refs is not None:
+        delay.update(delay_inputs(ephemeris_path, eop_path, file_refs))
+    if ephemeris_path is not None:
         delay.pop('file_refs', None)
-        delay.update(ephemeris_path=str(Path(ephemeris_path).resolve(strict=True)),
-                     eop_path=str(Path(eop_path).resolve(strict=True)))
-        orientation = earth_orientation(world['epoch_utc'], eop_path, None)
+        orientation, _ = c04_orientation(world['epoch_utc'], delay['eop_path'])
         for model in project.get_items():
             if isinstance(model, ExperimentIntent):
                 model.snapshot.config['eop'] = orientation.copy()
@@ -118,7 +104,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, rounds=N
     if rounds is None:
         rounds = len(world['observations'])
     if type(rounds) is not int or rounds < 2:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужны скан калибратора и хотя бы один скан научной цели', field='rounds', example='S09')
+        raise PlannerError('TRACKING_CALIBRATOR_REQUIRED', 'Нужны скан калибратора и хотя бы один скан научной цели', field='rounds', example='S09')
     set_session_horizon(project, world, (300. if ground_mode == 'shared' else 85.) * rounds)
     first, target = world['observations'][:2]
     del world['observations'][1:]

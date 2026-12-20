@@ -48,8 +48,8 @@ def test_proposal_rebuilds_goals_and_preserves_original_project(tmp_path):
         }
     )
     assert source_file.is_file() and sha
-    assert payload["inputs"][source.name] == source.to_dict()
-    assert payload["system"]["observations"][0]["duration_s"] == 25.0
+    assert payload["bindings"]["data"]["inputs"][source.name]["snapshot"] == source.to_dict()
+    assert payload["bindings"]["data"]["system"]["observations"][0]["duration_s"] == 25.0
     assert payload["bindings"]["provenance"]["binding_hash"] != search.bound.provenance["binding_hash"]
 
 

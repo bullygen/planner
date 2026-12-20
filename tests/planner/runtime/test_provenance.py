@@ -49,7 +49,7 @@ def fake_evaluation(intent):
     return PlanEvaluation(name="fixture-evaluation", schedule=schedule, feasible=False)
 
 
-@pytest.mark.parametrize("change", ["helper", "config", "package", "binary", "asset", "asset_added", "asset_deleted"])
+@pytest.mark.parametrize("change", ["helper", "capabilities", "package", "binary", "asset", "asset_added", "asset_deleted"])
 def test_same_input_hits_but_changed_dependency_misses(tmp_path, monkeypatch, isolated_soap, custom_registry, change):
     registry, helper = custom_registry
     engine = registry.get("science", "fixture")
@@ -70,8 +70,8 @@ def test_same_input_hits_but_changed_dependency_misses(tmp_path, monkeypatch, is
         state = helper.stat()
         helper.write_text("coefficient = 2\n")
         os.utime(helper, ns=(state.st_atime_ns, state.st_mtime_ns))
-    elif change == "config":
-        engine.spec.config = {"fixture": 2}
+    elif change == "capabilities":
+        engine.spec.capabilities = {"fixture": 2}
     elif change == "package":
         original = provenance.metadata.version
         monkeypatch.setattr(provenance.metadata, "version", lambda name: "2.0" if name == "fixture-dependency" else original(name))
@@ -178,7 +178,7 @@ def test_bound_outer_uses_each_project_registry_and_rejects_stale_checkpoint(tmp
     second_outer = second.registry.get("outer", "nsga")
     assert second_outer is not outer
     second.registry.get("outer", "nsga").spec = second_outer.spec.clone()
-    second_outer.spec.config = {"fixture": "second"}
+    second_outer.spec.capabilities = {"fixture": "second"}
     assert outer.version_provider() != second_outer.version_provider()
     variables = [{"kind": "preferred_start", "goal_id": "scan-0", "bounds": [60., 75.]}]
     directory = tmp_path / "search"

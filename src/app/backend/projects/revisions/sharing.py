@@ -15,7 +15,7 @@ from planner.domain.content import digest
 class ProjectSharing:
     def search_projects(self, query, search):
         if len(search) > 256:
-            raise PlannerError('INPUT_INVALID', 'Строка поиска длиннее 256 символов')
+            raise PlannerError('PROJECT_SEARCH_LIMIT', 'Строка поиска длиннее 256 символов')
         term = search.strip()
         if not term:
             return query
@@ -60,7 +60,7 @@ class ProjectSharing:
 
     def set_visibility(self, project_id, actor, *, revision, version):
         if type(version) is not int or version < 0 or revision is not None and not isinstance(revision, str):
-            raise PlannerError('INPUT_INVALID', 'Нужны версия видимости и ревизия или null')
+            raise PlannerError('PROJECT_VISIBILITY_REQUEST', 'Нужны версия видимости и ревизия или null')
         with self.database.transaction(write=True) as connection:
             project, _ = self._access(connection, project_id, actor, lock=True)
             if project['owner'] != actor:

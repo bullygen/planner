@@ -63,7 +63,7 @@ class ProjectForks:
     def copy_project(self, source, actor, *, revision, title, request_key):
         if (not isinstance(revision, str) or not revision or not isinstance(title, str) or not 1 <= len(title) <= 256
                 or not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
-            raise PlannerError('INPUT_INVALID', 'Укажите ревизию, название и ключ запроса форка')
+            raise PlannerError('PROJECT_FORK_REQUEST', 'Укажите ревизию, название и ключ запроса форка')
         match = (project_forks.c.source == source, project_forks.c.actor == actor, project_forks.c.request_key == request_key)
         def source_row(connection):
             row = connection.execute(select(projects).where(projects.c.id == source, projects.c.ready == 1)

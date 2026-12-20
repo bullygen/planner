@@ -154,13 +154,13 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
     child = planner.child_planner(planner.project, directory)
     try:
         counted = CountingTwin(child.registry.resolve("twin", intent.snapshot))
-        child.registry.engines[("twin", counted.spec.plugin_id)] = counted
+        child.registry.engines[("twin", counted.spec.name)] = counted
         # Baseline использует тот же измеряемый twin; фабрику выбирает адаптер прибора.
         scheduler = runtime_scheduler(child, intent.snapshot, twin=counted)
         native_calls(child, intent.snapshot, counted)
-        child.registry.engines[("scheduler", scheduler.spec.plugin_id)] = scheduler
+        child.registry.engines[("scheduler", scheduler.spec.name)] = scheduler
         candidate = intent.clone()
-        candidate.snapshot.profile.scheduler = scheduler.spec.plugin_id
+        candidate.snapshot.profile.scheduler = scheduler.spec.name
         candidate.snapshot.profile.outer = "learned" if method == "learned" else "nsga"
         candidate.snapshot.config["learned_outer"] = dict(configuration["learned_outer"], model_entry=entry.name)
         arguments = {key: configuration[key] for key in ("generations", "population")}
@@ -168,7 +168,7 @@ def run_method(planner, entry, bundle, intent, variables, configuration, directo
         started = time.monotonic()
         with measure_gds("current_L1_benchmark_method_segment") as counters:
             if method == "learned":
-                result = LearnedOuterOptimizer(child).optimize(candidate, variables, child.evaluate, directory,
+                result = LearnedOuterOptimizer(child.engine_context).optimize(candidate, variables, child.evaluate, directory,
                                                               bundle=bundle, benchmark=True, **arguments)
             else:
                 result = child.registry.get("outer", "nsga").optimize(candidate, variables, child.evaluate, directory, **arguments)

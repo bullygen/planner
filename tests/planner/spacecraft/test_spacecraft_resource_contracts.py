@@ -302,7 +302,7 @@ def test_component_inventory_is_explicit_and_aggregate_table_is_preserved():
 def test_recording_rejects_fractional_devices_and_nonfinite_inputs(change):
     stream = {"sample_rate_hz": 4e9, "bits_per_sample": 2, "streams": 2,
               "representation": "real", "group_fractions": [.5, .5]}
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1336_STORAGE_ROUTING_INVALID' if 'group_fractions' in change else '1116_SAMPLING_INVALID'):
         recording_rates([stream | change], 2)
 
 

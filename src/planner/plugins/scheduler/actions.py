@@ -2,9 +2,17 @@
 
 from copy import deepcopy
 
-from planner.domain import Goals, ObservationGoal
+from planner.domain import Goals, ObservationGoal, TimeWindow
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
+
+
+def goal_for_transition(action, *, start_s=None):
+    """Автоматическое управление — проверяемая цель для общего hard checker."""
+    return ObservationGoal(name=action.goal_id, kind=action.kind, target_id=action.target_id,
+                           duration_s=action.duration_s, resources=action.resources,
+                           windows=[TimeWindow(name="transition-window", start_s=action.start_s if start_s is None else start_s,
+                                               end_s=action.get_end_s())], parameters=action.parameters)
 
 
 def sequence(actions, *, name, gaps=None, approval_state='draft', evidence_refs=()):

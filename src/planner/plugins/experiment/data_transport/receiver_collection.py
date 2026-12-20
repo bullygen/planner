@@ -4,6 +4,7 @@ Product IDs are retained globally; retransmitted copies do not become new data.
 Streams are separate by default. Equivalence is explicit and source-referenced.
 """
 
+from planner.domain import DataProduct
 import json
 from copy import deepcopy
 from datetime import datetime
@@ -127,12 +128,12 @@ function is also usable for explicit imported evidence, never by summing traffic
     return dataset
 
 
-@project_task('collect_receiver_data', ('dataproduct',), (SyntheticDataset,),
+@project_task('collect_receiver_data', (DataProduct,), (SyntheticDataset,),
     parameters_schema=object_schema({'receiver_id': {'type': 'string'},
         'sources': {'type': 'object', 'minProperties': 1}, 'stream_mapping': {'type': ['object', 'null']},
         'equivalence_source_ref': {'type': ['string', 'null']}}, required=('receiver_id', 'sources'),
         error_code='0979_RECEIVER_SELECTION_INVALID'),
-    input_formats={'dataproduct': (RESULT,)})
+    input_format_variants={'DataProduct': (RESULT,)})
 def CollectReceiverData(task, obj, attributes):
     """Общий каталог получателя из сохранённых L4 каналов одного исследования."""
     report = read_asset_result(task.planner.materialize(obj))

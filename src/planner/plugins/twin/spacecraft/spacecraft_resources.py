@@ -147,22 +147,33 @@ def _solar_profile(config, horizon_s):
                      "flight_value_confirmed": model["flight_value_confirmed"]}
 
 
-def spacecraft_resource_trace(schedule, *, failed_downlinks=(), native_telemetry=None, receiver_admissions=None,
-                              retain_trace=True, sample_sink=None, violation_sink=None,
-                              max_violation_records=None, control_check=None):
-    """Полный forward pass по events/ресурсной сетке; локальная правка пересчитывает всё будущее."""
+def prepare_resources(snapshot):
+    """Проверить привязку и подсистемы до вызова SOAP или возврата UNKNOWN."""
+    from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
+    from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
+    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
+    registry = checked_passport(snapshot)
+    return (registry, validate_battery(snapshot, registry=registry), validate_thermal(snapshot),
+            cryocooler_available(snapshot.config))
+
+
+def spacecraft_resource_trace(schedule, **options):
+    """Самостоятельный расчёт ресурсов с проверкой исходных данных."""
+    return resource_trace(schedule, prepare_resources(schedule.snapshot), **options)
+
+
+def resource_trace(schedule, prepared, *, failed_downlinks=(), native_telemetry=None, receiver_admissions=None,
+                   retain_trace=True, sample_sink=None, violation_sink=None,
+                   max_violation_records=None, control_check=None):
+    """Полный forward pass по событиям и ресурсной сетке на проверенных входах."""
     if (type(retain_trace) is not bool
             or any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check))
             or max_violation_records is not None and (type(max_violation_records) is not int or max_violation_records < 1)):
         raise PlannerError("RESOURCE_LEDGER_INVALID", "Неверные sinks или предел сохраняемых нарушений")
-    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-    registry, _ = checked_passport(schedule.snapshot)
-    from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval, validate_thermal
-    thermal = validate_thermal(schedule.snapshot)
-    cryo_available = cryocooler_available(schedule.snapshot.config)
+    from planner.plugins.twin.spacecraft.spacecraft_thermal import thermal_interval
+    registry, battery, thermal, cryo_available = prepared
     config = schedule.snapshot.config["resources"]
-    from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-    battery, storage = validate_battery(schedule.snapshot, registry=registry), config["storage"]
+    storage = config["storage"]
     readout_policy = storage.get('readout_policy')
     if readout_policy not in (None, 'proportional'):
         raise PlannerError('STORAGE_READOUT_POLICY_INVALID', 'Поддержано явное proportional или отсутствие правила распределения')

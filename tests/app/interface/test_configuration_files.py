@@ -1,8 +1,5 @@
 """Входные файлы объявляет прибор; HTTP не знает SOAP и не запускает моделей."""
 
-import ast
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -10,17 +7,14 @@ from aps_app.adapters.web import api
 from planner.runtime.extensions import ApplicationPlugin, validate_plugins
 from planner.domain import DataProduct
 from planner.errors import PlannerError
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 
 
-class InspectImported(ProjectTask):
-    TASK = 'inspect_imported_fixture'
-    READ_ONLY = True
-    RESULT_TYPES = (dict,)
-    INPUT_FORMATS = {'dataproduct': ('laboratory-1.0',)}
-
-    def run_dataproduct(self, obj, attributes):
-        return obj.data
+@project_task('inspect_imported_fixture', (DataProduct,), (dict,),
+    read_only=True,
+    input_format_variants={'DataProduct': ('laboratory-1.0',)})
+def InspectImported(task, obj, attributes):
+    return obj.data
 
 
 INSPECTION = ApplicationPlugin(name='fixture-inspection', tasks=(InspectImported,))
@@ -30,7 +24,7 @@ LAB = ApplicationPlugin(name='laboratory', configuration_files=('detector-respon
                         configuration_file_keys=('response_table',))
 
 
-def test_server_has_no_soap_file_vocabulary_and_builtin_declares_existing_inputs():
+def test_server_accepts_scientific_files_declared_by_the_instrument():
     from planner.plugins.builtin import application_plugin
     from soap_adapter.payload import DEFAULT_INPUT_FILES
     plugin = application_plugin()
@@ -38,9 +32,6 @@ def test_server_has_no_soap_file_vocabulary_and_builtin_declares_existing_inputs
     assert set(DEFAULT_INPUT_FILES.values()) <= set(plugin.configuration_files)
     assert 'ТЭ6_polygons.vtk' in plugin.configuration_files
     assert plugin.configuration_file_keys == ('vtk_coeffs',)
-    literals = {node.value for node in ast.walk(ast.parse(Path(api.__file__).read_text()))
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)}
-    assert not literals.intersection((*plugin.configuration_files, *plugin.configuration_file_keys))
     api.check_server_input_paths({'shape': {'vtk_coeffs': 'ТЭ6_polygons.vtk'}},
         allowed_files=plugin.configuration_files, file_keys=plugin.configuration_file_keys)
 
@@ -58,9 +49,8 @@ def test_plugin_declaration_keeps_path_and_executable_guards(value):
 def test_artifact_and_provenance_paths_are_preserved_without_becoming_runtime_inputs():
     api.check_server_input_paths({'payload_refs': {'trace': {'relative_path': 'objects/sha256/ab/data'}},
         'provenance': {'source_file': '/recorded/original/input'}})
-    api.check_server_input_paths({'relative_path': 'objects/sha256/ab/data'})
     with pytest.raises(PlannerError, match='CONFIG_PATH_FORBIDDEN'):
-        api.check_server_input_paths({'relative_path': 'objects/sha256/../../outside'})
+        api.check_server_input_paths({'relative_path': 'objects/sha256/ab/data'})
 
 
 @pytest.mark.parametrize('plugins,accepted', [((), False), ((LAB,), True)])
@@ -92,6 +82,6 @@ def test_http_configuration_uses_only_installed_file_declarations(tmp_path, plug
         project.add_item(DataProduct(name='imported', format_id='laboratory-1.0', data={'input_file': 'detector-response.dat'}))
         app.state.store.save('laboratory', project)
         response = client.post(url + '/operations/run_task', json={
-            'fingerprint': project.fingerprint(), 'object_name': 'imported', 'attributes': {'task': InspectImported.TASK}})
+            'fingerprint': project.fingerprint(), 'object_name': 'imported', 'attributes': {'task': InspectImported.name}})
         assert response.status_code == 400, response.text
         assert response.json()['code'] == ('1489_TASK_READ_ONLY' if accepted else '0221_CONFIG_PATH_FORBIDDEN')

@@ -4,6 +4,7 @@ Spacecraft §33 и svlbi §26 используют ту же проекцию, �
 Представление не читает samples/телеметрию и не запускает модели.
 """
 
+from planner.domain import PlanEvaluation
 from copy import deepcopy
 
 from planner.domain import EnsembleResult
@@ -12,7 +13,7 @@ from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
 from planner.ports.operation import object_schema
 from planner.ports.schema import finite_number
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 
 
 def _integer(value, field, maximum=None):
@@ -108,40 +109,34 @@ def comparison_view(summary, identity, *, source, offset=0, limit=20, metric=Non
                    'metrics': deepcopy(definitions), 'selected_metric': deepcopy(selected)}
 
 
-class FailureComparison(ProjectTask):
-    """Сравнить готовые варианты отказов; входы независимы от типа прибора."""
+def _arguments(attributes):
+    values = {key: value for key,value in attributes.items() if key != 'ensemble_name'}
+    try:
+        for key in ('offset','limit'):
+            if key in values and isinstance(values[key], str): values[key] = int(values[key])
+    except ValueError as error:
+        raise PlannerError('COMPARISON_PAGE_INVALID', 'Параметры страницы должны быть целыми') from error
+    return values
 
-    TASK = 'failure_comparison'
-    PARAMETERS_SCHEMA = object_schema({
+
+@project_task('failure_comparison', (EnsembleResult, PlanEvaluation), (dict,),
+    parameters_schema=object_schema({
         **{key: {'type': ['integer', 'string']} for key in ('offset', 'limit')},
         'metric': {'type': ['string', 'null']}, 'ensemble_name': {'type': 'string', 'minLength': 1}},
-        error_code='0208_COMPARISON_PAGE_INVALID')
-    RESULT_TYPES = (dict,)
-    READ_ONLY = True
-
-    def _arguments(self, attributes):
-        values = {key: value for key,value in attributes.items() if key != 'ensemble_name'}
-        try:
-            for key in ('offset','limit'):
-                if key in values and isinstance(values[key], str): values[key] = int(values[key])
-        except ValueError as error:
-            raise PlannerError('COMPARISON_PAGE_INVALID', 'Параметры страницы должны быть целыми') from error
-        return values
-
-    def run_ensembleresult(self, obj, attributes):
+        error_code='0208_COMPARISON_PAGE_INVALID'),
+    read_only=True)
+def FailureComparison(task, obj, attributes):
+    """Сравнить готовые варианты отказов; входы независимы от типа прибора."""
+    if isinstance(obj, EnsembleResult):
         if 'ensemble_name' in attributes:
             raise PlannerError('COMPARISON_PAGE_INVALID', 'Ансамбль уже выбран')
-        return comparison_view(obj.summary, obj.schedule_hash, source=obj.name, **self._arguments(attributes))
-
-    def run_planevaluation(self, obj, attributes):
-        values = self._arguments(attributes)
-        identity = schedule_hash(obj.schedule)
-        if 'ensemble_name' in attributes:
-            name = attributes['ensemble_name']
-            if not isinstance(name, str) or not name:
-                raise PlannerError('COMPARISON_PAGE_INVALID', 'Нужно имя ансамбля')
-            ensemble = self.planner.project.get_item(name)
-            if not isinstance(ensemble, EnsembleResult) or ensemble.schedule_hash != identity:
-                raise PlannerError('REPORT_SOURCE_MISMATCH', 'Выберите ансамбль той же версии расписания')
-            return comparison_view(ensemble.summary, identity, source=ensemble.name, **values)
-        return comparison_view(obj.robustness, identity, source=obj.name, **values)
+        return comparison_view(obj.summary, obj.schedule_hash, source=obj.name, **_arguments(attributes))
+    values = _arguments(attributes)
+    identity = schedule_hash(obj.schedule)
+    if 'ensemble_name' in attributes:
+        name = attributes['ensemble_name']
+        ensemble = task.planner.project.get_item(name)
+        if not isinstance(ensemble, EnsembleResult) or ensemble.schedule_hash != identity:
+            raise PlannerError('REPORT_SOURCE_MISMATCH', 'Выберите ансамбль той же версии расписания')
+        return comparison_view(ensemble.summary, identity, source=ensemble.name, **values)
+    return comparison_view(obj.robustness, identity, source=obj.name, **values)

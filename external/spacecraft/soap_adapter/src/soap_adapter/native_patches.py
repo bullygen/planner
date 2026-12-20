@@ -18,6 +18,14 @@ import subprocess
 POLYGON_PATCH = Path(__file__).with_name("data") / "polygon-optics.patch"
 
 
+def replace_checked(text, before, after, *, count=1):
+    """Refuse an incomplete change or an ambiguous replacement in a build copy."""
+    actual = text.count(before)
+    if actual != count:
+        raise RuntimeError(f"2247_SOAP_PATCH_CONTEXT_MISMATCH: expected {count}, found {actual}: {before[:80]}")
+    return text.replace(before, after)
+
+
 def _apply_polygon_profile(source_dir):
     """Apply the console's polygon optics profile in the staged source tree."""
     root = Path(source_dir).resolve()
@@ -27,8 +35,10 @@ def _apply_polygon_profile(source_dir):
     # A staging directory can be inside the APS checkout or an independent Git clone.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env["GIT_CEILING_DIRECTORIES"] = str(root.parent)
-    subprocess.run(["git", "apply", "--ignore-space-change", "--whitespace=nowarn", str(POLYGON_PATCH)],
-                   cwd=root, env=env, check=True)
+    result = subprocess.run(["git", "apply", "--ignore-space-change", "--whitespace=nowarn", str(POLYGON_PATCH)],
+                   cwd=root, env=env, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f"2247_SOAP_PATCH_CONTEXT_MISMATCH: polygon profile: {result.stderr}")
     return [{"file": path.name, "before_sha256": before[path],
              "after_sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in files]
 
@@ -40,7 +50,7 @@ def apply_patches(source_dir):
     before = hashlib.sha256(original).hexdigest()
     expected = "f076e7126abcb99234bb95d28e643fc2e29b29a0ee0e903222da879b885d281e"
     if before != expected:
-        raise RuntimeError("SOAP native patch: исходный attitude_integrator.cpp не совпадает с pinned v0.2.3")
+        raise RuntimeError("2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP native patch: исходный attitude_integrator.cpp не совпадает с pinned v0.2.3")
     content = original.decode().replace("\r\n", "\n")
     replacements = [
         # elapsed_time здесь — число шагов, а target.start_time-time — секунды.
@@ -72,21 +82,17 @@ def apply_patches(source_dir):
          "\t}\n\n\tsat.discharge('m');"),
     ]
     for old, new in replacements:
-        if content.count(old) != 1:
-            raise RuntimeError("SOAP native patch: изменился однозначный контекст исправления")
-        content = content.replace(old, new)
+        content = replace_checked(content, old, new)
     patched = content.replace("\n", "\r\n").encode()
     output_path = Path(source_dir) / "integrator.cpp"
     output_original = output_path.read_bytes()
     output_before = hashlib.sha256(output_original).hexdigest()
     if output_before != "78b76ba6a39e28231474054db0acf994ee15884c2b624521fa651bba16da7752":
-        raise RuntimeError("SOAP native patch: integrator.cpp не совпадает с pinned v0.2.3")
+        raise RuntimeError("2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP native patch: integrator.cpp не совпадает с pinned v0.2.3")
     # Fixed-step ветка должна публиковать реальный конечный отсчёт, даже если
     # interval не кратен output_step. Adaptive ветка уже содержит эту проверку.
     output_text = output_original.decode()
-    if output_text.count("if (elapsed_time >= output_time - 1e-9)") != 1:
-        raise RuntimeError("SOAP native patch: изменился контекст terminal telemetry")
-    output_text = output_text.replace("if (elapsed_time >= output_time - 1e-9)",
+    output_text = replace_checked(output_text, "if (elapsed_time >= output_time - 1e-9)",
                                       "if ((elapsed_time >= output_time - 1e-9) || (elapsed_time >= interval - 1e-9))")
     # В input.cpp SOAP добавляет инерцию маховиков к корпусу. Нельзя получать
     # omega делением ang_* на исходные три spacecraft.inertia_tensor.
@@ -100,42 +106,34 @@ def apply_patches(source_dir):
                    '\tos << "\\t\\t\\tunits: rad / s\\n";\r\n')
     # omega вставляется перед center_of_pressure, чтобы совпасть с data rows.
     header_point = '\tif (Torques::account_for_solar_pressure)\r\n\t{\r\n\t\tos << "\\t\\t- center_of_pressure:'
-    if output_text.count(header_point) != 1:
-        raise RuntimeError("SOAP native patch: изменился порядок telemetry columns")
-    output_text = output_text.replace(header_point, header + header_point)
+    output_text = replace_checked(output_text, header_point, header + header_point)
     row = "telemetry << satellite->getThrustersMomentum() << '\\t' << satellite->getAngularMomentum()"
-    if output_text.count(row) != 2:
-        raise RuntimeError("SOAP native patch: изменился контекст angular velocity rows")
     velocity = ("([&]() { Matrix inertia = satellite->getInertiaTensor(); "
                 "PositionVector velocity = satellite->getAngularMomentum(); "
                 "solve(inertia, velocity); return velocity; })()")
-    output_text = output_text.replace(row, row + " << '\\t' << " + velocity)
+    output_text = replace_checked(output_text, row, row + " << '\\t' << " + velocity, count=2)
     output_patched = output_text.encode()
     scan_path = Path(source_dir) / "satellite.cpp"
     scan_original = scan_path.read_bytes()
     scan_before = hashlib.sha256(scan_original).hexdigest()
     if scan_before != "1cdd7b2d47b42d28a74540f552d654580c35fdb999410bdbd2ce8c6ce9c563ce":
-        raise RuntimeError("SOAP native patch: satellite.cpp не совпадает с pinned v0.2.3")
+        raise RuntimeError("2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP native patch: satellite.cpp не совпадает с pinned v0.2.3")
     scan_text = scan_original.decode()
-    if scan_text.count("oi.target_momentum = scan_velocities[i];") != 2:
-        raise RuntimeError("SOAP native patch: изменился контекст scan command")
     # angular velocity [rad/s] не является momentum [N m s]. Знак соответствует
     # getTargetMomentum и последующей компенсации маховиками: H_body = I*omega,
     # а положительная добавка H_wheels уменьшает H_body.
-    scan_patched = scan_text.replace("oi.target_momentum = scan_velocities[i];",
-        "oi.target_momentum = -1.0 * mul(inertia_tensor, scan_velocities[i]);").encode()
+    scan_patched = replace_checked(scan_text, "oi.target_momentum = scan_velocities[i];",
+        "oi.target_momentum = -1.0 * mul(inertia_tensor, scan_velocities[i]);", count=2).encode()
     control_path = Path(source_dir) / "control.cpp"
     control_original = control_path.read_bytes()
     control_before = hashlib.sha256(control_original).hexdigest()
     if control_before != "14c6c88ce086b098b638fd2d6f549b2c7054bdc9148bf847ee3474f5faf6efb4":
-        raise RuntimeError("SOAP native patch: control.cpp не совпадает с pinned v0.2.3")
+        raise RuntimeError("2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP native patch: control.cpp не совпадает с pinned v0.2.3")
     control_text = control_original.decode()
-    if control_text.count("speed = 3.0 * angle / 2.0 * time;") != 1:
-        raise RuntimeError("SOAP native patch: изменился контекст slew speed")
     # Пиковая скорость выбранного upstream профиля имеет размерность angle/time.
     # Следующая итерация upstream уже делит angle на time; начальная не должна
     # случайно зависеть от того, превысит ли ошибочный первый пик wheel limit.
-    control_patched = control_text.replace("speed = 3.0 * angle / 2.0 * time;",
+    control_patched = replace_checked(control_text, "speed = 3.0 * angle / 2.0 * time;",
                                           "speed = 3.0 * angle / (2.0 * time);").encode()
     path.write_bytes(patched)
     output_path.write_bytes(output_patched)
@@ -169,13 +167,11 @@ Time, чтобы длительные сетки не накапливали о�
     for name, sha in expected.items():
         raw = (Path(source_dir) / name).read_bytes()
         if hashlib.sha256(raw).hexdigest() != sha:
-            raise RuntimeError('SOAP orbit patch: исходник не совпадает с pinned v0.2.3: ' + name)
+            raise RuntimeError('2248_SOAP_PATCH_SOURCE_MISMATCH: SOAP orbit patch: исходник не совпадает с pinned v0.2.3: ' + name)
         texts[name] = raw.decode().replace('\r\n', '\n')
     header = texts['orbit_integrator.h']
     marker = '\tint getNextState(Satellite&, Time&);'
-    if header.count(marker) != 1:
-        raise RuntimeError('SOAP orbit patch: изменился header')
-    texts['orbit_integrator.h'] = header.replace(marker, '''\tstd::string loaded_orbit_filename;
+    texts['orbit_integrator.h'] = replace_checked(header, marker, '''\tstd::string loaded_orbit_filename;
 \tstd::vector<Time> orbit_times;
 \tstd::vector<StateVector> orbit_states;
 \tint getNextState(Satellite&, Time&);''')
@@ -249,23 +245,17 @@ Time, чтобы длительные сетки не накапливали о�
 }
 ''' + source[stop:]
     old = '\t\tif (getNextState(sat, t))'
-    if source.count(old) != 1:
-        raise RuntimeError('SOAP orbit patch: изменился контекст end-of-step')
-    texts['orbit_integrator.cpp'] = source.replace(old, '\t\tTime target_time = t + t_final;\n\t\tif (getNextState(sat, target_time))')
+    texts['orbit_integrator.cpp'] = replace_checked(source, old, '\t\tTime target_time = t + t_final;\n\t\tif (getNextState(sat, target_time))')
     clock = texts['date_time.cpp']
     for old, new, count in [
         ('double jd = utc1 + utc2 + dt / 86400.0;', 'double delta_days = dt / 86400.0;', 2),
         ('iauJd2cal(jd, 0.0,', 'iauJd2cal(utc1, utc2 + delta_days,', 2),
     ]:
-        if clock.count(old) != count:
-            raise RuntimeError('SOAP orbit patch: изменился контекст Time')
-        clock = clock.replace(old, new)
+        clock = replace_checked(clock, old, new, count=count)
     old = '\tos << time.year << \'-\' << time.month << \'-\' << time.day << "T" << time.hours << ":" << time.minutes << ":" << time.seconds;'
-    if clock.count(old) != 1:
-        raise RuntimeError('SOAP orbit patch: изменился контекст вывода UTC')
     # Не печатать секунды как 7e-12 и не получать "...:60" из округления
     # конца минуты. SOFA нормализует календарный перенос при заданной точности.
-    clock = clock.replace(old, '''    double utc1, utc2;
+    clock = replace_checked(clock, old, '''    double utc1, utc2;
     iauDtf2d("UTC", time.year, time.month, time.day, time.hours, time.minutes, time.seconds, &utc1, &utc2);
     int year, month, day, fields[4];
     iauD2dtf("UTC", 9, utc1, utc2, &year, &month, &day, fields);

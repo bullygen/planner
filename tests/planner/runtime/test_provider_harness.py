@@ -4,7 +4,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.domain import DataProduct, EngineSpec, MissionProject
-from planner.integration import ApplicationPlugin, EngineFactory, ProjectTask, object_schema
+from planner.integration import ApplicationPlugin, EngineFactory, project_task, object_schema
 from planner.testing import (
     assert_factory_isolated,
     assert_operation_contract,
@@ -12,15 +12,12 @@ from planner.testing import (
 )
 
 
-class CalibrateFlux(ProjectTask):
-    TASK = 'calibrate_flux'
-    RESULT_TYPES = (DataProduct,)
-    PARAMETERS_SCHEMA = object_schema({'factor': {'type': 'number'}, 'unit': {'const': 'Jy'}},
-                                     required=('factor', 'unit'))
-
-    def run_dataproduct(self, obj, attributes):
-        return self.keep(DataProduct(name='calibrated', format_id='flux-1.0',
-            data={'flux_jy': obj.data['flux_jy'] * attributes['factor']}))
+@project_task('calibrate_flux', (DataProduct,), (DataProduct,),
+    parameters_schema=object_schema({'factor': {'type': 'number'}, 'unit': {'const': 'Jy'}},
+                                     required=('factor', 'unit')))
+def CalibrateFlux(task, obj, attributes):
+    return task.keep(DataProduct(name='calibrated', format_id='flux-1.0',
+        data={'flux_jy': obj.data['flux_jy'] * attributes['factor']}))
 
 
 def context(task=CalibrateFlux):
@@ -50,17 +47,20 @@ def test_negative_contract_case_checks_missing_unknown_type_and_unit(parameters)
 
 
 def test_bad_provider_output_is_not_accepted_as_scientific_success():
-    class Broken(CalibrateFlux):
-        def run_dataproduct(self, obj, attributes):
-            return {'invented': 'wrong result type'}
+    from copy import copy
+    Broken = copy(CalibrateFlux)
+    def invalid(context, obj, attributes):
+        return {"invented": "wrong result type"}
+    Broken.function = invalid
     planner, source = context(Broken)
     assert_request_rejected(planner, 'run_task', source,
         {'task': 'calibrate_flux', 'factor': 3., 'unit': 'Jy'}, code='0801_OPERATION_RESULT_INVALID', execute=True)
 
-    class Partial(Broken):
-        def run_dataproduct(self, obj, attributes):
-            CalibrateFlux.run_dataproduct(self, obj, attributes)
-            return super().run_dataproduct(obj, attributes)
+    Partial = copy(CalibrateFlux)
+    def partial(context, obj, attributes):
+        CalibrateFlux.function(context, obj, attributes)
+        return invalid(context, obj, attributes)
+    Partial.function = partial
     planner, source = context(Partial)
     assert_request_rejected(planner, 'run_task', source,
         {'task': 'calibrate_flux', 'factor': 3., 'unit': 'Jy'},
@@ -72,7 +72,7 @@ def test_bad_provider_output_is_not_accepted_as_scientific_success():
 class IsolatedAdapter:
     def __init__(self, context):
         self.context = context
-        self.spec = EngineSpec(name='isolated', kind='twin', plugin_id='isolated',
+        self.spec = EngineSpec(name='isolated', kind='twin',
                                plugin_version='1.0', implementation_digest='a' * 64, domains=['laboratory'])
 
 

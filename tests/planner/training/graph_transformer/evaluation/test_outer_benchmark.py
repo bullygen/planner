@@ -91,7 +91,7 @@ def test_role_approval_checks_artifact_versions_search_and_model(monkeypatch, tm
     entry = ModelRegistryEntry(name='weights-fixture', contract={'weights_sha256': 'weights', 'training_dataset_id': 'dataset'})
     evidence = admission_evidence('l1')
     benchmark = save_benchmark(planner, evidence)
-    record = approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})['roles']['l1']
+    record = approval.checked_benchmarks(planner, entry, [benchmark])['roles']['l1']
     entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     assert approval.production_approval(planner, entry, 'l1', config['search_contract']) is None
     assert approval.production_approval(planner, entry, 'l1', config['search_contract'], definitions={**DEFINITIONS, 'new': {}}) == '0937_PRODUCTION_OBJECTIVES_NOT_BENCHMARKED'
@@ -260,11 +260,10 @@ def test_l2_production_approval_cannot_enable_l1_or_load_weights(monkeypatch, tm
     from planner.integration import EngineContext
     project = MissionProject(name='role-gate'); project.add_item(entry)
     registry = EngineRegistry(context=EngineContext(project=project))
-    planner = registry.context
     intent = NS(snapshot=NS(sandbox=False, config={'learned_outer': {'model_entry': entry.name}}))
     def forbidden(*args, **kwargs):
         pytest.fail('unapproved model weights loaded')
     monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.inference.engine', NS(ModelBundle=forbidden, value_prediction=forbidden))
     monkeypatch.setattr(OuterOptimizer, 'optimize', lambda *args, **kwargs: {'baseline': True})
-    result = LearnedOuterOptimizer(planner).optimize(intent, [{'kind': 'duration'}], forbidden, tmp_path)
+    result = LearnedOuterOptimizer(registry.context).optimize(intent, [{'kind': 'duration'}], forbidden, tmp_path)
     assert result == {'baseline': True, 'learned_fallback': '1064_ROLE_BENCHMARK_REQUIRED'}

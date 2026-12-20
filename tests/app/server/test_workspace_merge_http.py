@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 from aps_app.adapters.web.api import create_app
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 
 
 def test_graph_to_workspace_merge_is_authenticated_explicit_and_does_not_republish(tmp_path):
@@ -15,8 +15,7 @@ def test_graph_to_workspace_merge_is_authenticated_explicit_and_does_not_republi
         other.post('/api/session/login', json={'username': 'other', 'password': 'bounded-merge-test-password'})
         created = client.post('/api/v1/projects', json={}).json(); root = '/api/v1/projects/' + created['project_id']
         client.post(root + '/branches', json={'revision': created['revision'], 'branch_id': 'work'})
-        graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-            steps={'read': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
+        graph = PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
         saved = client.post(root + '/branches/work/configure', json={'base_revision': created['revision'], 'entity': graph}).json()
         ws = client.post(root + '/workspaces', json={'branch_id': 'work', 'revision': saved['revision'], 'graph_name': 'graph'}).json()
         graph['steps']['read']['get'] = 'type'

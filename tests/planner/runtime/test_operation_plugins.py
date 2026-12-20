@@ -12,7 +12,7 @@ def test_installed_namespace_and_required_descriptors_cannot_be_bypassed():
     from dataclasses import replace
     class Unknown(PlannerOperation):
         OPERATION = 'undeclared'
-    bad = ApplicationPlugin(name='laboratory', operations=((Unknown, replace(CONTRACT, id='undeclared', operation='undeclared')),))
+    bad = ApplicationPlugin(name='laboratory', operations=((Unknown, replace(CONTRACT, id='undeclared')),))
     with pytest.raises(PlannerError, match='OPERATION_NAMESPACE_INVALID'):
         MissionPlanner(MissionProject(name='bad'), plugins=(bad,))
     hidden = ApplicationPlugin(name='laboratory', configure_planner=lambda planner: planner.register_operation(Double(planner)))
@@ -41,7 +41,7 @@ def test_grouped_verbs_keep_typed_catalogue_and_publish_under_their_own_names():
                                          data={'value': obj.data['value'] * attributes['factor']}))
 
     plugin = ApplicationPlugin(name='laboratory', operations=tuple(
-        (Arithmetic, replace(CONTRACT, id=name, operation=name)) for name in Arithmetic.VERBS))
+        (Arithmetic, replace(CONTRACT, id=name)) for name in Arithmetic.VERBS))
     item = DataProduct(name='input', format_id='laboratory-input-1.0', data={'value': 3})
     with MissionPlanner(MissionProject(name='arithmetic'), plugins=(plugin,)) as planner:
         assert planner.laboratory__sum(item).data['value'] == 5
@@ -49,5 +49,6 @@ def test_grouped_verbs_keep_typed_catalogue_and_publish_under_their_own_names():
         assert planner.laboratory__sum(item, factor=4).data['value'] == 7
         catalogue = planner.get_catalogue()
         for verb, description in Arithmetic.VERBS.items():
+            assert catalogue['public_operations'][verb]['schema_id'] == f'laboratory/{verb}/{CONTRACT.contract_version}'
             assert catalogue['public_operations'][verb]['description'] == description
             assert catalogue['operations'][verb]['dataproduct']['accepts'] == ['factor']

@@ -14,7 +14,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -58,7 +57,7 @@ def main():
     args = parser.parse_args()
     destination = args.output.resolve()
     if destination.exists():
-        raise SystemExit(f"Refusing to replace inventory: {destination}")
+        raise SystemExit(f"2496_CHECK_RECEIPT_OCCUPIED: Refusing to replace inventory: {destination}")
     destination.mkdir(parents=True)
     tracked = command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z")["stdout"].split("\0")
     files = [ROOT / name for name in tracked if name and (ROOT / name).is_file()]

@@ -1,5 +1,6 @@
 """MSB только antennaarray: каталог, кандидаты, события и локальный поиск; без SOAP."""
 
+from planner.domain import MissionProject
 from planner.domain import (
     DataProduct,
     ExperimentIntent,
@@ -19,7 +20,7 @@ from planner.plugins.science.data_products import antenna_catalogue
 from planner.storage.local_project_store import safe_path
 
 
-@project_task("import_icrf3", ('experimentintent', 'missionproject'), (DataProduct,),
+@project_task("import_icrf3", (ExperimentIntent, MissionProject), (DataProduct,),
     parameters_schema=object_schema({'file_path': {'type': 'string'}, 'max_sources': {'type': 'integer'}},
         required=('file_path',), error_code='0198_CATALOGUE_INPUT_REQUIRED'))
 def ImportIcrf3(context, obj, attributes):
@@ -40,7 +41,7 @@ def ImportIcrf3(context, obj, attributes):
         provenance={"source_url": ICRF3_SX_URL, "format": "IERS ICRF3 S/X", "source_sha256": artifact.sha256}))
 
 
-@project_task("generate_antenna_candidates", ('experimentintent',), (ExperimentIntent,),
+@project_task("generate_antenna_candidates", (ExperimentIntent,), (ExperimentIntent,),
     parameters_schema=object_schema({'catalogue_name': {'type': 'string'}, 'scan_intents': {'type': 'array'},
         'proposal': {'type': 'object'}}, required=('catalogue_name',), error_code='0045_ANTENNA_CANDIDATES_INVALID') | {
             'oneOf': [{'required': ['scan_intents']}, {'required': ['proposal']}]})
@@ -60,7 +61,7 @@ def GenerateAntennaCandidates(context, obj, attributes):
     return context.keep(candidate_intent(context.planner.materialize(obj), catalogue, requests, proposal=proposal))
 
 
-@project_task("allocate_antenna_windows", ('experimentintent',), (MissionAllocation,),
+@project_task("allocate_antenna_windows", (ExperimentIntent,), (MissionAllocation,),
     parameters_schema=object_schema({'windows': {'type': ['array', 'null']},
         'window_duration_s': {'type': ['number', 'null']}, 'max_windows': {'type': 'integer'}}))
 def AllocateAntennaWindows(context, obj, attributes):
@@ -70,7 +71,7 @@ def AllocateAntennaWindows(context, obj, attributes):
     return context.keep(allocate_antenna(context.planner.materialize(obj), **attributes))
 
 
-@project_task("apply_antenna_event", ('schedulecandidate',), (ScheduleCandidate,),
+@project_task("apply_antenna_event", (ScheduleCandidate,), (ScheduleCandidate,),
     publication_types=(PlanEvaluation, OptimizationResult),
     parameters_schema=object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array'},
         'goal_ids': {'type': ['array', 'null']}, 'release_future_locks': {'type': 'boolean'},

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 usage() {
-    echo 'bash deploy/host/container.sh docker|podman create|start|stop|update [имя контейнера]' >&2
+    echo '2299_CONTAINER_HOST_ARGUMENTS: bash deploy/host/container.sh docker|podman create|start|stop|update [имя контейнера]' >&2
     exit 2
 }
 
@@ -38,7 +38,7 @@ case "$2" in
             -v "$name-install:$repo" -v "$name-data:$repo/build/aps" \
             docker.io/library/ubuntu:24.04 sleep infinity
         "${engine[@]}" exec -w "$repo" "$name" bash -ec '
-            test ! -e .git || { echo "В томе уже есть APS. Используйте update." >&2; exit 1; }
+            test ! -e .git || { echo "2319_CONTAINER_VOLUME_OCCUPIED: В томе уже есть APS. Используйте update." >&2; exit 1; }
             apt-get update
             apt-get install -y --no-install-recommends git ca-certificates
             git init -b main .
@@ -64,7 +64,7 @@ case "$2" in
         "${engine[@]}" start "$id" >/dev/null
         endpoint=$("${engine[@]}" port "$id" 8080/tcp | awk '/^127\.0\.0\.1:/ {print; exit}')
         if [[ -z $endpoint ]]; then
-            echo 'У контейнера нет публикации 8080/tcp на 127.0.0.1 из инструкции установки.' >&2
+            echo '2306_CONTAINER_PORT_UNPUBLISHED: У контейнера нет публикации 8080/tcp на 127.0.0.1 из инструкции установки.' >&2
             exit 1
         fi
         origin=$("${engine[@]}" exec -w "$repo" "$id" git remote get-url origin)
@@ -77,7 +77,7 @@ case "$2" in
         response=$(curl --noproxy '*' -fsS "http://$endpoint/health")
         case $(tr -d '[:space:]' <<< "$response") in
             '{"service":"mission-planner","status":"ok"}'|'{"status":"ok","service":"mission-planner"}') ;;
-            *) echo 'Неожиданный ответ /health опубликованного APS.' >&2; exit 1 ;;
+            *) echo '2298_CONTAINER_HEALTH_IDENTITY: Неожиданный ответ /health опубликованного APS.' >&2; exit 1 ;;
         esac
         printf 'Workbench: http://%s/workbench/\n' "$endpoint"
         ;;

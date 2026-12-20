@@ -5,12 +5,11 @@
 """
 
 import math
-from copy import deepcopy
 
 from planner.domain import Violation
 from planner.errors import PlannerError, error_code
-from planner.plugins.twin.resource_ledger import ResourceLedgerReport
-from planner.plugins.twin.spacecraft.spacecraft_resources import spacecraft_resource_trace
+from planner.plugins.twin.resource_ledger import ledger_report
+from planner.plugins.twin.spacecraft.spacecraft_resources import prepare_resources, resource_trace
 
 
 class SpacecraftResourceLedger:
@@ -39,18 +38,13 @@ class SpacecraftResourceLedger:
             raise PlannerError("RESOURCE_LEDGER_UNSUPPORTED", "Этот ledger относится к КА/КРСДБ")
         if any(sink is not None and not callable(sink) for sink in (sample_sink, violation_sink, control_check)):
             raise PlannerError("RESOURCE_LEDGER_INVALID", "Sink/check должны быть вызываемыми")
-        from planner.plugins.twin.spacecraft.equipment.battery import validate_battery
-        from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
-        from planner.plugins.twin.spacecraft.spacecraft_thermal import validate_thermal
-        registry, _ = checked_passport(schedule.snapshot)
-        validate_battery(schedule.snapshot, registry=registry)
-        validate_thermal(schedule.snapshot)
+        prepared = prepare_resources(schedule.snapshot)
         missing = [action.name for action in schedule.actions if action.parameters.get("additional_power_w") is None]
         if missing:
             # Неизвестная мощность действия не равна нулю.
-            return ResourceLedgerReport("UNKNOWN", {}, {**dict.fromkeys(self._COUNTS, 0),
+            return ledger_report("UNKNOWN", {}, {**dict.fromkeys(self._COUNTS, 0),
                 "missing_action_power": missing, "required_coverage": list(self.required_coverage)},
-                dict.fromkeys(self._COVERAGE, "not_evaluated"), dict.fromkeys(self._COUNTS, "1"), ())
+                dict.fromkeys(self._COVERAGE, "not_evaluated"), dict.fromkeys(self._COUNTS, "1"), [])
         config = schedule.snapshot.config["resources"]
         battery = config["battery"]
         totals = {key: 0. for key in ("solar_energy_j", "load_energy_j", "curtailed_energy_j",
@@ -78,7 +72,7 @@ class SpacecraftResourceLedger:
             if violation_sink is not None:
                 violation_sink(violation.to_dict())
 
-        violations, trace, final = spacecraft_resource_trace(schedule, failed_downlinks=failed_downlinks,
+        violations, trace, final = resource_trace(schedule, prepared, failed_downlinks=failed_downlinks,
             native_telemetry=native_telemetry, receiver_admissions=receiver_admissions, retain_trace=False, sample_sink=emit,
             violation_sink=emit_violation, max_violation_records=self.max_violation_records,
             control_check=control_check)
@@ -96,7 +90,7 @@ class SpacecraftResourceLedger:
             storage_balance_residual_bytes=initial_used + totals["recorded_bytes"] - totals["unique_delivered_bytes"] - lost - final_used,
             energy_balance_residual_j=totals["solar_energy_j"] - totals["load_energy_j"] - totals["curtailed_energy_j"]
                                       - totals["conversion_loss_j"] - energy_change)
-        summary = {**deepcopy(final["resource_trace_summary"]), **totals,
+        summary = {**final.pop("resource_trace_summary"), **totals,
                    "required_coverage": list(self.required_coverage),
                    "source_kind": "synthetic" if schedule.snapshot.sandbox else "unknown",
                    "measurement_source": "scheduled_actions_and_resource_model",
@@ -129,7 +123,6 @@ class SpacecraftResourceLedger:
         summary["retained_violation_records"] = len(violations)
         summary["violations_truncated"] = summary["violation_records"] > len(violations)
         summary["conservation_checks"] = checks
-        final["resource_trace_summary"] = {key: deepcopy(summary[key]) for key in final["resource_trace_summary"]}
         status = ("INVALID" if summary["violation_severity_counts"]["hard"] else "UNKNOWN" if (
             summary["violation_severity_counts"]["unknown"] or any(coverage[key] != "modeled" for key in self.required_coverage)) else "VALID")
         units = {key: "J" if key.endswith("_j") else "byte" for key in totals}
@@ -137,5 +130,5 @@ class SpacecraftResourceLedger:
         units.update({"summary." + key: unit for key, unit in list(units.items())})
         from planner.plugins.twin.spacecraft.telemetry.units import telemetry_units
         units.update({"final_state." + key: unit for key, unit in telemetry_units(0, {}).items() if key in final})
-        return ResourceLedgerReport(status, final, summary, coverage, units,
-                                    tuple(violation.to_dict() for violation in violations))
+        return ledger_report(status, final, summary, coverage, units,
+                                    [violation.to_dict() for violation in violations])

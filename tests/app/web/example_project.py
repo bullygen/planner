@@ -1,4 +1,5 @@
 """Exercise a public example's editable world, workspace graph, job and saved plots in a temporary installation."""
+from planner.domain import ArtifactRef
 import argparse
 import json
 import os
@@ -21,7 +22,7 @@ def install_tutorial_source(args, url, remote, pid, branch, revision, manifest):
     if args.from_knowledge:
         source = args.source.resolve().relative_to(Path.cwd()).as_posix()
         fixture = args.fixture/'copy-source.json'
-        fixture.write_text(json.dumps({'project_id':pid, 'branch':branch, 'example':args.snapshot, 'source':source}))
+        fixture.write_text(json.dumps({'project_id':pid, 'branch':branch, 'example':args.example, 'source':source}))
         subprocess.run(['build/tools/node-v26.13.1-linux-x64/bin/node', Path(__file__).with_name('example-screens.mjs'),
                         url, fixture, 'copy-source'], check=True)
     ws = remote.open_workspace(branch, revision)
@@ -84,7 +85,7 @@ def submit(args, root, receipt):
                 compute_budget={'cpu_count':1,'rss_bytes':620000000, 'wall_time_s':args.job_seconds,
                                 'cpu_time_s':args.job_seconds-2},request_key='submit')
             receipt.write_text(json.dumps(job.to_dict() | {'branch':branch,'world':world_name,'graph':graph,
-                'nodes':list(accepted['source_map']),'example':args.snapshot,'workspace':ws.workspace_id}))
+                'nodes':list(accepted['source_map']),'example':args.example,'workspace':ws.workspace_id}))
             print(job.to_dict())
 
 
@@ -105,7 +106,7 @@ def compare(args, root, receipt, case):
         items = json.loads((directory/'runs'/jid/'output-project.json').read_bytes())['items']
         def materialized(entity, field):
             ref=entity.get('payload_refs',{}).get(field)
-            return json.loads((directory/ref['relative_path']).read_bytes()) if ref else entity[field]
+            return json.loads((directory/ArtifactRef.from_dict(ref).relative_path).read_bytes()) if ref else entity[field]
         for step, key, field in [('check','plan','actions'),('execute','execution','executed_actions'),
                                   ('measure','measurements','records'),('estimate','estimate','metrics'),
                                   ('auxiliary','auxiliary','records'),('auxiliary_events','auxiliary_events','metrics')]:
@@ -164,7 +165,7 @@ def compare(args, root, receipt, case):
             for key in ('splits','family_splits','normalization','target_normalization','measured_by_split','episode_count','ranking_pair_count'):
                 assert dataset[key]==local['dataset']['manifest'][key],key
             weights,=[ref for ref in training['artifacts'] if ref['role']=='model-weights']
-            assert hashlib.sha256((directory/weights['relative_path']).read_bytes()).hexdigest()==weights['sha256']==benchmark['model_hash']==local['benchmark']['model_hash']
+            assert hashlib.sha256((directory/ArtifactRef.from_dict(weights).relative_path).read_bytes()).hexdigest()==weights['sha256']==benchmark['model_hash']==local['benchmark']['model_hash']
             records=materialized(benchmark,'records')
             assert len(records)==len(local['benchmark']['records'])==4
             assert benchmark['metrics']['passed'] == local['benchmark']['metrics']['passed']
@@ -204,9 +205,9 @@ def compare(args, root, receipt, case):
                 training=items[steps[step]['output']['name']]
                 ref,=[r for r in training['artifacts'] if r['role']=='external-state:weights']
                 other,=[r for r in local[key]['artifacts'] if r['role']=='external-state:weights']
-                assert hashlib.sha256((directory/ref['relative_path']).read_bytes()).hexdigest()==ref['sha256']==other['sha256']
+                assert hashlib.sha256((directory/ArtifactRef.from_dict(ref).relative_path).read_bytes()).hexdigest()==ref['sha256']==other['sha256']
                 contract,=[r for r in training['artifacts'] if r['role']=='external-contract']
-                contracts[key]=(contract,json.loads((directory/contract['relative_path']).read_bytes()))
+                contracts[key]=(contract,json.loads((directory/ArtifactRef.from_dict(contract).relative_path).read_bytes()))
             assert contracts['adapted'][1]['initial_model_contract']==contracts['base'][0]
             assert contracts['adapted'][1]['metadata']['total_updates']==contracts['scratch'][1]['metadata']['total_updates']==32
             for row,expected in zip(materialized(bench,'records'),local['benchmark']['records'],strict=True):
@@ -351,7 +352,7 @@ def main():
     os.environ['APS_DATABASE_URL']=str(URL.create('sqlite',database=str(root/'system/jobs.sqlite')))
     receipt=args.fixture/'queued.json'
     if args.phase=='submit':
-        if not args.source or not args.title or not args.snapshot: parser.error('submit requires source, title, example')
+        if not args.source or not args.title or not args.example: parser.error('submit requires source, title, example')
         submit(args,root,receipt)
         return
     case=json.loads(receipt.read_text())

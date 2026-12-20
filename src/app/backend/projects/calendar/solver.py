@@ -33,7 +33,7 @@ def solver_metadata(plan):
         engine = engine.to_dict()
     name = engine if isinstance(engine, str) else None
     if isinstance(engine, dict):
-        name = engine.get('plugin_id') or engine.get('name')
+        name = engine.get('name')
     methods = view.get('methods') or diag.get('solver_calls') or []
     if not isinstance(methods,list):
         methods=[]

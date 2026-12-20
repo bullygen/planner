@@ -9,35 +9,33 @@ from aps_app.db.schema import job_envelopes
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.run_controller import execute_job
 from planner.domain import DataProduct, JobEnvelope
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import ProjectStore, atomic_json
 
 
-class CopyValue(ProjectTask):
-    TASK = 'copy_value'
-    RESULT_TYPES = (DataProduct,)
-    calls = 0
-
-    def run_dataproduct(self, obj, attributes):
-        type(self).calls += 1
-        return self.keep(DataProduct(name='copy', format_id=obj.format_id, data=dict(obj.data)))
+@project_task('copy_value', (DataProduct,), (DataProduct,))
+def CopyValue(task, obj, attributes):
+    CopyValue.calls += 1
+    return task.keep(DataProduct(name='copy', format_id=obj.format_id, data=dict(obj.data)))
 
 
-class ExternalValue(CopyValue):
-    TASK = 'external_value'
-    SIDE_EFFECT_CLASS = 'external'
-
-    def run_dataproduct(self, obj, attributes):
-        type(self).calls += 1
-        # The remote side might have accepted the command before this failure.
-        raise RuntimeError('remote acknowledgement lost')
+CopyValue.calls = 0
 
 
-class NestedExternal(CopyValue):
-    TASK = 'nested_external'
+@project_task('external_value', (DataProduct,), (DataProduct,),
+    side_effect_class='external')
+def ExternalValue(task, obj, attributes):
+    ExternalValue.calls += 1
+    # The remote side might have accepted the command before this failure.
+    raise RuntimeError('remote acknowledgement lost')
 
-    def run_dataproduct(self, obj, attributes):
-        return self.planner.run_task(obj, task='external_value')
+
+ExternalValue.calls = 0
+
+
+@project_task('nested_external', (DataProduct,), (DataProduct,))
+def NestedExternal(task, obj, attributes):
+    return task.planner.run_task(obj, task='external_value')
 
 
 @pytest.fixture
@@ -67,12 +65,13 @@ def test_canonical_roundtrip_stable_key_and_independent_request_ids(context):
     second, _ = submit(context)
     one = JobEnvelope.from_dict(jobs.read_request(first))
     two = JobEnvelope.from_dict(jobs.read_request(second))
-    assert one.job_id != two.job_id and one.idempotency_key == two.idempotency_key
+    assert one.name == first["id"] != two.name == second["id"] and one.content_key() == two.content_key()
     assert [item.to_dict() for item in one.input_artifacts] == [reference.to_dict()]
     assert JobEnvelope.from_dict(json.loads(json.dumps(one.to_dict()))).fingerprint() == one.fingerprint()
     assert one.input_project.sha256 and (directory / 'input-project.json').exists()
-    with pytest.raises(ValueError):
-        JobEnvelope.from_dict(one.to_dict() | {'engine_digest': '0' * 64})
+    changed = JobEnvelope.from_dict(one.to_dict() | {'engine_digest': '0' * 64})
+    assert changed.content_key() != one.content_key()
+    assert jobs.queue.envelope_identity(one.name)['idempotency_key'] == one.content_key()
 
 
 def test_revision_job_denies_dynamically_nested_external_operation(context):
@@ -84,9 +83,9 @@ def test_revision_job_denies_dynamically_nested_external_operation(context):
                             project_snapshot=project, revision_context=revision)
     with pytest.raises(PlannerError, match='PROJECT_FORBIDDEN'):
         enqueue('external_value')
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     plan = store.open(project.name)
-    plan.add_item(PipelineDefinition(name='steps', profile=EngineProfile(name='explicit'), steps={
+    plan.add_item(PipelineDefinition(name='steps', steps={
         'first': {'operation': 'run_task', 'task': 'copy_value', 'obj': '@entry'},
         'second': {'operation': 'run_task', 'attributes': {'task': 'external_value'}, 'obj': '@first'},
     }))

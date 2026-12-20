@@ -20,6 +20,7 @@ from planner.physics.instrumentation.instrument_bands import validate_receiver_b
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage import masks
+from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram, ephemeris
 from planner.plugins.science.spacecraft.spacecraft_observations import programs
 from planner.plugins.science.svlbi_image_metrics import image_fidelity
 from planner.plugins.science.visibility.records import geometry_record, RECORD_SCHEMA, RECORD_UNITS
@@ -111,10 +112,16 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
     плотной covariance. Полная модель сохраняет прежнюю квадратуру time/band.
     """
     geometry_only = geometry is not None
-    from planner.physics.antenna.antenna import visibility
-    from planner.plugins.science.astrometry.ground_array import station_available, supports_band, validate_ground_array
+    from planner.plugins.science.astrometry.ground_array import validate_ground_array
     validate_ground_array(execution.schedule.snapshot, require_sensitivity=not geometry_only)
     validate_spectral_configuration(execution.schedule.snapshot.config, geometry_only=geometry_only)
+    return _sample_geometry(execution, model, geometry=geometry, artifact_store=artifact_store, project_id=project_id)
+
+
+def _sample_geometry(execution, model, *, geometry=None, artifact_store, project_id):
+    from planner.physics.antenna.antenna import visibility
+    from planner.plugins.science.astrometry.ground_array import station_available, supports_band
+    geometry_only = geometry is not None
     from planner.plugins.scheduler.spacecraft.observation_sequence import execution_dependencies, sequence_violations
     violations = sequence_violations(execution.schedule, geometry_only=geometry_only)
     if violations:
@@ -129,23 +136,23 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
     sources = resolved_sources(snapshot)
     for source in sources.values():
         source_coordinates(source)
-    rows = sorted([row for row in execution.telemetry if row.get("table") == "ephemeris"], key=lambda row: row["time_s"])
-    if len(rows) < 2:
+    states = ephemeris(execution)
+    if len(states) < 2:
         raise PlannerError("TELEMETRY_MISSING", "Для visibility нужна непрерывная position/velocity телеметрия")
-    times = np.array([r["time_s"] for r in rows])
+    states = states[np.argsort(states[:, 0], kind='stable')]
+    times = states[:, 0]
     if not np.isfinite(times).all() or np.any(np.diff(times) <= 0):
         raise PlannerError("TELEMETRY_INVALID", "Нужны уникальные упорядоченные моменты")
-    positions = np.array([[r[f"coord_{axis}"] for axis in "xyz"] for r in rows]) * 1000.
-    velocities = np.array([[r[f"vel_{axis}"] for axis in "xyz"] for r in rows]) * 1000.
+    positions, velocities = states[:, 1:4] * 1000., states[:, 4:] * 1000.
     if not np.isfinite(positions).all() or not np.isfinite(velocities).all():
         raise PlannerError('TELEMETRY_INVALID', 'Положения и скорости L3 должны быть конечными')
     orbit = CubicHermiteSpline(times, positions, velocities, extrapolate=False)
-    orders = [1, 1] if geometry_only else [science["time_quadrature_order"], science["frequency_quadrature_order"]]
-    if any(type(order) is not int or not 1 <= order <= 16 for order in orders):
-        raise PlannerError("QUADRATURE_INVALID", "Порядки квадратуры должны быть целыми от 1 до 16")
-    tn, tw = np.polynomial.legendre.leggauss(orders[0])
-    fn, fw = np.polynomial.legendre.leggauss(orders[1])
-    weights = (tw[:, None] * fw[None, :] / 4).ravel()
+    if not geometry_only:
+        orders = science["time_quadrature_order"], science["frequency_quadrature_order"]
+        if any(type(order) is not int or not 1 <= order <= 16 for order in orders):
+            raise PlannerError("QUADRATURE_INVALID", "Порядки квадратуры должны быть целыми от 1 до 16")
+        (tn, tw), (fn, fw) = map(np.polynomial.legendre.leggauss, orders)
+        weights = (tw[:, None] * fw[None, :] / 4).ravel()
     records, centers, coordinates, frequencies, sigmas, pending = [], [], [], [], [], []
     budget = {'max_visibilities': geometry['max_samples']} if geometry_only else science["dense_budget"]
     pixels = 0 if geometry_only else np.asarray(model["image_jy_per_pixel"]).size
@@ -155,21 +162,14 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
             continue
         if not times[0] <= action.start_s < action.get_end_s() <= times[-1]:
             raise PlannerError("TELEMETRY_MISSING", "Телеметрия не покрывает science interval")
-        source = sources[action.target_id]
         calibration = by_goal.get(action.parameters.get("calibration_goal_id"))
         for station in config["stations"]:
-            sid = station['station_id']
-            if ('ground_station_ids' in action.parameters and sid not in action.parameters['ground_station_ids']
-                    or calibration is not None and 'ground_station_ids' in calibration.parameters
-                    and sid not in calibration.parameters['ground_station_ids']):
+            scans = (action, calibration) if calibration is not None else (action,)
+            if any('ground_station_ids' in scan.parameters and station['station_id'] not in scan.parameters['ground_station_ids'] for scan in scans):
                 continue
-            if not station_available(station, action.start_s, action.get_end_s()) or not visibility(
-                    source, station, snapshot.epoch_utc, action.start_s, action.get_end_s(), eop,
-                    step_s=config["geometry_step_s"], retain_samples=False)["visible"]:
-                continue
-            if calibration is not None and (not station_available(station, calibration.start_s, calibration.get_end_s()) or not visibility(
-                    sources[calibration.target_id], station, snapshot.epoch_utc, calibration.start_s, calibration.get_end_s(),
-                    eop, step_s=config["geometry_step_s"], retain_samples=False)["visible"]):
+            if not all(station_available(station, scan.start_s, scan.get_end_s()) and visibility(
+                    sources[scan.target_id], station, snapshot.epoch_utc, scan.start_s, scan.get_end_s(), eop,
+                    step_s=config['geometry_step_s'], retain_samples=False)['visible'] for scan in scans):
                 continue
             if calibration is not None and station_intervals(config, station['station_id'], calibration.start_s, calibration.get_end_s()) != [[calibration.start_s, calibration.get_end_s()]]:
                 continue
@@ -198,15 +198,11 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
                         part_start = begin + part * (end-begin) / count
                         part_end = end if part + 1 == count else begin + (part+1) * (end-begin) / count
                         integration = part_end - part_start
-                        mid = (part_start + part_end) / 2
-                        tgrid, fgrid = mid + tn * integration / 2, frequency + fn * bandwidth / 2
                         sigma = None if geometry_only else baseline_noise_jy(science["spacecraft_sefd_jy"][band], station["sefd_jy"][band],
                                                                             bandwidth, integration, instrument["correlator_efficiency"])
-                        pending.append((action, station, band, part_start, part_end, frequency, bandwidth,
-                                        tgrid, fgrid, calibration, sigma))
+                        pending.append((action, station, band, part_start, part_end, frequency, bandwidth, calibration, sigma))
     model_arrays = {'delay_model_provenance': None, 'delay_polynomials': {}}
     if pending:
-        from planner.plugins.science.spacecraft.ariadna_orbit import AriadnaSpaceProgram
         actions, members = {}, {}
         for action, station, *_ in pending:
             actions[action.name] = action
@@ -216,20 +212,21 @@ def observation_geometry(execution, model=None, *, geometry=None, artifact_store
             artifact_store=artifact_store, project_id=project_id)
         polynomials = program.calculate()
         model_arrays = {'delay_model_provenance': program.provenance, 'delay_polynomials': polynomials.stations}
-        for action, station, band, begin, end, frequency, bandwidth, tgrid, fgrid, calibration, sigma in pending:
+        for action, station, band, begin, end, frequency, bandwidth, calibration, sigma in pending:
             mid, integration = (begin + end) / 2, end - begin
             baseline = program.baseline(polynomials, action.target_id, station['station_id'], mid)
             center = np.asarray([baseline[key] for key in ('u_s', 'v_s', 'w_s')]) * frequency
-            sample_coordinates = []
-            for moment in (() if geometry_only else tgrid):
-                sample = program.baseline(polynomials, action.target_id, station['station_id'], float(moment))
-                spatial = np.asarray([sample[key] for key in ('u_s', 'v_s', 'w_s')])
-                sample_coordinates.extend((spatial * nu).tolist() for nu in fgrid)
             record = geometry_record(snapshot=snapshot, action=action, station=station, band=band,
                 begin=begin, end=end, frequency=frequency, uvw=center, orbit=orbit,
                 calibration=calibration, level='geometry_only' if geometry_only else 'visibility_and_image')
             record.update(delay_s=baseline['delay_s'], delay_model='ariadna')
             if not geometry_only:
+                tgrid, fgrid = mid + tn * integration / 2, frequency + fn * bandwidth / 2
+                sample_coordinates = []
+                for moment in tgrid:
+                    sample = program.baseline(polynomials, action.target_id, station['station_id'], float(moment))
+                    spatial = np.asarray([sample[key] for key in ('u_s', 'v_s', 'w_s')])
+                    sample_coordinates.extend((spatial * nu).tolist() for nu in fgrid)
                 record.update(bandwidth_hz=bandwidth, coherent_integration_s=integration,
                               sigma_visibility=sigma, sigma_visibility_scope='thermal_per_quadrature')
                 coordinates.append(sample_coordinates)
@@ -272,10 +269,27 @@ class VisibilityObservationEngine:
         self.spec = engine_spec(type(self), "observation", "visibility", configuration_units=True, complex_visibilities=True, w_term=True,
                                 observation_assessment=True, hardware_data_masks=True, fault_models=[*masks.KINDS, 'ground_station_unavailable'])
 
+    @staticmethod
+    def _scans(schedule, source):
+        return [a for a in schedule.actions if a.kind == "science_scan" and a.target_id == source]
+
     def exposure_actions(self, schedule):
-        """КРСДБ: science_scan источника sky_model; калибратор и сервис исключены."""
-        source = schedule.snapshot.config["science"]["sky_model"]["source_id"]
-        return [a.name for a in schedule.actions if a.kind == "science_scan" and a.target_id == source]
+        return [a.name for a in self._scans(schedule, schedule.snapshot.config["science"]["sky_model"]["source_id"])]
+
+    def _observation(self, execution, source, records, arrays, **details):
+        schedule = execution.schedule
+        config = schedule.snapshot.config
+        samples = {}
+        for row in records:
+            samples.setdefault((row['scan_id'], row['band']), []).append((row['start_s'], row['end_s']))
+        intervals = {a.name: masks.intersect(samples.get((a.name, band), []) for band in a.parameters['bands'])
+                     for a in self._scans(schedule, source)}
+        provenance = dict(engine=self.spec.clone(), delay_model=arrays.pop('delay_model_provenance'),
+            records_schema=RECORD_SCHEMA, record_units=dict(RECORD_UNITS), **details,
+            ground_array={'array_id': config['array_id'], 'station_ids': [s['station_id'] for s in config['stations']]},
+            observation_assessment=masks.assessment(schedule, intervals, intervals))
+        return dict(snapshot=schedule.snapshot.clone(), schedule_hash=schedule_hash(schedule), records=records,
+                    provenance=provenance), intervals
 
     def generate(self, execution, seed=42):
         """Создать thermal/covariance noise; duty gaps и неуспешные scans не дают uv samples."""
@@ -288,31 +302,18 @@ class VisibilityObservationEngine:
         science = config["science"]
         model = science["sky_model"]
         image, directions = image_grid(model)
-        records, sigmas, geometry = observation_geometry(execution, model, artifact_store=self.artifact_store, project_id=self.project_id)
-        selected = self.exposure_actions(execution.schedule)
-        intervals = {}
-        for action in execution.schedule.actions:
-            if action.name in selected:
-                intervals[action.name] = masks.intersect(
-                    masks.union((r['start_s'], r['end_s']) for r in records if r['scan_id'] == action.name and r['band'] == band)
-                    for band in action.parameters['bands'])
+        records, sigmas, geometry = _sample_geometry(execution, model, artifact_store=self.artifact_store, project_id=self.project_id)
+        common, intervals = self._observation(execution, model['source_id'], records, geometry,
+            seed=seed, complex_covariance_order='all_real_then_all_imag')
+        common['provenance']['ground_array']['input_mode'] = 'sandbox' if snapshot.sandbox else 'declared_production_inputs'
+        common.update(name='vis-' + execution.name, fidelity='visibility_and_image')
         requested = [g for g in execution.schedule.goals.get_items() if g.parameters.get('produces_observations')]
         # Одна sky_model не подтверждает программу других источников/режимов.
         # Частный L4 остаётся доступен, общая доля с неполным знаменателем — нет.
         completion = (programs.exposure_completion(execution.schedule, requested, intervals)
                       if all(g.kind == 'science_scan' and g.target_id == model['source_id'] for g in requested) else None)
-        provenance = {"seed": seed, "engine": self.spec.clone(),
-                      "delay_model": geometry.pop("delay_model_provenance"), 'records_schema': RECORD_SCHEMA,
-                      'record_units': dict(RECORD_UNITS), 'complex_covariance_order': 'all_real_then_all_imag',
-                      'ground_array': {'array_id': config['array_id'],
-                                       'station_ids': [s['station_id'] for s in config['stations']],
-                                       'input_mode': 'sandbox' if snapshot.sandbox else 'declared_production_inputs'},
-                      'observation_assessment': masks.assessment(execution.schedule, selected, intervals)}
         if not records:
-            return SyntheticDataset(name=f"vis-{execution.name}", snapshot=snapshot.clone(),
-                                    schedule_hash=schedule_hash(execution.schedule), records=[], provenance=provenance,
-                                    arrays={'program_completion': completion},
-                                    fidelity='visibility_and_image')
+            return SyntheticDataset(**common, arrays={'program_completion': completion})
         geometry["directions"] = directions.tolist()
         operator = averaged_operator(geometry, model)
         truth_vis = operator @ image.ravel()
@@ -329,11 +330,9 @@ class VisibilityObservationEngine:
         for record, value, truth in zip(records, observed, truth_vis):
             record.update({"visibility_real": float(value.real), "visibility_imag": float(value.imag),
                            "truth_real_jy": float(truth.real), "truth_imag_jy": float(truth.imag)})
-        return SyntheticDataset(name=f"vis-{execution.name}", snapshot=snapshot.clone(), schedule_hash=schedule_hash(execution.schedule), records=records,
-                                arrays={**geometry, 'program_completion': completion,
-                                        "covariance_jy2": covariance.tolist(), "truth_image": image.tolist(),
-                                        "observed_real": observed.real.tolist(), "observed_imag": observed.imag.tolist()},
-                                fidelity="visibility_and_image", provenance=provenance)
+        return SyntheticDataset(**common, arrays={**geometry, 'program_completion': completion,
+            'covariance_jy2': covariance.tolist(), 'truth_image': image.tolist(),
+            'observed_real': observed.real.tolist(), 'observed_imag': observed.imag.tolist()})
 
 
 class VisibilityScienceEngine:

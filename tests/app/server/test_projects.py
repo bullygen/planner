@@ -166,14 +166,14 @@ def test_revision_job_network_idempotency_and_separate_worker(service, monkeypat
     from aps_app.jobs.queue.store import SQLQueueStore
     from aps_app.jobs.worker import run_worker
 
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     database = service.database
     monkeypatch.setenv('APS_DATABASE_URL', database.engine.url.render_as_string(hide_password=False))
     service.jobs = JobManager(service.store, queue_store=SQLQueueStore(database))
     project, revision = workspace(service)
     configured = service.configure(project, 'work', 'owner', base_revision=revision, entity=entity())
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
     configured = service.configure(project, 'work', 'owner', base_revision=configured['revision'], entity=graph.to_dict())
     source_revision = configured['revision']

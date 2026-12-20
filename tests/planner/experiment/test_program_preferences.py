@@ -139,7 +139,8 @@ def test_bad_rules_are_rejected_before_compilation_or_physics(damage):
         rule = preference("common-first", "True")
         rule["units"]["suitability"] = "s"
     value["constraints"] = [rule]
-    with pytest.raises(PlannerError):
+    code = '0912_PRECEDENCE_INVALID|1234_SOFT_CONSTRAINT_INVALID|1376_SYSTEM_CONSTRAINT_CONTEXT|0428_EXPERIMENT_SYSTEM_INVALID'
+    with pytest.raises(PlannerError, match=code):
         system_product("invalid-condition", value)
 
 

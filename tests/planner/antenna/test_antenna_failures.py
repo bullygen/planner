@@ -136,7 +136,7 @@ def test_source_and_scan_selectors_are_resolved_in_actual_plan():
 ])
 def test_bad_faults_fail_before_expensive_evaluation(failure):
     plan, registry = fixture()
-    with pytest.raises(PlannerError): compile_failures(plan.snapshot, [failure], registry=registry)
+    with pytest.raises(PlannerError, match='0056_ANTENNA_FAULT_INVALID'): compile_failures(plan.snapshot, [failure], registry=registry)
 
 
 def test_preflight_scope_engine_support_duplicates_and_stratum_typos():

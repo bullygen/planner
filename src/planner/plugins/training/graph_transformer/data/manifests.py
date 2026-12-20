@@ -43,7 +43,9 @@ def source_metadata(planner, reference, *, validate_input=None):
         validate_instance(instance, dataset=True)
         scene = instance["intent"]['snapshot']
         for kind, spec in instance["engine_profiles"].items():
-            _add_engine(engines, {"kind": kind, "engine_id": spec["plugin_id"], "version": spec["plugin_version"],
+            if kind == "scheduler":
+                continue
+            _add_engine(engines, {"kind": kind, "engine_id": spec["name"], "version": spec["plugin_version"],
                             "implementation_digest": spec["implementation_digest"], "contract_version": spec["contract_version"],
                             "selection": "configured", 'domains': [scene['domain']], "splits": [row["split"]]})
         count += 1

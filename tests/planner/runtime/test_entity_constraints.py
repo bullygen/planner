@@ -21,11 +21,11 @@ def current_project():
                                 windows=[d.TimeWindow(name='window', start_s=0., end_s=10.)]))
     project = d.MissionProject(name='laboratory')
     project.add_item(d.ExperimentIntent(name='intent', snapshot=scene, goals=goals))
-    project.add_item(d.SimulatorResultEnvelope(name='result', simulator='laboratory', ok=False,
+    project.add_item(d.SimulatorResultEnvelope(name='result', simulator='laboratory',
                      status='UNKNOWN', run_id='measurement', final_state={'measurement': None}))
-    project.add_item(d.JobEnvelope.create(name='job', job_id='example', project_id=project.name, owner='tester',
+    project.add_item(d.JobEnvelope(name='job', project_id=project.name, owner='tester',
         operation='inspect', execution_kind='worker', project_fingerprint=project.fingerprint(), engine_digest='d'*64,
-        input_project=d.ArtifactRef(name='input', relative_path='input.json', sha256='a'*64, size_bytes=1),
+        input_project=d.ArtifactRef(name='input', sha256='a'*64, size_bytes=1),
         operation_contract={'id': 'inspect', 'schema_id': 'inspect-1.0', 'contract_version': '1.0',
                             'provider_id': 'test', 'provider_version': '1.0', 'descriptor_sha256': 'b'*64}))
     return project
@@ -68,6 +68,9 @@ def test_numeric_rules_reject_invalid_values_and_preserve_state(samples, cls, fi
 
 def test_project_fingerprint_types_unknowns_and_worker_identity_survive(current_project, tmp_path):
     original = current_project.to_dict()
+    altered = current_project.get_item('intent').to_dict() | {'not_in_contract': 1}
+    with pytest.raises((TypeError, ValueError)):
+        d.ExperimentIntent.from_dict(altered)
     store = ProjectStore(tmp_path)
     store.create(current_project.name)
     store.save(current_project.name, current_project)
@@ -84,7 +87,9 @@ def test_project_fingerprint_types_unknowns_and_worker_identity_survive(current_
     assert result.duration_seconds is None and result.final_state['measurement'] is None
     job = restored.get_item('job')
     assert type(job.input_project) is d.ArtifactRef
-    assert job.content_key() == job.idempotency_key == current_project.get_item('job').idempotency_key
+    assert 'relative_path' not in job.input_project.to_dict()
+    assert job.to_dict().keys().isdisjoint({'job_id', 'idempotency_key'})
+    assert job.content_key() == current_project.get_item('job').content_key()
 
 
 def test_required_constraints_are_inherited_alongside_domain_invariants():

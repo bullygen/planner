@@ -40,11 +40,8 @@ def dump_feedback(schedule, telemetry):
         return matches[0] if len(matches) == 1 else None
 
     def cumulative(row):
-        value = np.array([row["delta_v_" + a + "_m_s"] for a in "xyz"] +
-                         [row["delta_v_total_m_s"], row["propellant_used_kg"]], dtype=float)
-        if not np.isfinite(value).all():
-            raise ValueError("nonfinite cumulative propulsion")
-        return value
+        return np.array([row["delta_v_" + a + "_m_s"] for a in "xyz"] +
+                        [row["delta_v_total_m_s"], row["propellant_used_kg"]], dtype=float)
 
     for action in dumps:
         p = action.parameters
@@ -59,15 +56,15 @@ def dump_feedback(schedule, telemetry):
         try:
             origin = np.zeros(5) if action.start_s == 0 else cumulative(begin)
             change = cumulative(end) - origin
-            if min(change[3:]) < -1e-12 or change[3] + 1e-10 < np.linalg.norm(change[:3]):
-                raise ValueError("inconsistent cumulative propulsion")
-            change[3:] = np.maximum(change[3:], 0.)
             wheel = np.array([end[f"rw_{i+1}"] for i in range(len(p["max_residual_wheel_momentum_nms"]))])
-            if not np.isfinite(wheel).all():
-                raise ValueError("nonfinite wheel momentum")
-        except (KeyError, TypeError, ValueError):
+            valid = (np.isfinite(change).all() and np.isfinite(wheel).all() and min(change[3:]) >= -1e-12
+                     and change[3] + 1e-10 >= np.linalg.norm(change[:3]))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            valid = False
+        if not valid:
             fail("0353_DUMP_TELEMETRY_MISSING", "Нужны native Δv, расход и моменты на точных границах разгрузки", action)
             continue
+        change[3:] = np.maximum(change[3:], 0.)
         receipt.update(delta_v_icrf_m_s=change[:3].tolist(), delta_v_total_m_s=float(change[3]),
                        propellant_used_kg=float(change[4]), wheel_momenta_nms=wheel.tolist())
         delta_v = float(change[3] if p["delta_v_measure"] == "total" else np.linalg.norm(change[:3]))

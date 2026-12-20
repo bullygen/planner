@@ -30,18 +30,6 @@ def _prepare_controls(original, prepared, window):
     return prepare_controls(prepared, window)
 
 
-def _preserved_actions(config, window, local):
-    fixed = {item["goal_id"]: item for item in config.get("locked_actions", [])}
-    outside = []
-    if window:
-        for action in window.preserved:
-            if action.goal_id in local:
-                fixed[action.goal_id] = action.to_dict()
-            else:
-                outside.append(action)
-    return fixed, outside
-
-
 class GdsScheduler:
     """Поиск GDS и независимое подтверждение результата после декодирования."""
 
@@ -81,6 +69,7 @@ class GdsScheduler:
                             "observation_condition_groups": '../../../domain/rules/observation_conditions.py',
                             "spacecraft_callbacks": '../spacecraft/dynamics/callbacks.py', "antenna_conditions": '../../twin/antenna/tracking/routines.py',
                             "transition_evidence": '../../twin/spacecraft/telemetry/transition.py',
+                            "transition_goal": "../actions.py",
                             "spacecraft_controls": '../spacecraft/dynamics/controls.py',
                             "resource_contract": '../../../domain/plans/concurrent_resources.py',
                             "spacecraft_parallel": '../spacecraft/program/parallel.py',
@@ -102,8 +91,8 @@ class GdsScheduler:
                     "duration_context": 1, "network_weights": 2, "initial_assignment": 1,
                     "empty_domain_error": 1, "run_diagnostics": 1, "comparison_policy": 1}
         capabilities = gds.capabilities()
-        compact_api = all(callable(getattr(gds.CompiledProblem, name, None))
-                          for name in ('evaluate_summary', 'domain_columns', 'placement'))
+        compact_api = callable(getattr(gds.Problem, 'set_schedule_validator', None)) and all(
+            callable(getattr(gds.CompiledProblem, name, None)) for name in ('evaluate_summary', 'domain_columns', 'placement'))
         if gds.API_VERSION != 2 or not compact_api or any(capabilities.get(key, 0) < value for key, value in required.items()):
             raise PlannerError("ENGINE_CAPABILITY_REQUIRED", "Нужен GDS 0.3.0 с API 2 и компактной оценкой",
                                required=required, available=capabilities)
@@ -144,18 +133,7 @@ class GdsScheduler:
                     derived.add(params['service_goal_id'])
         return derived
 
-    def with_solver_method(self, method):
-        if method not in self.spec.capabilities['solver_methods']:
-            raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод не поддерживает выдачу одного расписания', method=method)
-        bound = copy(self)
-        bound.solver_method = method
-        return bound
-
-    def with_twin(self, twin):
-        """Привязать модель только к этому запросу; реестр и другие проекты сохраняются."""
-        bound = copy(self)
-        bound.twin = twin
-        return bound
+    from planner.plugins.scheduler.optimization.statistics import with_solver_method, with_twin
 
     def provenance_inputs(self):
         """Код внешнего связующего модуля участвует в происхождении оценок."""
@@ -193,23 +171,22 @@ class GdsScheduler:
             raise PlannerError('PHYSICAL_MODEL_REQUIRED', 'Ресурсные предпочтения требуют подключённой модели КА')
         return SpacecraftPreferenceProvider(physical_callbacks, quantum_s=quantum_s, window=window)
 
-    def compile(self, intent, *, window=None, revalidate_block_configuration=False, _callback_report=None, _execution_order=False):
+    def compile(self, intent, *, window=None, revalidate_block_configuration=False):
         """Компилировать кандидатов в сетку GDS; domain physics остаётся за callback."""
         from planner.domain.block_decisions import prepare_block_starts
         prepared = _prepare_controls(intent, prepare_block_starts(intent), window)
-        problem, goals, _, _ = self._compile_prepared(
-            prepared, window, revalidate_block_configuration, _callback_report, _execution_order)
-        return problem, goals
+        return self._compile_prepared(prepared, window, revalidate_block_configuration)[:2]
 
-    def _compile_prepared(self, intent, window, revalidate_block_configuration, report, execution_order):
+    def _compile_prepared(self, intent, window, revalidate_block_configuration, *, for_plan=False):
         snapshot, config = intent.snapshot, intent.snapshot.config
+        selected_twin = self.twin
         if self.physical_checks and self.dynamics_adapter is None and snapshot.domain == 'antennaarray':
             from inspect import unwrap
 
             from planner.plugins.twin.antenna.antennaarray import AntennaTwin
-            antenna_twin = self.twin if self.twin is not None else AntennaTwin()
+            selected_twin = self.twin if self.twin is not None else AntennaTwin()
             try:
-                model = unwrap(antenna_twin)
+                model = unwrap(selected_twin)
             except ValueError as error:
                 raise PlannerError('SCHEDULER_TWIN_INCOMPATIBLE', 'Циклическая обёртка цифрового двойника') from error
             if type(model) is not AntennaTwin:
@@ -219,7 +196,7 @@ class GdsScheduler:
                 raise PlannerError('SCHEDULER_BINDING_REQUIRED', 'Сначала свяжите L2 с выбранным цифровым двойником')
         from planner.plugins.scheduler.spacecraft.scoring.contract import validate as validate_preferences
         source_goals = intent.goals.get_items()
-        validate_preferences(snapshot, source_goals)
+        preference_policy = validate_preferences(snapshot, source_goals)
         from planner.plugins.scheduler.spacecraft.program.labels import validate as validate_programs
         validate_programs(snapshot, source_goals)
         from planner.domain.simulation.routines import validate_routine_bindings
@@ -248,12 +225,11 @@ class GdsScheduler:
         quantum = window.quantum_s if window else snapshot.time_quantum_s
         origin = window.start_s if window else 0.
         end = window.end_s if window else snapshot.horizon_s
-        selected_goals = window.local_goals() if window else None
+        selected_goals = window.local if window else None
         horizon = math.floor((end - origin) / quantum)
         from planner.plugins.scheduler.constraints.preferences import SuitabilityTrace
-        trace = SuitabilityTrace(horizon, origin, quantum) if report is not None else None
-        if trace is not None:
-            report['suitability_trace'] = trace
+        trace = SuitabilityTrace(horizon, origin, quantum) if for_plan else None
+        visibility_trace = None
         goals = [goal.clone() for goal in source_goals if selected_goals is None or goal.name in selected_goals]
         cells = horizon * len(goals)
         if cells > config.get("max_gds_grid_cells", 2_000_000):
@@ -267,7 +243,9 @@ class GdsScheduler:
         all_ids = intent.goals.get_all().keys()
         if forced_omit - all_ids:
             raise PlannerError("GOAL_UNKNOWN", "omit_goal_ids содержит неизвестную цель")
-        fixed, outside = _preserved_actions(config, window, selected_goals)
+        fixed = {item["goal_id"]: item for item in config.get("locked_actions", [])}
+        if window:
+            fixed.update((a.goal_id, a.to_dict()) for a in window.preserved if a.goal_id in window.local)
         for goal in goals:
             if goal.name in fixed:
                 saved = fixed[goal.name]
@@ -280,7 +258,7 @@ class GdsScheduler:
             sources = resolved_sources(snapshot)
         else:
             sources = {s["source_id"]: s for s in source_rows}
-        if execution_order and window is None:
+        if for_plan and window is None:
             declared = intent.provenance.get('system_program', {}).get('goal_declaration_order', ())
             positions = {key: i for i, key in enumerate(declared)}
             if positions:
@@ -305,7 +283,7 @@ class GdsScheduler:
             if self.twin is None:
                 raise PlannerError('TWIN_REQUIRED', 'Внешний динамический адаптер требует выбранный L3')
             dynamics_context = self.dynamics_adapter.prepare(snapshot, goals, twin=self.twin,
-                origin_s=origin, planning_quantum_s=quantum, prefix=prefix,
+                origin_s=origin, prefix=prefix,
                 forecast_end_s=end, constraint_goals=source_goals)
             state = getattr(dynamics_context, 'initial_state', None)
             name = getattr(dynamics_context, 'resource_name', None)
@@ -322,31 +300,28 @@ class GdsScheduler:
                 structural = check_schedule(prefix)
                 if structural.status != "FEASIBLE":
                     raise PlannerError("WINDOW_PREFIX_INVALID", "Предшествующие действия нарушают ограничения", violations=[v.to_dict() for v in structural.violations])
-                errors, _, states, _ = antenna_twin.drive_trace(structural)
+                errors, _, states, _ = selected_twin.drive_trace(structural)
                 if errors:
                     raise PlannerError("WINDOW_PREFIX_INVALID", "Предшествующие действия не исполнены", violations=[v.to_dict() for v in errors])
                 resource.initial_state = scheduler_state_vector(stations, sources, states)
         else:
             resource.initial_state = [0.]
         problem.add_resource(resource)
-        from planner.plugins.scheduler.constraints.concurrent_resources import GdsConcurrentResources, add_capacity, goal_action
+        from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action, prepare_resources
         auxiliaries, auxiliary_resource = set(), None
         primary_names = {}
         if snapshot.domain in {'spacecraft', 'svlbi'}:
-            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary, validate_auxiliary
+            from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary, validate_lanes
             if 'concurrent_actions' in config:
-                from planner.plugins.scheduler.spacecraft.program.parallel import validate_lanes
-                validate_lanes(goals)
-            auxiliaries = {i for i, goal in enumerate(goals) if auxiliary(goal)}
+                auxiliaries = validate_lanes(goals)
+            elif any(map(auxiliary, goals)):
+                raise PlannerError('COMPATIBILITY_MATRIX_REQUIRED', 'Параллельные действия требуют concurrent_actions')
             if auxiliaries:
-                if 'concurrent_actions' not in config:
-                    raise PlannerError('COMPATIBILITY_MATRIX_REQUIRED', 'Параллельные действия требуют concurrent_actions')
-                for i in auxiliaries:
-                    validate_auxiliary(goals[i])
                 auxiliary_resource = add_capacity(problem, 'Бортовые действия', len(auxiliaries), initial_state=[0.])
             primary_names = {'spacecraft': 0}
-        concurrency = GdsConcurrentResources(problem, config, goals, primary_names)
-        from planner.plugins.scheduler.constraints.formulas import last_start_slot, precedence_bounds
+        demands, install_resources = prepare_resources(problem, config, goals, primary_names,
+                                                       origin_s=origin, quantum_s=quantum)
+        from planner.plugins.scheduler.constraints.formulas import grid_windows, precedence_bounds
         earliest, deadlines = {}, {}
         if self.physical_checks and snapshot.domain == 'svlbi' and dynamics_context is None:
             from inspect import unwrap
@@ -377,7 +352,7 @@ class GdsScheduler:
             saved = fixed.get(goal.name)
             auxiliary_goal = goal_index in auxiliaries
             primary = 'spacecraft' if primary_names and not auxiliary_goal else None
-            action = goal_action(goal, concurrency.demands(goal, primary),
+            action = goal_action(goal, demands(goal_index, primary),
                                  resource=auxiliary_resource if auxiliary_goal else 0,
                                  duration_s=saved["duration_s"] if saved else goal.duration_s)
             # Вставленный блок сохраняет состав даже при optional исходной цели.
@@ -390,26 +365,14 @@ class GdsScheduler:
                 fixed_slot = round((saved["start_s"] - origin) / quantum)
                 action.windows = [gds.Window(fixed_slot, fixed_slot + gds.duration_slots(saved["duration_s"], quantum))]
             else:
-                windows = goal.windows or [TimeWindow(name="horizon", start_s=0., end_s=snapshot.horizon_s)]
                 lower, upper = limits.get(goal.name, (0., end))
                 if goal.name in bounds:
                     first, last = bounds[goal.name]
                     lower, upper = max(lower, first), min(upper, last + goal.duration_s)
                 lower = max(lower, config.get("past_until_s", 0), earliest.get(goal.name, 0.))
                 upper = min(upper, deadlines.get(goal.name, end))
-                # Окно ограничивает физический конец. Сначала округляется
-                # последний допустимый старт, затем добавляется длина в слотах.
-                length = math.ceil(goal.duration_s / quantum)
-                allowed_windows = []
-                for candidate_window in windows:
-                    begin, finish = max(candidate_window.start_s, lower), min(candidate_window.end_s, upper)
-                    if begin + goal.duration_s > finish:
-                        continue
-                    first = math.ceil((begin - origin) / quantum)
-                    last = last_start_slot(finish, goal.duration_s, quantum, origin=origin)
-                    if first <= last:
-                        allowed_windows.append(gds.Window(first, last + length))
-                action.windows = allowed_windows
+                action.windows = grid_windows(goal, lower, upper, quantum, math.ceil(goal.duration_s / quantum),
+                                              origin=origin)
                 if not action.windows:
                     # GDS запрещает Window(0,0); пустой список означает весь
                     # горизонт. Optional omission задаётся нулевой suitability.
@@ -422,7 +385,7 @@ class GdsScheduler:
                     raise PlannerError("GOAL_OMISSION_FORBIDDEN", "Можно пропустить только свободную optional цель")
                 action.suitability = [0.] * horizon
             ids[goal.name] = problem.add_action(action)
-        concurrency.install(problem, goals, origin_s=origin, quantum_s=quantum)
+        install_resources()
         if snapshot.domain in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.program.parallel import install_duplicate_streams
             install_duplicate_streams(problem, goals)
@@ -450,24 +413,18 @@ class GdsScheduler:
                 problem.set_duration_provider(wrapper(nominal_duration), "routine-time-1.0")
         if dynamics_context is not None:
             dynamics_context.install(problem, operation_wrapper=wrapper)
-            if report is not None:
-                report['external_dynamics'] = dynamics_context
-                report['counters'] = getattr(dynamics_context, 'counters', {})
         elif self.physical_checks and snapshot.domain == "antennaarray":
             from planner.plugins.scheduler.antenna.tracking.callbacks import install_callbacks
-            visibility_trace = SuitabilityTrace(horizon,origin,quantum) if report is not None else None
-            if visibility_trace is not None:
-                report['visibility_trace']=visibility_trace
+            if for_plan:
+                visibility_trace = SuitabilityTrace(horizon, origin, quantum)
             if window is None and not model.trajectories:
                 from planner.plugins.scheduler.antenna.tracking.axis_limits import install_axis_limits
                 from planner.physics.astrometry.geometry import eop_values
                 install_axis_limits(problem, goals, stations, sources, epoch=snapshot.epoch_utc,
                                     eop=eop_values(config), origin=origin, quantum=quantum,
                                     max_pair_cells=config.get("max_gds_grid_cells", 2_000_000))
-            counters = install_callbacks(problem, snapshot, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
-                                         visibility_trace=visibility_trace, twin=antenna_twin)
-            if report is not None:
-                report.update(antenna_twin=antenna_twin, counters=counters)
+            install_callbacks(problem, snapshot, goals, sources, stations, origin_s=origin, operation_wrapper=wrapper,
+                              visibility_trace=visibility_trace, twin=selected_twin)
         elif self.physical_checks and snapshot.domain in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.dynamics.callbacks import install_callbacks
             callback_snapshot = snapshot
@@ -475,20 +432,18 @@ class GdsScheduler:
                 callback_snapshot = snapshot.clone()
                 callback_snapshot.config["locked_actions"] = list(fixed.values())
             physical_callbacks = install_callbacks(problem, callback_snapshot, goals, self.twin, origin_s=origin, prefix=prefix,
-                              revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=quantum,
+                              revalidate_block_configuration=revalidate_block_configuration,
                               operation_wrapper=wrapper, constraint_goals=source_goals,
-                              parallel=bool(auxiliaries), forecast_end_s=end)
-            if report is not None:
-                report.update(spacecraft=physical_callbacks, counters=physical_callbacks.counters)
+                              parallel=bool(auxiliaries), forecast_end_s=end, _prepared_policy=preference_policy)
         elif self.physical_checks:
             raise PlannerError('DYNAMICS_ADAPTER_REQUIRED', 'Для нового варианта нужен адаптер физики к GDS')
         from planner.plugins.scheduler.optimization.network_preferences import install_network_weights
         provider = self.network_weight_provider(intent=intent, goals=tuple(goals), window=window,
             origin_s=origin, quantum_s=quantum, physical_callbacks=physical_callbacks)
         install_network_weights(problem, provider, version=self.spec.implementation_digest)
-        if report is not None:
-            report.update(network_preferences=provider, has_preferences=bool(preferences))
-        return problem, goals, fixed, outside
+        return problem, goals, fixed, dict(twin=selected_twin, suitability=trace, visibility=visibility_trace,
+            external=dynamics_context, spacecraft=physical_callbacks if dynamics_context is None else None,
+            network_preferences=provider, has_preferences=bool(preferences))
 
     @measured_search
     def plan(self, intent, *, window=None, revalidate_block_configuration=False, _model_order=()):
@@ -519,9 +474,9 @@ class GdsScheduler:
     def _solve(self, intent, window, revalidate_block_configuration, _model_order=()):
         """Одна физическая комбинация после выбора калибровок и команд разгрузки."""
         origin = window.start_s if window else 0.
-        report = {}
-        problem, goals, fixed, outside = self._compile_prepared(
-            intent, window, revalidate_block_configuration, report, True)
+        problem, goals, fixed, report = self._compile_prepared(
+            intent, window, revalidate_block_configuration, for_plan=True)
+        preference_provider = report['network_preferences']
         if _model_order:
             indices = {goal.name:i for i,goal in enumerate(goals)}
             for previous, following in zip(_model_order, _model_order[1:]):
@@ -531,10 +486,9 @@ class GdsScheduler:
             result = {"engine": self.spec.to_dict(), "gds_feasible": feasible,
                       "gds_grid_cells": problem.horizon * len(goals), "planning_quantum_s": problem.slot_seconds,
                       "search_window_s": [origin, window.end_s if window else intent.snapshot.horizon_s]}
-            if "suitability_trace" in report:
-                result["gds_suitability"] = report["suitability_trace"].report()
-            if "visibility_trace" in report:
-                result["gds_visibility"] = {**report["visibility_trace"].report(), "unit": "°", "limit": 0.0}
+            result["gds_suitability"] = report["suitability"].report()
+            if report["visibility"] is not None:
+                result["gds_visibility"] = {**report["visibility"].report(), "unit": "°", "limit": 0.0}
             return result
 
         audit = ProblemAudit()
@@ -552,12 +506,12 @@ class GdsScheduler:
         options = solver_options(intent.seed, intent.snapshot.config.get('gds', {}))
         method = getattr(self, 'solver_method', None)
         initial = audit.initial_assignment(self, intent, goals, problem.slot_seconds, origin)
-        if method in {'greedy', 'min_conflicts'} and report.get('network_preferences') is not None:
+        if method in {'greedy', 'min_conflicts'} and preference_provider is not None:
             raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Для выбранных сетевых весов требуется сетевой поиск GDS')
         grouped = None
         # A combined action has no placement or pair callbacks for its members.
         if (method in (None, 'solve_gds', 'greedy') and not initial and window is None
-                and not _model_order and not report.get('network_preferences') and not report.get('has_preferences')):
+                and not _model_order and not preference_provider and not report['has_preferences']):
             from planner.plugins.scheduler.optimization.contiguous import contiguous_problem
             grouped = contiguous_problem(problem, compiled, goals, intent.snapshot.config.get('constraints', []))
         if grouped is not None:
@@ -571,7 +525,7 @@ class GdsScheduler:
                 audit.cache_delta()
             calls = group_audit.calls
         else:
-            local_repair = (initial and method is None and report.get('network_preferences') is None
+            local_repair = (initial and method is None and preference_provider is None
                             and (window is not None or -1 in initial))
             selected = 'min_conflicts' if local_repair else method or 'solve_gds'
             solved = audit.search(selected, options, initial)
@@ -579,10 +533,10 @@ class GdsScheduler:
                 solved = audit.search('solve_gds', options)
             search_result = solved
             calls = audit.calls
-        spacecraft = report.get('spacecraft')
+        spacecraft = report['spacecraft']
         if not solved.feasible and spacecraft is not None and spacecraft.budget_error is not None:
             raise spacecraft.budget_error
-        actions = [action.clone() for action in outside]
+        actions = [action.clone() for action in window.outside] if window else []
         member_ids = {placement.goal_map[source.goal_id]: (placement.action_map[source.name], placement.name)
                       for placement in intent.blocks
                       for source in flatten_node(placement.node)}
@@ -602,7 +556,7 @@ class GdsScheduler:
                 start_s = origin + placement.start * problem.slot_seconds
                 actions.append(placed_action(goal, start_s, name=member_name, block_id=block_id))
         candidate_goals = intent.goals.clone()
-        external = report.get('external_dynamics')
+        external = report['external']
         spacecraft_actions = external is None and intent.snapshot.domain in ("spacecraft", "svlbi")
         if spacecraft_actions:
             from planner.plugins.scheduler.spacecraft.dynamics.callbacks import goal_for_transition, transition_action
@@ -658,7 +612,7 @@ class GdsScheduler:
         if callable(guard):
             guard()
         checked = check_schedule(candidate, dynamics=self.physical_checks,
-                                 twin=report.get("antenna_twin", self.twin),
+                                 twin=report["twin"],
                                  revalidate_block_configuration=revalidate_block_configuration)
         if spacecraft is not None:
             # Это предложения следующего поиска, не сертификат нового плана:
@@ -672,7 +626,6 @@ class GdsScheduler:
             checked.diagnostics['external_dynamics'] = describe()
         if not solved.feasible and checked.status == "FEASIBLE":
             checked.status, checked.checked_hash = "TIMEOUT", None
-        preference_provider = report.get('network_preferences')
         if preference_provider is not None and hasattr(preference_provider, 'report'):
             final_preferences = None
             if solved.feasible:

@@ -140,7 +140,7 @@ class ResourceStore:
         rows = connection.execute(select(resource_pools).order_by(resource_pools.c.id)).mappings().all()
         if pool_id is None:
             if not rows:
-                return None  # Compatibility for a database not yet configured for resource scheduling.
+                return None  # A local worker can run before the first resource pool is configured.
             if len(rows) != 1:
                 raise PlannerError('RESOURCE_POOL_REQUIRED', 'Worker должен указать свой ресурсный пул')
             return self._pool(rows[0])

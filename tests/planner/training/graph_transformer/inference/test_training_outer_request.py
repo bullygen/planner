@@ -14,7 +14,7 @@ from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.training.core.storage import publish_json, read_json
 from planner.plugins.training.graph_transformer.evaluation.approval import objective_definitions
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from planner.plugins.training.graph_transformer.inference.inference_request import infer_request
+from msb_arch.errors import HandlerError
 from planner.plugins.training.graph_transformer.inference.outer_observations import (
     save_outer_observation,
 )
@@ -43,7 +43,7 @@ def outer_protocol(runtime_fixture, monkeypatch):
         'p_structural_feasible': .75, 'p_simulation_success': .5})
     def request():
         return {'schema_version': 'outer-planner-inference-1.0', 'model_id': 'literal',
-            'instance': {'intent': data.intent.to_dict(), 'goal_order': ['z', 'a'], 'variables': deepcopy(data.variables),
+            'instance': {'goal_order': ['z', 'a'], 'variables': deepcopy(data.variables),
                 'configuration': {'offspring_multiplier': 4, 'exploration_fraction': 0., 'ood_range_tolerance': 0.},
                 'budgets': {'max_candidates': 4, 'max_archive_points': 2, 'max_nodes': 4,
                             'max_parameters': 10, 'max_weight_bytes': 100}, 'generation': 0, 'generation_budget': 2},
@@ -59,6 +59,7 @@ def outer_protocol(runtime_fixture, monkeypatch):
             objectives={'score': value}, objective_units={'score': '1'})
         return evaluation
     data.request, data.observation = request, observation
+    data.infer = lambda request: outer_response(data.planner, data.planner.propose(data.intent, request=request))
     return data
 
 
@@ -66,8 +67,8 @@ def test_public_value_ranking_uses_lazy_candidates_and_never_promotes_prediction
     data = outer_protocol
     request = data.request()
     original = deepcopy(request)
-    project_before = data.planner.project.to_dict()
-    result = infer_request(data.planner, request)
+    original_intent = data.intent.to_dict()
+    result = data.infer(request)
     assert request == original
     assert result['proposals'] == [{'population_index': 3, 'decision_vector': [3.],
         'predicted_objectives': {'score': 3.}, 'predicted_structural_feasibility': .75,
@@ -77,7 +78,7 @@ def test_public_value_ranking_uses_lazy_candidates_and_never_promotes_prediction
     assert result['fallback'] == {'used': False, 'reason': None} and result['final_validation_required']
     assert data.loads == [{'max_parameters': 10, 'max_weight_bytes': 100}]
     assert len(data.events) == 8 and all(row[0] in ('teacher', 'plan') for row in data.events)
-    assert data.planner.project.to_dict() == project_before
+    assert data.intent.to_dict() == original_intent
 
 
 @pytest.mark.parametrize('damage', ['width', 'bounds', 'rounding', 'nan', 'duplicate', 'numeric_duplicate', 'missing_goal', 'missing_model',
@@ -98,7 +99,7 @@ def test_preflight_rejects_invalid_request_before_weights_or_teacher(outer_proto
     elif damage == 'missing_goal': source['variables'][0]['goal_id'] = 'absent'
     elif damage == 'missing_model': request['model_id'] = 'unknown'
     elif damage == 'goal_order': source['goal_order'] = ['z']
-    elif damage == 'bad_goals': source['intent']['goals'] = None
+    elif damage == 'bad_goals': source['intent'] = data.intent.to_dict()
     elif damage == 'candidate_budget': source['budgets']['max_candidates'] = 3
     elif damage == 'archive_budget': source['budgets']['max_archive_points'] = 0
     elif damage == 'node_budget': source['budgets']['max_nodes'] = 1
@@ -111,8 +112,8 @@ def test_preflight_rejects_invalid_request_before_weights_or_teacher(outer_proto
     elif damage == 'unknown_weight': request['objective_preferences'] = {'invisible': 1.}
     elif damage == 'zero_weight': request['objective_preferences'] = {'score': 0.}
     else: request['magic'] = 7
-    with pytest.raises(PlannerError):
-        infer_request(data.planner, request)
+    with pytest.raises(HandlerError):
+        data.infer(request)
     assert not data.loads and not data.events
 
 
@@ -122,7 +123,7 @@ def test_measured_archive_preserves_repaired_vector_and_exact_saved_objectives(o
     assert entry['decision_vector'] == [0.]
     request = data.request()
     request['pareto_archive'] = [entry]
-    result = infer_request(data.planner, request)
+    result = data.infer(request)
     assert result['observed_archive'][0]['objectives'] == {'score': 8.}
     assert result['observed_archive'][0]['evaluation_ref'] == entry['evaluation_ref']
     assert result['proposals'][0]['predicted_objectives'] == {'score': 3.}
@@ -171,8 +172,8 @@ def test_archive_damage_is_rejected_before_model(outer_protocol, damage):
         else: body = {'predictions': {'score': 999.}}
         entry['evaluation_ref'] = publish_json(data.planner, 'invalid', body).to_dict()
     data.events.clear()
-    with pytest.raises(PlannerError):
-        infer_request(data.planner, request)
+    with pytest.raises(HandlerError):
+        data.infer(request)
     assert not data.loads and not data.events
 
 
@@ -189,7 +190,7 @@ def test_fallback_returns_original_pool_order_without_false_predictions(outer_pr
     elif damage == 'head': data.bundle.contract['head_label_sources']['objective:score']['trained'] = False
     elif damage == 'source': data.bundle.contract['head_label_sources']['objective:score']['label_source']['definition']['unit'] = 's'
     else: monkeypatch.setattr(inference, 'value_prediction', lambda *a, **kw: {'metrics': {}})
-    result = infer_request(data.planner, data.request())
+    result = data.infer(data.request())
     assert result['fallback'] == {'used': True, 'reason': reason}
     assert result['proposals'][0]['decision_vector'] == [0.]
     assert result['proposals'][0]['predicted_objectives'] is None and result['final_validation_required']
@@ -292,20 +293,22 @@ def test_public_archive_preferences_require_matching_production_benchmark(outer_
         {'generations': 2, 'population': 4})
     data.entry.contract['training_dataset_id'] = 'dataset'
     benchmark = save_benchmark(data.planner, evidence)
-    record = approval.checked_benchmarks(data.planner, data.entry, {'benchmark': benchmark})['roles']['l1']
+    record = approval.checked_benchmarks(data.planner, data.entry, [benchmark])['roles']['l1']
     data.entry.set({'state': 'PRODUCTION', 'benchmark': {'schema': 'model-approvals-1.0', 'roles': {'l1': record}}})
     data.planner.project.set_item(data.entry.name, data.entry)
-    result = infer_request(data.planner, request)
+    result = data.infer(request)
     assert result['fallback'] == {'used': not matching, 'reason': None if matching else '0938_PRODUCTION_SEARCH_NOT_BENCHMARKED'}
     assert bool(data.loads) is matching
 
 
-def test_msb_rejects_other_intent_and_conflicting_argument_sources(outer_protocol):
+def test_msb_hash_binds_physical_input_and_rejects_conflicting_sources(outer_protocol):
     data = outer_protocol
     request = data.request()
-    request['instance']['intent']['seed'] += 1
-    with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
-        data.planner.propose(data.intent, request=request)
+    before = data.infer(request)
+    data.intent.snapshot.config['initial_temperature_k'] = 340.
+    assert data.infer(request)['request_sha256'] != before['request_sha256']
+    data.loads.clear()
+    data.events.clear()
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
         data.planner.propose(data.intent, request=data.request(), configuration={})
     assert not data.loads and not data.events

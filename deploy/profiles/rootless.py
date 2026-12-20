@@ -25,7 +25,7 @@ OCI = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]*@sha256:[a-f0-9]{64}")
 def path_option(value):
     path = Path(value).expanduser().resolve()
     if path == Path("/") or any(c in str(path) for c in (":", ",", "\n", "\r", "\0")):
-        raise ValueError("Нужен отдельный путь, допустимый в bind mount Podman")
+        raise ValueError("2388_ROOTLESS_MOUNT_PATH: Нужен отдельный путь, допустимый в bind mount Podman")
     return path
 
 
@@ -55,9 +55,9 @@ def settings(args):
         "migrate_sqlite",
     }
     if not isinstance(options, dict) or set(options) - keys:
-        raise ValueError("Неизвестные поля профиля rootless")
+        raise ValueError("2374_ROOTLESS_CONFIG_FIELD: Неизвестные поля профиля rootless")
     if not args.data_dir:
-        raise ValueError("Укажите --data-dir с каталогом данных APS")
+        raise ValueError("2377_ROOTLESS_DATA_REQUIRED: Укажите --data-dir с каталогом данных APS")
     data = path_option(args.data_dir)
     name = "aps-" + hashlib.sha256(os.fsencode(data)).hexdigest()[:12]
     state = path_option(
@@ -66,12 +66,12 @@ def settings(args):
     run = path_option(Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / name)
     dirs = (state, data, run)
     if any(a.is_relative_to(b) for i, a in enumerate(dirs) for j, b in enumerate(dirs) if i != j):
-        raise ValueError("Каталоги данных, служебной установки и сокетов должны быть раздельными")
+        raise ValueError("2391_ROOTLESS_PATH_COLLISION: Каталоги данных, служебной установки и сокетов должны быть раздельными")
     hostname = args.hostname or ("aps.localhost" if args.profile == "local" else "")
     if not re.fullmatch(
         r"(?=.{1,200}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?", hostname
     ):
-        raise ValueError("Для API укажите DNS-имя --hostname")
+        raise ValueError("2370_ROOTLESS_API_HOST: Для API укажите DNS-имя --hostname")
     bind = str(
         ipaddress.ip_address(
             options.get("bind_address", "127.0.0.1" if args.profile == "local" else "0.0.0.0")
@@ -90,7 +90,7 @@ def settings(args):
     }
     config["migrate_sqlite"] = options.get("migrate_sqlite", False)
     if type(config["migrate_sqlite"]) is not bool or config["migrate_sqlite"] and args.profile != "server":
-        raise ValueError("migrate_sqlite — настройка переноса в серверный PostgreSQL")
+        raise ValueError("2375_ROOTLESS_DATABASE_TARGET: migrate_sqlite — настройка переноса в серверный PostgreSQL")
     limits = {
         "port": 8443,
         "job_cpus": 1,
@@ -102,13 +102,13 @@ def settings(args):
     for key, default in limits.items():
         value = options.get(key, default)
         if type(value) is not int or not 0 < value < 2**31:
-            raise ValueError("Некорректное значение " + key)
+            raise ValueError("2397_ROOTLESS_RESOURCE_INVALID: Некорректное значение " + key)
         config[key] = value
     if not 1024 <= config["port"] <= 65535:
-        raise ValueError("Проверьте непривилегированный порт")
+        raise ValueError("2349_HOST_PORT_INVALID: Проверьте непривилегированный порт")
     runtime = options.get("runtime_image")
     if runtime is not None and (not isinstance(runtime, str) or not OCI.fullmatch(runtime)):
-        raise ValueError("Для runtime_image нужен образ с OCI digest")
+        raise ValueError("2383_ROOTLESS_IMAGE_DIGEST: Для runtime_image нужен образ с OCI digest")
     config["runtime_image"] = runtime
     for key, target in [
         ("tls_certificate", "tls_cert"),
@@ -128,7 +128,7 @@ def settings(args):
         and args.profile == "server"
         and not config["tls_cert"]
     ):
-        raise ValueError("Для серверного TLS укажите сертификат API и соответствующий ключ")
+        raise ValueError("2343_DEPLOY_TLS_PAIR: Для серверного TLS укажите сертификат API и соответствующий ключ")
     lock = json.loads((ROOT / "deploy/profiles/images.lock.json").read_text())
     config.update(caddy_image=lock["caddy"], postgres_image=lock["postgres"])
     config["resource_caps"] = json.dumps(
@@ -173,7 +173,7 @@ def secret(path):
     if not path.exists():
         store_file(path, secrets.token_hex(32) + "\n")
     if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
-        raise ValueError("Нужен приватный файл секрета службы")
+        raise ValueError("2405_SERVICE_SECRET_PERMISSIONS: Нужен приватный файл секрета службы")
     return path
 
 
@@ -207,10 +207,10 @@ def profile_files(config, release, job_manifest):
 
 def pull_pinned(image, *, offline=False):
     if not OCI.fullmatch(image):
-        raise ValueError("Для запуска нужен проверенный OCI digest")
+        raise ValueError("2383_ROOTLESS_IMAGE_DIGEST: Для запуска нужен проверенный OCI digest")
     if podman("image", "exists", image, check=False).returncode:
         if offline:
-            raise ValueError("Закреплённый образ отсутствует в автономном хранилище: " + image)
+            raise ValueError("2384_ROOTLESS_IMAGE_MISSING: Закреплённый образ отсутствует в автономном хранилище: " + image)
         podman("pull", image)
     return podman("image", "inspect", "--format", "{{.Id}}", image, capture=True)
 
@@ -219,7 +219,7 @@ def prepare_images(config, offline):
     if not config["runtime_image"]:
         if offline:
             raise ValueError(
-                "Для автономного режима укажите предварительно загруженный runtime_image"
+                "2389_ROOTLESS_OFFLINE_IMAGE: Для автономного режима укажите предварительно загруженный runtime_image"
             )
         versioned = (ROOT / ".git").exists()
         revision = (
@@ -245,7 +245,7 @@ def prepare_images(config, offline):
         reference = tag + "@" + digest
         if not OCI.fullmatch(reference) or podman("image", "exists", reference, check=False).returncode:
             raise ValueError(
-                "Сборка завершилась без разрешимой локальной OCI-ссылки. Укажите закреплённые образы в конфигурации."
+                "2385_ROOTLESS_IMAGE_UNRESOLVED: Сборка завершилась без разрешимой локальной OCI-ссылки. Укажите закреплённые образы в конфигурации."
             )
         config["runtime_image"] = reference
     images = [config["runtime_image"], config["caddy_image"]]
@@ -337,7 +337,7 @@ def host_python(config, release, wheelhouse):
             selected = list((ROOT / "build/wheels").glob(glob))
             if len(selected) != 1:
                 raise ValueError(
-                    "Поставьте wheel planner и приложения в build/wheels или укажите launcher_python"
+                    "2387_ROOTLESS_LAUNCHER_MISSING: Поставьте wheel planner и приложения в build/wheels или укажите launcher_python"
                 )
             wheels.extend(selected)
         options = ["--no-index", "--find-links", str(wheelhouse.resolve())] if wheelhouse else []
@@ -399,7 +399,7 @@ def export_manifest(image, directory):
     )
     value = json.loads((directory / "environment.json").read_text())
     if not re.fullmatch("[a-f0-9]{64}", value["digest"]):
-        raise ValueError("Некорректный manifest установленного окружения")
+        raise ValueError("2379_ROOTLESS_ENVIRONMENT_INVALID: Некорректный manifest установленного окружения")
     return value
 
 
@@ -451,7 +451,7 @@ def validate_quadlets(files, release):
     ]
     generator = next((path for path in candidates if path and os.access(path, os.X_OK)), None)
     if not generator:
-        raise ValueError("Не найден установленный генератор Quadlet")
+        raise ValueError("2395_ROOTLESS_QUADLET_MISSING: Не найден установленный генератор Quadlet")
     check = release / "quadlets"
     check.mkdir(mode=0o700)
     for name, contents in files.items():
@@ -466,7 +466,7 @@ def validate_quadlets(files, release):
     expected = {name.removesuffix(".container") + ".service" for name in files if name.endswith(".container")}
     emitted = set(re.findall(r"^---([^/]+\.service)---$", result.stdout, re.MULTILINE))
     if not expected <= emitted:
-        raise ValueError("Генератор Quadlet не подготовил все контейнерные службы")
+        raise ValueError("2394_ROOTLESS_QUADLET_INCOMPLETE: Генератор Quadlet не подготовил все контейнерные службы")
     store_file(release / "generated-units.txt", result.stdout)
 
 
@@ -505,12 +505,12 @@ def health(config, *, timeout=40):
                     "service": "mission-planner",
                     "status": "ok",
                 }:
-                    raise ValueError("Не получена идентичность API APS")
+                    raise ValueError("2371_ROOTLESS_API_IDENTITY: Не получена идентичность API APS")
             return
         except (OSError, ValueError, http.client.HTTPException) as failure:
             error = failure
             time.sleep(0.5)
-    raise RuntimeError("TLS-проверка API не прошла") from error
+    raise RuntimeError("2372_ROOTLESS_API_TLS: TLS-проверка API не прошла") from error
 
 
 def preflight(profile, data, offline):
@@ -532,7 +532,7 @@ def preflight(profile, data, offline):
     report = check(identifier)
     if "aps-local-check-" in Path("/proc/self/cgroup").read_text():
         raise RuntimeError(
-            "Активация постоянных служб systemd выполняется на подготовленном хосте вне временной cgroup проверки"
+            "2380_ROOTLESS_GUARD_CONTEXT: Активация постоянных служб systemd выполняется на подготовленном хосте вне временной cgroup проверки"
         )
     return report
 
@@ -544,7 +544,7 @@ def verify_units(config, old, new):
             if target.is_symlink() or (target.read_text() if target.exists() else None) != old.get(
                 kind, {}
             ).get(name):
-                raise ValueError("Unit занят или изменён вне установщика: " + name)
+                raise ValueError("2354_HOST_UNIT_CONFLICT: Unit занят или изменён вне установщика: " + name)
 
 
 def write_units(config, old, new):
@@ -585,7 +585,7 @@ def stop_confirmed(unit):
         or values.get("ActiveState") not in {"inactive", "failed"}
         or values.get("MainPID") != "0"
     ):
-        raise RuntimeError("Не подтверждена остановка " + unit)
+        raise RuntimeError("2342_DEPLOY_STOP_UNCONFIRMED: Не подтверждена остановка " + unit)
 
 
 def require_idle(config):
@@ -600,7 +600,7 @@ def require_idle(config):
             capture=True,
         )
         if editors:
-            raise RuntimeError("Открыты IDE этой установки. Сохраните работу и дождитесь их остановки.")
+            raise RuntimeError("2382_ROOTLESS_IDE_BUSY: Открыты IDE этой установки. Сохраните работу и дождитесь их остановки.")
     # Use the old API's database URL and data mount, never a guessed local DB.
     script = (
         "from aps_app.db.database import Database; from aps_app.db.schema import jobs,resource_reservations; "
@@ -636,7 +636,7 @@ def require_idle(config):
         capture=True,
     )
     if result.split() != ["0", "0"]:
-        raise RuntimeError("В очереди остались ожидающие задания или действующие reservations")
+        raise RuntimeError("2396_ROOTLESS_QUEUE_BUSY: В очереди остались ожидающие задания или действующие reservations")
 
 
 def postgres_ready(config):
@@ -654,7 +654,7 @@ def postgres_ready(config):
         ):
             return
         time.sleep(0.5)
-    raise RuntimeError("PostgreSQL APS не подтвердил готовность")
+    raise RuntimeError("2392_ROOTLESS_POSTGRES_TIMEOUT: PostgreSQL APS не подтвердил готовность")
 
 
 def start_roles(config):
@@ -671,7 +671,7 @@ def start_roles(config):
             "inspect", "--format", "{{.State.Running}} {{.Image}}", container, capture=True
         ).split()
         if len(observed) != 2 or observed[0] != "true" or observed[1].removeprefix("sha256:") != image_id:
-            raise RuntimeError("Не подтверждены служба и образ " + role)
+            raise RuntimeError("2399_ROOTLESS_SERVICE_IMAGE: Не подтверждены служба и образ " + role)
 
 
 def pool_settings(config, release):
@@ -696,19 +696,19 @@ def migration_source(config, previous):
     if marker.is_file():
         receipt = json.loads(marker.read_bytes())
         if (receipt.get("profile"), receipt.get("data")) != ("server", str(config["data"])):
-            raise ValueError("Каталог данных или профиль отличается от восстановленной установки")
+            raise ValueError("2393_ROOTLESS_PROFILE_MISMATCH: Каталог данных или профиль отличается от восстановленной установки")
         if receipt.get("postgres_version"):
             version_file = config["state"] / "pgdata/PG_VERSION"
             if not version_file.is_file() or version_file.read_text().strip() != receipt["postgres_version"]:
-                raise ValueError("Отсутствует восстановленный кластер PostgreSQL указанной версии")
+                raise ValueError("2373_ROOTLESS_CLUSTER_MISSING: Отсутствует восстановленный кластер PostgreSQL указанной версии")
             return None
     candidates = [path for path in ("aps.sqlite", "system/jobs.sqlite") if (config["data"] / path).is_file()]
     if config["migrate_sqlite"]:
         if len(candidates) != 1:
-            raise ValueError("Для переноса нужна одна исходная SQLite в каталоге данных")
+            raise ValueError("2401_ROOTLESS_SQLITE_SOURCE: Для переноса нужна одна исходная SQLite в каталоге данных")
         return "/data/" + candidates[0]
     if candidates:
-        raise ValueError("Для существующей SQLite требуется согласованный перенос метаданных в PostgreSQL")
+        raise ValueError("2400_ROOTLESS_SQLITE_APPROVAL: Для существующей SQLite требуется согласованный перенос метаданных в PostgreSQL")
     return None
 
 
@@ -790,7 +790,7 @@ def secret_files(config):
 
 def backup(config, directory, python):
     if os.path.lexists(directory):
-        raise FileExistsError(directory)
+        raise FileExistsError(f'2273_BACKUP_EXISTS: {directory}')
     directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".aps-backup-", dir=directory.parent) as temporary:
         bundle = Path(temporary) / "bundle"
@@ -851,10 +851,10 @@ def shutdown(config):
 def restore_backup(config, directory, key, python, *, replace):
     manifest = json.loads((directory / "manifest.json").read_bytes())
     if manifest["profile"] != config["profile"]:
-        raise ValueError("Для восстановления выберите исходный профиль базы данных")
+        raise ValueError("2271_BACKUP_DATABASE_PROFILE: Для восстановления выберите исходный профиль базы данных")
     hostname = manifest["hostname"]
     if not re.fullmatch("[a-z0-9.-]+", hostname) or hostname in {".", ".."}:
-        raise ValueError("Некорректное имя установки в резервной копии")
+        raise ValueError("2276_BACKUP_NAME_INVALID: Некорректное имя установки в резервной копии")
     state = config["state"]
     known = {
         "job-key": state / "keys/jobs/key",
@@ -867,7 +867,7 @@ def restore_backup(config, directory, key, python, *, replace):
     )
     names = manifest["secret_names"]
     if not isinstance(names, list) or len(names) != len(set(names)) or set(names) - known.keys():
-        raise ValueError("Недопустимый список секретов резервной копии")
+        raise ValueError("2280_BACKUP_SECRETS_INVALID: Недопустимый список секретов резервной копии")
     with tempfile.TemporaryDirectory(dir=state) as temporary:
         decoded = {name: str(Path(temporary) / name) for name in names}
         subprocess.run(
@@ -886,7 +886,7 @@ def restore_backup(config, directory, key, python, *, replace):
         for name in names:
             target = known[name]
             if target.exists() and target.read_bytes() != Path(decoded[name]).read_bytes():
-                raise ValueError("Секрет отличается от существующей установки: " + name)
+                raise ValueError("2281_BACKUP_SECRET_CONFLICT: Секрет отличается от существующей установки: " + name)
         source = directory
         if manifest.get("data_cipher") == "AES-256-GCM":
             source = Path(temporary) / "authenticated-data"
@@ -904,7 +904,7 @@ def restore_backup(config, directory, key, python, *, replace):
 
 def install_profile(args):
     if not args.data_dir:
-        raise ValueError("Укажите --data-dir")
+        raise ValueError("2377_ROOTLESS_DATA_REQUIRED: Укажите --data-dir")
     data = path_option(args.data_dir)
     report = preflight(args.profile, data, args.offline) if args.action == "install" else None
     if args.action != "install" and args.action != "restore":
@@ -914,7 +914,7 @@ def install_profile(args):
             or Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "aps" / name
         )
         if not (state / "deployment.json").is_file():
-            raise ValueError("Нет сохранённой установки по этому пути")
+            raise ValueError("2386_ROOTLESS_INSTALLATION_MISSING: Нет сохранённой установки по этому пути")
         config = {"state": state, "data": data, "profile": args.profile}
     else:
         if args.action == "restore" and not args.hostname and args.backup_dir:
@@ -923,7 +923,7 @@ def install_profile(args):
     state = config["state"]
     state.mkdir(parents=True, mode=0o700, exist_ok=True)
     if state.stat().st_uid != os.getuid() or state.stat().st_mode & 0o077:
-        raise ValueError("Служебный каталог установки должен принадлежать оператору и иметь режим 0700")
+        raise ValueError("2378_ROOTLESS_DIRECTORY_PERMISSIONS: Служебный каталог установки должен принадлежать оператору и иметь режим 0700")
     with (state / ".install.lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if (state / "activation.json").is_file():
@@ -938,7 +938,7 @@ def manage(config, args):
     state = config["state"]
     if args.action == "restore":
         if not args.backup_dir or not args.recovery_key or (state / "deployment.json").exists():
-            raise ValueError("Укажите --backup-dir, --recovery-key и новую установку с пустым хранилищем")
+            raise ValueError("2277_BACKUP_RESTORE_ARGUMENTS: Укажите --backup-dir, --recovery-key и новую установку с пустым хранилищем")
         with tempfile.TemporaryDirectory(dir=state) as temp:
             python = host_python(config, Path(temp), args.wheelhouse)
             restore_backup(config, path_option(args.backup_dir), args.recovery_key, python, replace=False)
@@ -957,7 +957,7 @@ def manage(config, args):
         return
     current = json.loads((state / "deployment.json").read_bytes())
     if current["profile"] != args.profile or current["data"] != str(config["data"]):
-        raise ValueError("Профиль и данные не совпадают с сохранённой установкой")
+        raise ValueError("2393_ROOTLESS_PROFILE_MISMATCH: Профиль и данные не совпадают с сохранённой установкой")
     config = saved_config(current)
     verify_units(config, current, current)
     if args.action == "start":
@@ -966,7 +966,7 @@ def manage(config, args):
         shutdown(config)
     elif args.action == "backup":
         if not args.backup_dir:
-            raise ValueError("Укажите новый каталог --backup-dir")
+            raise ValueError("2272_BACKUP_DIRECTORY_REQUIRED: Укажите новый каталог --backup-dir")
         running = (
             service("is-active", "--quiet", config["name"] + "-proxy.service", check=False).returncode == 0
         )
@@ -978,7 +978,7 @@ def manage(config, args):
                 start_roles(config)
     elif args.action == "rollback":
         if not current.get("previous_release"):
-            raise ValueError("Нет предыдущего выпуска для отката")
+            raise ValueError("2398_ROOTLESS_ROLLBACK_MISSING: Нет предыдущего выпуска для отката")
         old = json.loads((Path(current["previous_release"]) / "receipt.json").read_bytes())
         switch(config, current, old, Path(current["launcher_python"]))
     print(json.dumps({"action": args.action, "profile": args.profile, "data": str(config["data"])}))
@@ -989,14 +989,14 @@ def install_locked(config, args, report):
     receipt = state / "deployment.json"
     old = json.loads(receipt.read_bytes()) if receipt.exists() else {}
     if old and (old["profile"] != config["profile"] or old["data"] != str(data)):
-        raise ValueError("Профиль или каталог данных отличается от действующей установки")
+        raise ValueError("2393_ROOTLESS_PROFILE_MISMATCH: Профиль или каталог данных отличается от действующей установки")
     migration_source(config, old)
     if args.offline and not args.wheelhouse and not config["launcher_python"]:
-        raise ValueError("Для автономной установки задайте --wheelhouse или установленный launcher_python")
+        raise ValueError("2390_ROOTLESS_OFFLINE_LAUNCHER: Для автономной установки задайте --wheelhouse или установленный launcher_python")
     ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     reserved = config["job_slots"] * config["job_memory_mib"] * 1024**2
     if reserved > 3 * ram // 4 or config["job_cpus"] > len(os.sched_getaffinity(0)):
-        raise ValueError("Заданные вычисления превышают ресурсы хоста с резервом 25% RAM")
+        raise ValueError("2381_ROOTLESS_HOST_CAPACITY: Заданные вычисления превышают ресурсы хоста с резервом 25% RAM")
     images = prepare_images(config, args.offline)
     prepare_tls(config)
     if config["profile"] == "server":
@@ -1016,7 +1016,7 @@ def install_locked(config, args, report):
             for flag in ("-u", "-g")
         ]
         if not uid.isdecimal() or not gid.isdecimal() or int(uid) == 0:
-            raise ValueError("Не определён пользователь образа PostgreSQL")
+            raise ValueError("2376_ROOTLESS_DATABASE_USER: Не определён пользователь образа PostgreSQL")
         config["postgres_user"] = uid + ":" + gid
     identity = hashlib.sha256(
         json.dumps(

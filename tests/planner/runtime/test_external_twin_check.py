@@ -66,7 +66,7 @@ def test_explicit_external_twin_performs_check_and_input_is_unchanged():
     require_checked(result)
     assert len(twin.calls) == 1
     assert result.state_trace == [{'table': 'literal', 'time_s': 1, 'value': 3}]
-    assert result.diagnostics['dynamic_twin']['plugin_id'] == twin.spec.plugin_id
+    assert result.diagnostics['dynamic_twin']['name'] == twin.spec.name
     assert plan.to_dict() == before
 
 
@@ -89,7 +89,7 @@ def test_selected_antenna_twin_is_not_replaced_by_builtin_physics(monkeypatch):
         pytest.fail('Должен вызываться выбранный исполнитель, а не встроенная физика')
     monkeypatch.setattr('planner.plugins.twin.antenna.antennaarray.antenna_trace', forbidden)
     twin = ContractTwin()
-    plan.snapshot.profile.twin = twin.spec.plugin_id
+    plan.snapshot.profile.twin = twin.spec.name
     missing = check_schedule(plan, dynamics=True)
     assert missing.status == 'INFEASIBLE' and [v.code for v in missing.violations] == ['1599_TWIN_REQUIRED']
     result = check_schedule(plan, dynamics=True, twin=twin)

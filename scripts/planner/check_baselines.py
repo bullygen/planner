@@ -109,7 +109,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     receipt = directory / (arguments.case + '.json')
     if receipt.exists():
-        raise SystemExit(f'Refusing to overwrite {receipt}')
+        raise SystemExit(f'2496_CHECK_RECEIPT_OCCUPIED: Refusing to overwrite {receipt}')
     previous_capture = None
     try:
         if arguments.from_receipt:

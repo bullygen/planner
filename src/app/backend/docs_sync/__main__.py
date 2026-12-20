@@ -28,13 +28,13 @@ def main():
     worker.add_argument('--interval', type=float, default=5.)
     args = parser.parse_args()
     if args.command != 'worker' and not args.project:
-        parser.error('--project is required for configure/sync')
+        parser.error('2564_DOC_SYNC_PROJECT_REQUIRED: --project is required for configure/sync')
     store = ProjectStore(args.data)
     jobs = JobManager(store)
     sync = GitSynchronizer(Documentation(ProjectService(jobs.queue.database, store, jobs=jobs)))
     if args.command == 'worker':
         if not 1 <= args.interval <= 300:
-            parser.error('--interval must be between 1 and 300 seconds')
+            parser.error('2563_DOC_SYNC_INTERVAL: --interval must be between 1 and 300 seconds')
         stopped = threading.Event()
         for signum in (signal.SIGTERM, signal.SIGINT):
             signal.signal(signum, lambda *_: stopped.set())

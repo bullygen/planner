@@ -43,9 +43,9 @@ def validate_workflow(planner, definition, *, snapshot=None):
         if step['operation'] == 'run_task':
             arguments = step_arguments(step, STRUCTURE | {'method'}, 'SYSTEM_WORKFLOW_INVALID')
             task = planner.registry.task(arguments.get('task'))
-            if task.EXECUTION_KIND != 'worker':
+            if task.execution_kind != 'worker':
                 raise PlannerError('SYSTEM_WORKFLOW_QUEUE', 'Этот шаг требует отдельной очереди обучения', step=name)
-            validate = getattr(task, 'validate_for_model', None)
+            validate = task.validate_for_model
             if snapshot is not None and target == '@execution' and callable(validate):
                 validate(planner.registry, snapshot, {key:value for key,value in arguments.items() if key != 'task'})
     check_cycles(graph, 'SYSTEM_WORKFLOW_CYCLE', 'В последовательности есть цикл зависимостей')

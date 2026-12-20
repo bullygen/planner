@@ -142,7 +142,7 @@ def test_msb_event_reports_optional_skip_and_journals_request(context):
     receipt = result.diagnostics["mission_event"]
     assert receipt["outcome"] == "skipped" and receipt["pareto_status"] == "not_requested"
     assert len(planner.journal.entries) and len(result.goals.get_items()) == len(parent.goals.get_items()) + 1
-    assert 'add_target_of_opportunity' in planner.registry.describe_tasks()
+    assert 'add_target_of_opportunity' in planner.get_catalogue()['public_operations']
     assert 'add_target_of_opportunity' not in planner.describe_operations()
 
 

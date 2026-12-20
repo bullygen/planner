@@ -22,7 +22,7 @@ def action_duration_feedback(schedule, native):
     Другие режимы имеют собственную семантику длительности. Отсутствие отчёта
     не подменяется длительностью из плана; это явно отсутствующее измерение.
     """
-    path = native.artifacts.get("action_outcomes")
+    path = native.native_artifacts.get("action_outcomes")
     if not path:
         return [], {}, []
     try:

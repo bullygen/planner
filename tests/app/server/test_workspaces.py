@@ -11,7 +11,7 @@ from aps_app.projects.service import ProjectService
 from aps_app.workspaces.service import Workspaces
 from sqlalchemy import select
 
-from planner.domain import ArtifactRef, EngineProfile, PipelineDefinition
+from planner.domain import ArtifactRef, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -24,7 +24,7 @@ def workspace(database, tmp_path):
     projects.fork(project, revision, 'work', 'owner')
     data = projects.configure(project, 'work', 'owner', base_revision=revision,
         entity={'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 7}})
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
     accepted = projects.configure(project, 'work', 'owner', base_revision=data['revision'], entity=graph.to_dict())
     service = Workspaces(projects)

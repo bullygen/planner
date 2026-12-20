@@ -52,10 +52,15 @@ def infer(twin, seed=42):
     return dataset, RadiometerScienceEngine().infer(dataset)
 
 
-def test_executed_partial_exposure_changes_physical_precision_not_priority():
+def test_executed_partial_exposure_changes_physical_precision_not_priority(monkeypatch):
+    from planner.plugins.science.spacecraft import spacecraft
+    def forbidden(*args, **kwargs):
+        pytest.fail("Радиометру не нужен промежуточный набор proxy")
+    monkeypatch.setattr(spacecraft, "SyntheticDataset", forbidden)
     twin = twin_fixture(); original = twin.to_dict()
     data, result = infer(twin)
-    assert len(data.records) == 2  # 4s whole + 2s explicitly permitted partial.
+    assert [(row["band"], row["usable_intervals_s"]) for row in data.records] == [
+        ("test-band", [[0., 4.]]), ("test-band", [[4., 6.]])]
     assert result.metrics["worst_flux_sigma_jy"] == pytest.approx(1 / np.sqrt(6.))
     assert result.metrics["minimum_expected_snr"] == pytest.approx(5. * np.sqrt(6.))
     assert result.inference["fisher"][0][0] == pytest.approx(6.)
@@ -212,6 +217,8 @@ def test_shared_off_reuses_one_draw_and_propagates_joint_covariance():
     raw = data.arrays['raw_observations']
     matrix = np.array([[1., 0., -1.], [0., 1., -1.]])
     samples = np.array([r['flux_measurement_jy'] for r in raw['records']])
+    assert data.arrays['design'] == [[1.], [1.]] and data.arrays['parameter_scales'] == [1.]
+    assert data.arrays['measurements'] == [row['flux_measurement_jy'] for row in data.records]
     np.testing.assert_allclose(data.arrays['measurements'], matrix @ samples, atol=1e-14)
     np.testing.assert_allclose(data.arrays['covariance'], matrix @ raw['covariance'] @ matrix.T)
     np.testing.assert_allclose(data.arrays['covariance'], [[.5,.25],[.25,.75]])

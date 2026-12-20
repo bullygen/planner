@@ -243,10 +243,10 @@ def test_external_training_preflight_rejects_non_string_world_selection(tmp_path
 
 
 def test_training_pipeline_preflight_checks_explicit_step_module(tmp_path):
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     planner, intent, module = setup(tmp_path)
-    graph = PipelineDefinition(name='training', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='training', steps={
         'learn': {'operation': 'train', 'obj': '@world', 'module': 'missing'}})
     request = {'bindings': {'world': intent.name}}
     with pytest.raises(PlannerError, match='ENGINE_UNAVAILABLE'):

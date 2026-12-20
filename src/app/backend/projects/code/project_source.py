@@ -21,7 +21,7 @@ from aps_app.projects.code.project_manifest import (
     manifest, source_paths as source_paths, symbol,
 )
 from aps_app.workspaces.source.git import text_file
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.workflow import arguments
 from planner.domain.content import digest
 
@@ -342,8 +342,7 @@ def parse(value, files, *, graph_name=None, main=None):
     description['sections']['program']['graph_name'] = name
     description['sections']['program']['region'] = region
     try:
-        profile = EngineProfile.from_dict(program['profile']) if 'profile' in program else EngineProfile(name='project-source')
-        entity = PipelineDefinition(name=name, profile=profile, steps=definitions, **program.get('graph_metadata', {})).to_dict()
+        entity = PipelineDefinition(name=name, steps=definitions, **program.get('graph_metadata', {})).to_dict()
     except Exception:
         fail('Проекция не соответствует PipelineDefinition', '1259_SOURCE_ENTITY_INVALID')
     if node_markers is None:
@@ -421,11 +420,6 @@ def generate_calculation(entity, bindings):
         fail('Добавьте операцию в граф')
     desc = experiment_description(bindings, desired['name'])
     program = desc['sections']['program']
-    profile = desired['profile']
-    if profile != EngineProfile(name='project-source').to_dict():
-        defaults = EngineProfile(name=profile['name']).to_dict()
-        program['profile'] = {key: value for key, value in profile.items()
-                              if key in {'type', 'name'} or defaults.get(key) != value}
     defaults = {'isactive': True, 'payload_refs': {}}
     metadata = {k: desired[k] for k, default in defaults.items() if k in desired and desired[k] != default}
     if provenance := population.metadata(desired):
@@ -642,8 +636,6 @@ def patch_parsed(parsed, entity, *, bindings=None):
         changed_files[path] = population.revise(changed_files[path], parsed.entity, desired)
     program = changed_manifest['sections']['program']
     program['graph_name'] = desired['name']
-    if desired['profile'] != parsed.entity['profile']:
-        program['profile'] = desired['profile']
     for key in ('isactive', 'provenance', 'payload_refs'):
         if key == 'provenance':
             if population.metadata(desired) != population.metadata(parsed.entity):

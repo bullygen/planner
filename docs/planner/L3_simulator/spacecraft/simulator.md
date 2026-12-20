@@ -155,7 +155,7 @@ SOAP и ресурсы описаны в [паспортах](../../physics/para
 
 ## `telemetry_rows(result, epoch)` и временное покрытие
 
-Функция получает `SimulationResult` адаптера и исходную эпоху.
+Функция получает `SimulatorResultEnvelope` и исходную эпоху. Для чтения результата SOAP через planner передайте симулятор в связующий `SoapAdapter`. Он сохранит пути к таблицам в `native_artifacts`.
 Она читает его файлы потоком, но возвращает полный список строк в памяти.
 Строки орбиты имеют `table='ephemeris'`, динамические строки —
 `table='telemetry'`. Поле `time_s` вычисляется как разность временной метки
@@ -176,15 +176,17 @@ SOAP и ресурсы описаны в [паспортах](../../physics/para
 ```python
 from runpy import run_path
 from soap_adapter import SoapAction
+from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_twin import telemetry_rows
 from planner.plugins.twin.spacecraft.spacecraft_trace_contract import native_trace_coverage
 
 helper = run_path('tutorials/spacecraft/soap/06_short_example.py')
-with helper['temporary_adapter'](with_inputs=True) as adapter:
+with helper['temporary_adapter'](with_inputs=True) as native:
+    adapter = SoapAdapter(simulator=native.simulator)
     payload = helper['sample_payload']()
-    raw = adapter.propagate(payload, actions=[SoapAction.stop(0, 3)], timeout_seconds=15)
-    assert raw.ok
-    rows = telemetry_rows(raw, payload['simulation']['start_time'])
+    result = adapter.propagate(payload, actions=[SoapAction.stop(0, 3)], timeout_seconds=15)
+    assert result.ok
+    rows = telemetry_rows(result, payload['simulation']['start_time'])
     assert not native_trace_coverage(rows, horizon_s=3, output_step_s=1)
     assert {row['table'] for row in rows} == {'ephemeris', 'telemetry'}
     print('Число прочитанных строк:', len(rows))
@@ -317,12 +319,12 @@ ledger.evaluate(
 по оставшимся ресурсам. Передать сведения о топливе из другой физической
 модели вместо отсутствующей телеметрии нельзя без явной постановки.
 
-Результат `ResourceLedgerReport` содержит `status`, `final_state`,
+Словарь отчёта `resource-ledger-result-1.0` содержит `status`, `final_state`,
 `summary`, `coverage`, `units` и ограниченный список `violations`.
 Число сохранённых сообщений ограничивается `max_violation_records`,
 но итоговый счётчик и функция `violation_sink` учитывают все нарушения.
-`to_dict()` сохраняет область проверки `resource_balance`: она не
-превращается в подтверждение динамики аппарата.
+Поле `model_fidelity` указывает область проверки `resource_balance`.
+Динамика аппарата требует отдельной проверки.
 
 Помимо поэтапных ограничений проверяются суммарные тождества:
 

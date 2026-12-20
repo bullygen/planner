@@ -140,7 +140,7 @@ def test_catalogue_contains_metadata_without_mutable_cross_request_state():
     rows = catalogue["configuration_help"]["entries"]
     assert all(row["owner"].removeprefix("operation:") in catalogue["operations"]
                for row in rows if row["owner"].startswith("operation:"))
-    assert all(row["owner"][5:] in catalogue["tasks"] for row in rows if row["owner"].startswith("task:"))
+    assert all(row["owner"][5:] in catalogue["public_operations"] for row in rows if row["owner"].startswith("task:"))
     assert any(row["owner"] == "operation:train" and row["path"] == ["configuration", "architecture", "hidden_size"] for row in rows)
     rows[0]["path"].append("tampered")
     assert "tampered" not in configuration_help()["entries"][0]["path"]

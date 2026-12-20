@@ -17,19 +17,15 @@ class SystemParameter:
             return
         if intent.snapshot.domain != DESIGN_DOMAIN:
             raise PlannerError("SYSTEM_DESIGN_INVALID", "Переменная относится к поиску по общему составу")
-        definitions = {row["name"]: row for row in intent.snapshot.config[DESIGN_KEY]["variables"]}
+        bounds = {row["name"]: row["bounds"] for row in intent.snapshot.config[DESIGN_KEY]["variables"]}
         for spec in selected:
-            if (
-                spec.get("name") not in definitions
-                or spec.get("bounds") != definitions[spec["name"]]["bounds"]
-            ):
+            if spec.get("name") not in bounds or spec.get("bounds") != bounds[spec["name"]]:
                 raise PlannerError("SYSTEM_DESIGN_INVALID", "Переменная не совпадает с объявленным поиском")
 
     def apply(self, intent, spec, value):
-        definition = next(
-            row for row in intent.snapshot.config[DESIGN_KEY]["variables"] if row["name"] == spec["name"]
-        )
-        intent.snapshot.config[DESIGN_KEY]["values"][spec["name"]] = quantized_value(definition, value)
+        design = intent.snapshot.config[DESIGN_KEY]
+        definition = next(row for row in design["variables"] if row["name"] == spec["name"])
+        design["values"][spec["name"]] = quantized_value(definition, value)
 
     def repaired(self, spec, evaluation, requested):
         try:

@@ -113,15 +113,6 @@ def test_installation_and_planner_select_the_same_files_and_keep_project_inputs(
     assert pin_inputs(store, project.name) == pinned
     assert store.read_artifact(project.name, ArtifactRef.from_dict(pinned['orbit'])) == b'project'
 
-    from soap_adapter import SoapAdapter
-    (legacy / 'status.json').write_text('{}')
-    (legacy / 'build').mkdir()
-    (legacy / 'build/soap').touch()
-    monkeypatch.setattr(SoapAdapter, 'relocate', lambda **kwargs: chosen.append(kwargs))
-    sys.argv[1] = 'relocate-soap'
-    module.main()
-    assert chosen[-1]['old_root'] == legacy and chosen[-1]['data_root'] == current
-
 
 def test_build_without_inputs_then_upload_and_activate_without_recompiling(installation):
     module, lock, runtime, contents, calls = installation
@@ -148,14 +139,15 @@ def test_build_without_inputs_then_upload_and_activate_without_recompiling(insta
 
 @pytest.mark.parametrize('input_data', [None, b''])
 def test_inputs_checked_only_at_explicit_finalize(installation, input_data):
-    module, lock, runtime, _, calls = installation
+    module, lock, runtime, contents, calls = installation
     (runtime / 'data/Files').mkdir(parents=True)
     if input_data is not None:
-        (runtime / 'data/Files/EGM2008.dat').write_bytes(input_data)
+        upload(runtime, contents | {'Files/EGM2008.dat': input_data})
     module.build_soap(lock, runtime, data_root=runtime / 'data', prepare_only=True)
     if input_data is not None:
         assert (runtime / 'data/Files/EGM2008.dat').read_bytes() == input_data
-    with pytest.raises(RuntimeError, match='Files/EGM2008.dat'):
+    code = '2235_SOAP_FILES_MISSING' if input_data is None else '2234_SOAP_FILES_EMPTY'
+    with pytest.raises(RuntimeError, match=code + '.*Files/EGM2008.dat'):
         module.build_soap(lock, runtime, data_root=runtime / 'data')
     assert calls == ['compile']
     assert SoapLifecycle(runtime).status()['active'] is None
@@ -164,7 +156,7 @@ def test_inputs_checked_only_at_explicit_finalize(installation, input_data):
 def test_bad_upstream_library_stops_build(installation):
     module, lock, runtime, _, calls = installation
     (module.REPOSITORY / 'external/spacecraft/soap/libs/cspice.a').write_bytes(b'changed')
-    with pytest.raises(RuntimeError, match='libs/cspice.a'):
+    with pytest.raises(RuntimeError, match='2243_SOAP_LIBRARIES_INVALID.*libs/cspice.a'):
         module.build_soap(lock, runtime, data_root=runtime / 'data', prepare_only=True)
     assert not calls
 

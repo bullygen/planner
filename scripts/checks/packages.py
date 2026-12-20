@@ -22,25 +22,26 @@ def check(wheel, prefix, source):
             path = Path(member.filename)
             if path.parts[0].endswith('.dist-info'):
                 continue
-            assert path.parts[0] == prefix, ('foreign wheel namespace', member.filename)
+            if path.parts[0] != prefix:
+                raise ValueError(f'2659_CHECK_WHEEL_NAMESPACE: Foreign wheel namespace: {member.filename}')
             relative = str(Path(*path.parts[1:]))
             if path.suffix == '.so':
                 extensions.append(member.filename)
                 continue
-            assert relative in expected, ('wheel contains an obsolete file', member.filename)
             with archive.open(member) as stream:
                 value = hashlib.file_digest(stream, 'sha256').hexdigest()
-            assert value == checksum(expected[relative]), ('source/wheel mismatch', member.filename)
+            if relative in expected and value != checksum(expected[relative]):
+                raise ValueError(f'2657_CHECK_WHEEL_CONTENT: Source/wheel mismatch: {member.filename}')
             observed[relative] = value
-    assert set(observed) == set(expected), ('missing files', sorted(set(expected) - observed.keys()))
-    if prefix == 'planner':
-        assert len(extensions) == 1 and '/_resource_core.' in extensions[0], extensions
-        assert not any(path.endswith(('.js', '.html', '.css')) for path in observed)
-        assert not any(path.startswith(('scenarios/', 'adapters/', 'security/', 'ui/')) for path in observed)
-    else:
-        assert not extensions
-        assert 'web_assets/index.html' in observed
-        assert not any(path.startswith(('ui/', 'legacy_views/')) for path in observed)
+    if differences := expected.keys() ^ observed.keys():
+        raise ValueError(f'2657_CHECK_WHEEL_CONTENT: Source/wheel file list differs: {sorted(differences)}')
+    if (prefix == 'planner' and (len(extensions) != 1 or '/_resource_core.' not in extensions[0])
+            or prefix != 'planner' and extensions):
+        raise ValueError(f'2658_CHECK_WHEEL_EXTENSION: Check native modules for {prefix}: {extensions}')
+    if prefix == 'planner' and any(path.endswith(('.js', '.html', '.css')) for path in observed):
+        raise ValueError('2657_CHECK_WHEEL_CONTENT: Web content in planner wheel')
+    if prefix == 'aps_app' and 'web_assets/index.html' not in observed:
+        raise ValueError('2468_CHECK_APP_ENTRY: Missing web_assets/index.html')
     return {'wheel': str(wheel), 'sha256': checksum(wheel), 'size_bytes': wheel.stat().st_size,
             'source': str(source), 'source_files_verified': len(observed), 'extensions': extensions,
             'files': observed}

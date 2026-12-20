@@ -9,14 +9,14 @@ from planner.plugins.training.core.evaluation import evaluate_plan
 from planner.plugins.training.core.external import verified_model
 from planner.plugins.training.core.storage import publish_json
 from planner.ports.operation import OperationDescriptor, object_schema
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.ports.execution.context import EngineContext, EngineFactory
 
 if TYPE_CHECKING:
     from planner.plugins.scheduler.optimization.oracle import GdsOracleAdapter, OracleDecision
 
 __all__ = ['ApplicationPlugin', 'EngineContext', 'EngineFactory', 'EvaluationCache', 'GdsOracleAdapter', 'Module', 'OperationDescriptor', 'OracleDecision',
-           'PlannerOperation', 'ProjectTask', 'SystemInputAdapter', 'notebook_plugins', 'object_schema', 'plugin',
+           'PlannerOperation', 'project_task', 'SystemInputAdapter', 'notebook_plugins', 'object_schema', 'plugin',
            'evaluate_plan', 'verified_model', 'publish_json']
 
 

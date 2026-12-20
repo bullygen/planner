@@ -156,7 +156,7 @@ def test_admission_and_runtime_read_only_summary_and_stream_full_result_hash(adm
         reads.append(reference.role)
         return original(project, reference)
     monkeypatch.setattr(planner.artifact_store, 'read_artifact', read)
-    record = approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})['roles'][role]
+    record = approval.checked_benchmarks(planner, entry, [benchmark])['roles'][role]
     entry.set({'state': 'PRODUCTION', 'benchmark': {'roles': {role: record}}})
     config = evidence['configuration']['search_contract' if role == 'l1' else 'inference']
     assert approval.production_approval(planner, entry, role, config, definitions=evidence['objective_definitions']) is None
@@ -177,16 +177,16 @@ def test_arbitrary_truthy_gates_are_rejected_even_when_saved_and_hashed(admissio
     benchmark = BenchmarkRun(name='invalid', **{key: evidence[key] for key in ('metrics', 'configuration', 'model_hash', 'dataset_hash')},
         provenance={'results_ref': reference.to_dict()})
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_REQUIRED'):
-        approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})
+        approval.checked_benchmarks(planner, entry, [benchmark])
     benchmark.artifacts = [publish_json(planner, 'benchmark-summary', [])]
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
-        approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})
+        approval.checked_benchmarks(planner, entry, [benchmark])
     # Import path may contain a pre-existing malformed summary: do not trust producer validation alone.
     compact = publish_json(planner, 'benchmark-summary', {
         'schema_version': 'planner-benchmark-summary-1.0', **evidence, 'results_ref': reference.to_dict()})
     benchmark.artifacts = [compact]
     with pytest.raises(PlannerError, match='BENCHMARK_EVIDENCE_MISMATCH'):
-        approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})
+        approval.checked_benchmarks(planner, entry, [benchmark])
     entry.set({'state': 'PRODUCTION', 'benchmark': {'roles': {'l2': {
         **evidence, 'results_ref': reference.to_dict(), 'summary_ref': compact.to_dict()}}}})
     assert approval.production_approval(planner, entry, 'l2', evidence['configuration']['inference']) == '0122_BENCHMARK_EVIDENCE_MISMATCH'
@@ -197,7 +197,7 @@ def test_failed_complete_benchmark_is_retained_but_cannot_promote(admission):
     evidence = admission_evidence(passed=False)
     benchmark = save_benchmark(planner, evidence)
     with pytest.raises(PlannerError, match='MODEL_BENCHMARK_FAILED'):
-        approval.checked_benchmarks(planner, entry, {'benchmark': benchmark})
+        approval.checked_benchmarks(planner, entry, [benchmark])
 
 
 def test_l2_falls_back_before_loading_weights_or_building_graph_when_not_admitted(monkeypatch):

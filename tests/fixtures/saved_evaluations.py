@@ -26,7 +26,7 @@ def svlbi_evaluation():
                       'minimum_memory_free_bytes': 'byte', 'maximum_wheel_momentum_fraction': '1',
                       'minimum_wheel_1_margin_nms': 'N m s'},
         fidelity='literal_fixture', applicability=['Искусственные сохранённые числа'],
-        provenance={'engine': EngineSpec(name='old-twin', kind='twin', plugin_id='soap', plugin_version='recorded-1', implementation_digest='a'*64),
+        provenance={'engine': EngineSpec(name='soap', kind='twin', plugin_version='recorded-1', implementation_digest='a'*64),
                     'soap_result': {'must_not_load': 'native payload'}})
     science = ScienceEvaluation(name='science', metrics={'image_nrmse': .2}, metric_units={'image_nrmse': '1'},
         inference={'must_not_load': 'image'}, provenance={'schedule_hash': schedule.checked_hash},

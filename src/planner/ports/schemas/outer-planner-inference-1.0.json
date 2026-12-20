@@ -12,21 +12,6 @@
     "instance": {
       "type": "object",
       "properties": {
-        "intent": {
-          "type": "object",
-          "required": [
-            "type",
-            "snapshot",
-            "goals"
-          ],
-          "properties": {
-            "type": {
-              "const": "ExperimentIntent"
-            },
-            "snapshot": {"type": "object"},
-            "goals": {"type": "object"}
-          }
-        },
         "goal_order": {
           "type": "array",
           "items": {
@@ -141,7 +126,6 @@
         }
       },
       "required": [
-        "intent",
         "goal_order",
         "variables",
         "configuration",
@@ -187,7 +171,6 @@
             "type": "object",
             "required": [
               "sha256",
-              "relative_path",
               "size_bytes",
               "role"
             ],
@@ -195,10 +178,6 @@
               "sha256": {
                 "type": "string",
                 "pattern": "^[0-9a-f]{64}$"
-              },
-              "relative_path": {
-                "type": "string",
-                "minLength": 1
               },
               "role": {
                 "type": "string",

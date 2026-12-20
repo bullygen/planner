@@ -38,8 +38,10 @@ def test_canonical_episode_keeps_plan_generator_and_unknown_results(ready_episod
     assert [row['name'] for row in value['plan']] == ['two', 'control', 'one']
     assert value['metrics']['duration_s'] == 3.
     assert not {'fast_labels', 'expensive_labels', 'objective_vector_fast'} & value.keys()
-    assert value['initial_state']['elapsed_s'] == 0.
-    assert value['initial_state']['battery_charge_ah'] is None
+    from planner.plugins.training.graph_transformer.model.graph import STATE_FEATURES
+    initial = value['state_trace_summary'][0]
+    assert initial[2*STATE_FEATURES.index('elapsed_s')] == 0.
+    assert initial[2*STATE_FEATURES.index('battery_charge_ah')+1] == 0.
     assert value['simulation'] is value['science_evaluation'] is value['simulation_success'] is None
     assert 'intent' not in value and 'telemetry' not in value
 
@@ -61,7 +63,6 @@ def test_simulation_outcome_and_label_sources(ready_episode, outcome):
     if outcome is None:
         assert value['simulation'] is None
     else:
-        assert value['simulation']['success'] is outcome
         assert value['simulation']['final_state'] == {'memory_bytes': 12.}
         assert sources['resource:memory_bytes']['field'] == 'physical_outcome.memory_bytes'
         assert sources['p_simulation_success']['stage'] == 'L3'
@@ -78,8 +79,7 @@ def test_science_is_referenced_and_does_not_become_a_fast_objective(ready_episod
     labels['provenance']['plan_hash'] = schedule_hash(ready_episode.plan)
     value = ready_episode.make(labels)
     source = value['science_evaluation']
-    assert source['reference'] == value['evaluation_ref'] and source['field'] == 'science'
-    assert read_json(ready_episode.planner, source['reference'])[source['field']] == labels['science']
+    assert read_json(ready_episode.planner, value['evaluation_ref'])['science'] == labels['science']
     assert 'inference' not in source
     assert value['label_sources']['objective:measured']['tier'] == 'expensive'
     assert value['metrics']['objective:measured'] == 2.
@@ -94,7 +94,7 @@ def test_saved_measured_states_require_the_same_action_sequence(ready_episode):
     labels['state_goal_ids'] = ['one', 'two']
     labels['state_features'][0][8:10] = [19., 1.]  # battery_charge_ah
     value = ready_episode.make(labels)
-    assert value['initial_state']['battery_charge_ah'] == 19.
+    assert value['state_trace_summary'][0][8:10] == [19., 1.]
     labels['state_goal_ids'].reverse()
     with pytest.raises(PlannerError, match='TRAINING_EPISODE_SOURCE_MISMATCH'):
         ready_episode.make(labels)
@@ -150,12 +150,12 @@ def test_inconsistent_episode_is_rejected(episode_sample, change):
     elif change == 'policy': value['policy_eligible'][0] = False
     elif change == 'states': value['state_trace_summary'].pop()
     elif change == 'flag': value['state_trace_summary'][1][1] = .5
-    elif change == 'initial': value['initial_state']['elapsed_s'] = 1.
+    elif change == 'initial': value['initial_state'] = {'elapsed_s': 1.}
     elif change == 'fast': value['metrics']['duration_s'] = 2.
     elif change == 'nonfinite': value['metrics']['bad'] = float('nan')
     elif change == 'false_simulation': value['simulation_success'] = False
     elif change == 'science_without_simulation':
-        value['science_evaluation'] = {'reference': value['plan_ref'], 'field': 'science', 'fidelity': 'synthetic'}
+        value['science_evaluation'] = {'fidelity': 'synthetic', 'label_sources': {}, 'metric_values': {}}
     elif change == 'action_dictionary': value['action_goal_ids'].reverse()
     elif change == 'integral_float_target': value['teacher_actions'][0] = 0.
     elif change == 'generator_version': value['generator']['engine_version'] = 'other'
@@ -283,4 +283,4 @@ def test_episode_artifact_survives_transfer_without_reading_physics(ready_episod
     assert validate_episode(read_json(context, ref)) == value
     assert read_json(context, value['instance_ref'])['instance_id'] == value['instance_id']
     assert read_json(context, value['plan_ref'])['plan_id'] == value['episode_id']
-    assert read_json(context, value['simulation']['reference'])['simulation_success'] is False
+    assert read_json(context, value['evaluation_ref'])['simulation_success'] is False

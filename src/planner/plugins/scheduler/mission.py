@@ -77,10 +77,11 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
         raise PlannerError("ENGINE_CAPABILITY_MISSING", "Нужен физический scheduler с отдельной сеткой окна и проверкой блоков")
     current = progress.clone() if progress is not None else MissionProgress(name="mission-progress", allocation=allocation.clone())
     expected_hash = allocation.summary["allocation_hash"]
-    if current.allocation.summary.get("allocation_hash") != expected_hash or allocation_hash(current.allocation) != expected_hash:
+    if progress is not None and (current.allocation.summary.get("allocation_hash") != expected_hash
+                                 or allocation_hash(current.allocation) != expected_hash):
         raise PlannerError("MISSION_ALLOCATION_INVALID", "Продолжение относится к другому назначению")
     ordered = allocation.windows
-    done = current.processed_window_ids
+    done = [entry["window_id"] for entry in current.history if entry["status"] == "FEASIBLE"]
     if done != [w["window_id"] for w in ordered[:len(done)]]:
         raise PlannerError("MISSION_PROGRESS_INVALID", "Окна должны уточняться в хронологическом порядке")
     if len(done) == len(ordered):
@@ -122,7 +123,7 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     elif allocation.intent.snapshot.config.get("past_until_s", 0.):
         raise PlannerError("MISSION_PROGRESS_INVALID", "Программа с прошлым требует сохранённого проверенного prefix")
     actions, goals, blocks, past = _fixed_prefix(allocation, window["end_s"], previous)
-    selected = allocation.assignments[window["window_id"]]
+    selected = window["goal_ids"]
     group_for_goal = {g: group for group in allocation.groups for g in group["goal_ids"]}
     for goal_id in selected:
         goal = allocation.intent.goals.get(goal_id).clone()
@@ -199,13 +200,13 @@ def refine_next_window(allocation, scheduler, twin, *, progress=None):
     for key in ("svlbi_calibration_selection", "svlbi_calibration_evidence", "momentum_search", "native_prefix_evaluations"):
         if key in attempt.diagnostics:
             entry[key] = deepcopy(attempt.diagnostics[key])
-    current.last_attempt = attempt.clone()
     current.history = [*current.history, entry]
     if attempt.status == "FEASIBLE":
         current.schedule = attempt
-        current.processed_window_ids = [*done, window["window_id"]]
-        current.status = "REFINED" if len(current.processed_window_ids) == len(ordered) else "PARTIAL"
+        current.last_attempt = None
+        current.status = "REFINED" if len(done) + 1 == len(ordered) else "PARTIAL"
     else:
+        current.last_attempt = attempt
         current.status = "REPAIR_REQUIRED"
     current.provenance = {"allocation_hash": expected_hash, "parent_progress": progress.name if progress else None,
                           "history_mode": "full-prefix-replay", "mission_horizon_s": allocation.intent.snapshot.horizon_s,

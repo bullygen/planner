@@ -289,7 +289,7 @@ def test_all_modes_pass_through_msb_final_twin_before_science(policy_fixture, mo
     from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
-    planner.registry.register(LearnedScheduler(planner))
+    planner.registry.register(LearnedScheduler(planner.engine_context))
     data.intent.snapshot.profile.scheduler = 'learned'
     data.intent.snapshot.profile.observation = 'fixture-observation'
     data.intent.snapshot.profile.science = 'fixture-science'

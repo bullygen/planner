@@ -1,5 +1,6 @@
 """Detached input/output protocol, with the same queue, MSB dispatch and publication."""
 
+from planner.domain import ArtifactRef
 import json
 import os
 import subprocess
@@ -14,7 +15,7 @@ from aps_app.jobs.offline_executor import execute_bundle
 from aps_app.jobs.offline.output_collector import collect_bundle
 from aps_app.jobs.queue.store import SQLQueueStore
 
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, atomic_json, file_digest
 
@@ -25,8 +26,7 @@ def attempt(tmp_path, database, request):
     project = store.create('offline')
     ref = store.put_artifact(project.name, b'fixture input', role=getattr(request, 'param', 'input'), media_type='text/plain')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7, 'payload': ref.to_dict()}))
-    project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    project.add_item(PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
     store.save(project.name, project)
     jobs = JobManager(store, queue_store=SQLQueueStore(database))
     job = jobs.enqueue(project.name, 'run_pipeline', 'graph', {'bindings': {'input': 'input'}},
@@ -96,7 +96,7 @@ def test_corrupt_staged_input_never_dispatches(attempt, target):
     _, _, _, bundle, work, ref = attempt
     request, _, _ = verify_bundle(bundle)
     path = bundle / ('request.json' if target == 'request' else 'artifacts/' +
-        (request['input_project']['relative_path'] if target == 'snapshot' else ref.relative_path))
+        (ArtifactRef.from_dict(request['input_project']).relative_path if target == 'snapshot' else ref.relative_path))
     path.chmod(0o644)
     path.write_text('{}')
     with pytest.raises((PlannerError, ValueError)):
@@ -252,7 +252,7 @@ def test_recovery_verifies_evidence_referenced_in_manifest_provenance(attempt, m
             collect(attempt, executor_stopped=True)
     manifest = store.open(job['project_id']).get_item(job['id'])
     reference = manifest.provenance['evaluation_measurements']
-    (store.project_path(job['project_id']) / reference['relative_path']).write_bytes(b'changed evidence')
+    (store.project_path(job['project_id']) / reference.relative_path).write_bytes(b'changed evidence')
     with pytest.raises(PlannerError, match='ARTIFACT_CORRUPTED'):
         collect(attempt, executor_stopped=True)
     assert jobs.get(job['id'])['status'] == 'RUNNING'

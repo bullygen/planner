@@ -107,7 +107,7 @@ def engine_spec(engine_class, kind: str, plugin_id: str, *, domains=None, **capa
         domains = getattr(engine_class, "DOMAINS", ())
     if not domains:
         raise PlannerError("ENGINE_DOMAINS_REQUIRED", "Плагин должен явно объявить DOMAINS")
-    return EngineSpec(name=plugin_id, kind=kind, plugin_id=plugin_id,
+    return EngineSpec(name=plugin_id, kind=kind,
                       plugin_version=getattr(engine_class, "PLUGIN_VERSION", "0.1.0"),
                       implementation_digest=digest(implementation_manifest(engine_class)),
                       domains=list(domains),

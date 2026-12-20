@@ -91,7 +91,7 @@ def clone_search_intent(intent):
 def validate_calendar_changes(name, changes):
     from math import isfinite
     if not isinstance(name, str) or not name.strip() or len(name) > 200 or not isinstance(changes, list) or len(changes) > 10000:
-        raise PlannerError('INPUT_INVALID', 'Укажите название расписания и до 10 000 календарных правок')
+        raise PlannerError('CALENDAR_EDIT_LIMIT', 'Укажите название расписания и до 10 000 календарных правок')
     seen = set()
     for change in changes:
         if (not isinstance(change, dict) or set(change) - {'insert'} != {'action_id', 'patch'}
@@ -100,7 +100,7 @@ def validate_calendar_changes(name, changes):
                 or ('locked' in change['patch'] and change['patch']['locked'] is not True)
                 or not all(type(v) in (float, int) and abs(v) <= 1.7976931348623157e308 and isfinite(v) for k, v in change['patch'].items() if k != 'locked')
                 or change['patch'].get('duration_s', 1) <= 0):
-            raise PlannerError('INPUT_INVALID', 'Правка содержит ID, начало или положительную длительность в секундах')
+            raise PlannerError('CALENDAR_ACTION_FIELDS', 'Правка содержит ID, начало или положительную длительность в секундах')
         seen.add(change['action_id'])
         if 'insert' in change:
             slot = change['insert']
@@ -108,7 +108,7 @@ def validate_calendar_changes(name, changes):
                     or not (set(slot) == {'goal_id'} or set(slot) == {'block_name', 'block_hash'}
                             and set(change['patch']) == {'start_s', 'duration_s'})
                     or not change['action_id'].strip() or len(change['action_id']) > 200 or 'start_s' not in change['patch']):
-                raise PlannerError('INPUT_INVALID', 'Укажите цель, имя нового действия и начальное время')
+                raise PlannerError('CALENDAR_ACTION_ID', 'Укажите цель, имя нового действия и начальное время')
 
 
 def repeat_constraints(rules, source, target, predicates):
@@ -250,12 +250,12 @@ def _apply_changes(schedule, changes, *, name, blocks):
                 occupied = {a.goal_id for a in edited.actions}
             goal = available.get(change['insert']['goal_id'])
             if action is not None or not goal or (key in edited.goals.items and key != goal.name):
-                raise PlannerError('INPUT_INVALID', 'Выберите доступную цель и новое имя действия')
+                raise PlannerError('CALENDAR_ACTION_ID', 'Выберите доступную цель и новое имя действия')
             if patch['start_s'] < past or key in locked:
                 raise PlannerError('LOCKED_PLAN', 'Прошедшее время закрыто для вставки')
             if goal.name in occupied:
                 if key == goal.name:
-                    raise PlannerError('INPUT_INVALID', 'Повторному наблюдению нужно новое имя')
+                    raise PlannerError('CALENDAR_ACTION_ID', 'Повторному наблюдению нужно новое имя')
                 source = goal.name
                 goal = goal.clone()
                 goal.name = key

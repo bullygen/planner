@@ -9,6 +9,7 @@ from copy import deepcopy
 from contextlib import contextmanager
 
 from planner.domain import ArtifactRef, Entity
+from planner.domain.content import content_fields, schema_fields
 from planner.errors import PlannerError
 from planner.storage.local_project_store import artifact_reference, iter_json_bytes, project_tmp
 
@@ -19,8 +20,6 @@ PAYLOAD_FIELDS = {
     "BenchmarkRun": ("records",),
     'SimulatorRequestEnvelope': ('payload', 'options'), 'SimulatorResultEnvelope': ('final_state',),
 }
-
-from planner.domain.content import content_fields, schema_fields
 
 
 def externalize(entity, store, project_id, *, threshold_bytes=256 * 1024):

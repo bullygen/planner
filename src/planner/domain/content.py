@@ -12,7 +12,7 @@ def unique_object(pairs):
     """Reject repeated keys at any depth when used as json.loads object_pairs_hook."""
     row = dict(pairs)
     if len(row) != len(pairs):
-        raise ValueError('duplicate key')
+        raise PlannerError('JSON_INVALID', 'Ключ JSON повторяется')
     return row
 
 

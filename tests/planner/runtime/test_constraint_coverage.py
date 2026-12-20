@@ -83,7 +83,7 @@ def test_unloaded_routine_parameters_make_evidence_incomplete_without_hydration(
     project, _, _, plan = routine_fixture()
     stored = project.get_item(plan.name)
     stored.goals.get("first").payload_refs = {"parameters": ArtifactRef(name="not-loaded",
-        relative_path="objects/not-present", sha256="0" * 64, size_bytes=10)}
+        sha256="0" * 64, size_bytes=10)}
     stored.checked_hash = schedule_hash(stored)
     report = coverage_report(project, object_name=plan.name)
     assert report.counts["validation_evidence"] == 0
@@ -132,7 +132,7 @@ def test_pages_count_all_rows_and_never_load_artifacts():
     project, snapshot, _, plan = fixture()
     for i in range(5):
         project.add_item(ConstraintSpec(name=f"rule-{i}", kind="soft", expression={}))
-    plan.payload_refs = {"state_trace": ArtifactRef(name="absent", relative_path="objects/not-here",
+    plan.payload_refs = {"state_trace": ArtifactRef(name="absent",
         sha256="0" * 64, size_bytes=10)}
     project.add_item(plan)
     report = coverage_report(project, object_name=snapshot.name, page_size=2, offset=2)
@@ -161,7 +161,7 @@ def test_other_plan_does_not_validate_selected_plan_and_nested_rules_are_visible
 def test_unloaded_violations_cannot_be_used_as_an_empty_success_list():
     from planner.domain import ArtifactRef
     project, snapshot, _, plan = fixture()
-    plan.payload_refs = {"violations": ArtifactRef(name="absent", relative_path="objects/not-read",
+    plan.payload_refs = {"violations": ArtifactRef(name="absent",
         sha256="0" * 64, size_bytes=10)}
     project.add_item(plan)
     report = coverage_report(project, object_name=snapshot.name)

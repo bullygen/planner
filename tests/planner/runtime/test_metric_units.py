@@ -220,12 +220,12 @@ def test_unit_error_is_not_counted_as_a_random_hardware_failure(monkeypatch):
     monkeypatch.setattr(uncertainty, "fault_variant", lambda *args, **kwargs: plan)
     spec = NS(to_dict=lambda: {"fixture": True})
     from planner.domain.plans import schedule_hash
-    observation = NS(spec=EngineSpec(name='fixture', kind='observation', plugin_id='eop',
+    observation = NS(spec=EngineSpec(name='eop', kind='observation',
         plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
         generate=lambda execution, seed: SyntheticDataset(name='units', snapshot=execution.schedule.snapshot.clone(),
             schedule_hash=schedule_hash(execution.schedule)))
     engines = {"twin": NS(spec=spec, simulate_nominal=lambda *args, **kwargs: twin), "observation": observation,
-               "science": NS(spec=EngineSpec(name='fixture', kind='science', plugin_id='fisher',
+               "science": NS(spec=EngineSpec(name='fisher', kind='science',
                    plugin_version='1', implementation_digest='test'), infer=lambda _: science.clone())}
     registry = NS(resolve=lambda kind, _: engines[kind])
     config = {"seed": 1, "samples_per_stratum": 1,

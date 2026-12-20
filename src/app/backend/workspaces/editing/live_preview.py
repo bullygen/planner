@@ -135,7 +135,7 @@ class LivePreviews:
     def direction(side, client_id=None):
         if not isinstance(side, str) or side not in SIDES or (client_id is not None and
                 (not isinstance(client_id, str) or not re.fullmatch(r'[A-Za-z0-9._:-]{1,128}', client_id))):
-            raise PlannerError('INPUT_INVALID', 'Укажите окно конструктора или редактора')
+            raise PlannerError('PREVIEW_WINDOW_UNKNOWN', 'Укажите окно конструктора или редактора')
 
     @staticmethod
     def active(db, workspace, side, epoch, row):
@@ -153,7 +153,7 @@ class LivePreviews:
     def read(self, project, actor, workspace, context, *, side, after, client_id=None):
         self.direction(side, client_id)
         if after < 0:
-            raise PlannerError('INPUT_INVALID', 'Укажите номер последнего полученного изменения')
+            raise PlannerError('PREVIEW_SEQUENCE_INVALID', 'Укажите номер последнего полученного изменения')
         with self.service.database.transaction() as connection:
             row, epoch = self.context(connection, project, actor, workspace, context)
             if not self.directory.is_dir():
@@ -185,10 +185,10 @@ class LivePreviews:
         key = 'files' if side == 'editor' else 'board'
         if (not client_id or type(seq) is not int or not 1 <= seq < 2**53 or
                 type(body.get('clear', False)) is not bool or set(body) - {*CONTEXT, 'side','client_id','seq',key,'clear'}):
-            raise PlannerError('INPUT_INVALID', 'Проверьте номер и поля изменения')
+            raise PlannerError('PREVIEW_SEQUENCE_INVALID', 'Проверьте номер и поля изменения')
         changes = body.get(key, {})
         if not isinstance(changes, dict) or (side == 'board' and set(changes) - {'graph','bindings','worlds','inputs'}):
-            raise PlannerError('INPUT_INVALID', 'Проверьте поля предпросмотра')
+            raise PlannerError('PREVIEW_FIELDS_INVALID', 'Проверьте поля предпросмотра')
         with self.service.database.transaction() as connection:
             row, epoch = self.context(connection, project, actor, workspace, body, write=True)
             with self.cache() as db:

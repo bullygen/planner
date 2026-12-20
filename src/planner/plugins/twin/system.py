@@ -46,10 +46,8 @@ class SystemTwin:
         'content_identity': '../../domain/content.py',
         'fragment_coverage': '../../physics/data_transport/coverage.py'}
 
-    def __init__(self, registry, context=None):
-        from planner.ports.execution.context import engine_context
-        self.context = engine_context(context) if context is not None else None
-        self.registry = self.context.registry if self.context is not None else registry
+    def __init__(self, context):
+        self.context = context
         self.spec = engine_spec(
             type(self),
             "twin",
@@ -60,7 +58,7 @@ class SystemTwin:
 
     def candidate_checks(self):
         from contextlib import nullcontext
-        twin = self.registry.engines.get(('twin', 'soap'))
+        twin = self.context.registry.engines.get(('twin', 'soap'))
         return getattr(twin, 'candidate_checks', nullcontext)()
 
     def terminal_radio_contacts(self, scene, receiver):
@@ -77,7 +75,7 @@ class SystemTwin:
         if receiver not in programs:
             return set()
         ground = programs[receiver][0].snapshot
-        drive = unwrap(self.registry.resolve('twin', ground))
+        drive = unwrap(self.context.registry.resolve('twin', ground))
         if type(drive) is not AntennaTwin or drive.trajectories or 'antenna_execution' in ground.config:
             return set()
         contacts = set()
@@ -87,7 +85,7 @@ class SystemTwin:
             native, mapping = programs[link['sender']]
             if native.snapshot.domain != 'spacecraft':
                 continue
-            twin = unwrap(self.registry.resolve('twin', native.snapshot))
+            twin = unwrap(self.context.registry.resolve('twin', native.snapshot))
             independent = getattr(twin, 'independent_radio_contacts', None)
             if callable(independent) and mapping[name] and independent(
                 [native.goals.items[local] for local in mapping[name]]
@@ -107,7 +105,7 @@ class SystemTwin:
         lower, station_groups = {}, []
         for native, mapping in model_programs(snapshot).values():
             if native.snapshot.domain == 'antennaarray':
-                driver = self.registry.resolve('twin', native.snapshot)
+                driver = self.context.registry.resolve('twin', native.snapshot)
                 for earliest, settle, operations in station_limits(native, mapping, driver, dependencies):
                     station_groups.append((settle, operations))
                     for name in operations:
@@ -124,7 +122,7 @@ class SystemTwin:
             candidates = [(i,g) for i,g in enumerate(goals) if by_local[g.name] in primary - after_science]
             if not candidates or any(not g.parameters.get('target_quaternion_wxyz') for _,g in candidates):
                 continue
-            callbacks = SpacecraftCallbacks(native.snapshot, goals, self.registry.resolve('twin', native.snapshot))
+            callbacks = SpacecraftCallbacks(native.snapshot, goals, self.context.registry.resolve('twin', native.snapshot))
             times = []
             for index, _ in candidates:
                 motion = callbacks.transition(SimpleNamespace(after=index, start_seconds=0., state=[0.], context=()))
@@ -150,7 +148,7 @@ class SystemTwin:
     def _simulate_component(self, local, *, seed, keep, inputs=None):
         """Считать каждый реальный вызов, в том числе внешней модели без измерителя."""
         check_budget()
-        if keep and self.context is not None and self.context.has_dispatch:
+        if keep and self.context.has_dispatch:
             from planner.storage.local_project_store import digest
             references = {}
             saved = {item.name: item for item in self.context.project.get_items()}
@@ -163,9 +161,9 @@ class SystemTwin:
                 else:
                     self.context.project.add_item(value.clone())
                 references[port] = value.name
-            result = self.context.simulate(local, seed=seed, **({'inputs': references} if references else {}))
+            result = self.context.invoke('simulate', local, seed=seed, **({'inputs': references} if references else {}))
             return self.context.materialize(result)
-        twin = self.registry.resolve("twin", local.snapshot)
+        twin = self.context.registry.resolve("twin", local.snapshot)
         from planner.runtime.runs.runtime_inputs import bind_inputs, check_inputs
         twin, identities = bind_inputs(twin, inputs or {})
         expected = schedule_hash(local)
@@ -185,7 +183,7 @@ class SystemTwin:
             if (checked.status == "FEASIBLE" and local.snapshot.domain == "spacecraft"
                     and isinstance(transition, dict) and "duration_grid_s" not in transition):
                 from planner.plugins.scheduler.spacecraft.dynamics.callbacks import complete_projected_pointing
-                controls, error = complete_projected_pointing(local, self.registry.resolve("twin", local.snapshot))
+                controls, error = complete_projected_pointing(local, self.context.registry.resolve("twin", local.snapshot))
                 if error is not None:
                     checked.status, checked.checked_hash, checked.violations = "INFEASIBLE", None, [error]
                 elif controls:
@@ -214,7 +212,7 @@ class SystemTwin:
             else:
                 model_seeds[name] = native.seed
                 result = coupled[name] if name in coupled else self._simulate_component(local, seed=native.seed, keep=keep)
-                if keep and self.context is not None and self.context.has_dispatch:
+                if keep and self.context.has_dispatch:
                     from planner.domain.simulation.science import science_identity
                     receipts[name] = {"name": result.name, "schedule_hash": schedule_hash(local),
                                       "result_hash": science_identity(result)}

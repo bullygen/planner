@@ -79,7 +79,7 @@ class Learning(ExternalTraining):
     def _register_model_trainingrun(self, obj, attributes):
         from planner.plugins.training.graph_transformer.evaluation.approval import checked_benchmarks
         entry = candidate_from_training(self.planner, obj)
-        entry.benchmark = checked_benchmarks(self.planner, entry, attributes)
+        entry.benchmark = checked_benchmarks(self.planner, entry, attributes.get('benchmarks'))
         return self.keep(entry)
 
     def _propose_experimentintent(self, obj, attributes):
@@ -110,11 +110,11 @@ class Learning(ExternalTraining):
                 from planner.plugins.training.graph_transformer.inference.outer_request import (
                     propose_outer_request,
                 )
-                return self.keep(propose_outer_request(self.planner, request, expected_intent=obj))
+                return self.keep(propose_outer_request(self.planner, obj, request))
             from planner.plugins.training.graph_transformer.inference.inference_request import (
                 propose_request,
             )
-            return self.keep(propose_request(self.planner, attributes['request'], expected_intent=obj))
+            return self.keep(propose_request(self.planner, obj, request))
         engine = self.planner.registry.get("scheduler", "learned")
         return self.keep(engine.propose(obj, attributes["model_entry"], attributes["configuration"]))
 
@@ -143,7 +143,7 @@ class Learning(ExternalTraining):
             raise PlannerError("MODEL_PROMOTION_INVALID", "Недопустимый переход состояния model registry")
         record = {}
         if state in ("VALIDATED", "PRODUCTION"):
-            record = checked_benchmarks(self.planner, obj, attributes)
+            record = checked_benchmarks(self.planner, obj, attributes.get('benchmarks'))
         result = obj.clone()
         result.state, result.benchmark = state, record or obj.benchmark
         result.provenance = {**result.provenance, "parent_entry": obj.name, "transition": [obj.state, state]}

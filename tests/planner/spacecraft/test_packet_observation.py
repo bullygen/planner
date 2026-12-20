@@ -41,13 +41,18 @@ def infer(plan):
     return data, DataFreshnessScienceEngine().infer(data)
 
 
-def test_registered_resource_to_science_path_preserves_input_and_exact_age():
+def test_registered_resource_to_science_path_preserves_input_and_exact_age(monkeypatch):
+    from unittest.mock import Mock
+    from planner.plugins.science.spacecraft.coverage import delivery
+    select = Mock(wraps=delivery._records)
+    monkeypatch.setattr(delivery, '_records', select)
     twin = resource_execution(packet_plan())
     original = twin.to_dict()
     planner = MissionPlanner(MissionProject(name='literal-packets'))
     planner.project.add_item(twin)
     data = planner.synthesize(twin, seed=17)
     result = planner.infer(data)
+    assert select.call_count == 1
     assert data.arrays['products'][0]['size_bytes'] == 20.
     assert data.arrays['products'][0]['generated_at_s'] == 2.
     assert data.records[0]['received_at_s'] == 4. and data.records[0]['usable']

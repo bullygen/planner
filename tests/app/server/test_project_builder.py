@@ -24,5 +24,5 @@ def run_experiment(planner, project):
     world = project.get_item('example')
     {statement}
 """, 'world.py': '', 'variants.py': 'raise RuntimeError("unrelated analysis")'}
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID'):
         parse(read_manifest(files, files.__getitem__), files)

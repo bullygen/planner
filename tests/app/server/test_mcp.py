@@ -74,7 +74,7 @@ def test_copy_and_review_tools_use_separate_rights_and_target_scope(endpoint):
 
 def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
     from aps_app.jobs.worker import run_worker
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     app, client, project, token = endpoint
     branch = call(client, token, 'fork_project', revision=project['revision'], branch_id='agent', request_key='fork')
@@ -87,7 +87,7 @@ def test_revision_to_queue_worker_saved_result_and_shared_receipts(endpoint):
     assert any(row['id'] == 'agent' for row in call(client, token, 'list_project_branches')['branches'])
     comparison = call(client, token, 'compare_revisions', before=branch['revision'], after=accepted['revision'])
     assert '/items/input' in [row['path'] for row in comparison['changes']]
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     accepted = call(client, token, 'propose_patch', branch_id='agent', base_revision=accepted['revision'],
                     entity=graph, request_key='graph')

@@ -12,7 +12,7 @@ from itertools import product
 from planner.domain import DataProduct
 from planner.errors import PlannerError
 from planner.physics.units import convert_value, physical_unit
-from planner.plugins.experiment.experiments import RUN_FORMAT, SCOPES, _cell, _protocol
+from planner.plugins.experiment.experiments import RUN_FORMAT, SCOPES, _cell
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 
@@ -28,7 +28,6 @@ def run_key(protocol_hash, case_id, method_id, seed):
 def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, status,
                metrics, verified_scopes, checks, resource_usage, provenance):
     """Проверить сопоставимость предоставленного исхода; это не запуск модели."""
-    protocol = _protocol(protocol)
     definition = protocol.to_dict()
     case, _ = _cell(definition, case_id, method_id, seed)
     if observed_input_hash != case["input_hash"]:
@@ -38,27 +37,27 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
     if (not isinstance(verified_scopes, (list, tuple)) or any(scope not in SCOPES for scope in verified_scopes)
             or len(set(verified_scopes)) != len(verified_scopes)):
         raise PlannerError("EXPERIMENT_RUN_INVALID", "Нужны явные виды проведённых проверок")
-    metric_specs = protocol.metrics
-    if not isinstance(metrics, dict) or not set(metrics) <= {metric.metric_id for metric in metric_specs}:
+    metric_specs = definition["metrics"]
+    if not isinstance(metrics, dict) or not set(metrics) <= {metric["metric_id"] for metric in metric_specs}:
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "Результат содержит незаявленные метрики")
     normalized = {}
     for metric in metric_specs:
-        raw = metrics.get(metric.metric_id)
-        entry = {"value": None, "unit": metric.unit, "status": "UNKNOWN", "scope": metric.scope,
+        raw = metrics.get(metric["metric_id"])
+        entry = {"value": None, "unit": metric["unit"], "status": "UNKNOWN", "scope": metric["scope"],
                  "source_value": None, "source_unit": None, "source_ref": None, "reason": "not_reported",
                  "identifiable": None, "predicted": False}
         if raw is not None:
             if not isinstance(raw, dict) or set(raw) - {"value", "unit", "source_ref", "reason", "identifiable", "predicted"}:
-                raise PlannerError("EXPERIMENT_METRIC_INVALID", "Неверная запись метрики", metric=metric.metric_id)
+                raise PlannerError("EXPERIMENT_METRIC_INVALID", "Неверная запись метрики", metric=metric["metric_id"])
             if ("predicted" in raw and type(raw["predicted"]) is not bool
                     or raw.get("identifiable") is not None and type(raw["identifiable"]) is not bool):
-                raise PlannerError("EXPERIMENT_METRIC_INVALID", "predicted/identifiable требуют boolean", metric=metric.metric_id)
+                raise PlannerError("EXPERIMENT_METRIC_INVALID", "predicted/identifiable требуют boolean", metric=metric["metric_id"])
             if any(raw.get(key) is not None and not isinstance(raw[key], str) for key in ("source_ref", "reason")):
-                raise PlannerError("EXPERIMENT_METRIC_INVALID", "Источник и причина должны быть строками", metric=metric.metric_id)
+                raise PlannerError("EXPERIMENT_METRIC_INVALID", "Источник и причина должны быть строками", metric=metric["metric_id"])
             source_unit = raw.get("unit")
             if source_unit is not None:
                 physical_unit(source_unit)
-                convert_value(1., source_unit, metric.unit, field=metric.metric_id)
+                convert_value(1., source_unit, metric["unit"], field=metric["metric_id"])
             entry.update(source_unit=source_unit, source_ref=raw.get("source_ref"), reason=raw.get("reason"),
                          source_value=deepcopy(raw.get("value")), identifiable=raw.get("identifiable"),
                          predicted=raw.get("predicted", False))
@@ -66,14 +65,14 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
                 # Проверить значение/единицу и при неподтверждённом scope, чтобы
                 # неправильная размерность не маскировалась неизвестностью.
                 try:
-                    value = convert_value(raw["value"], source_unit, metric.unit, field=metric.metric_id)
+                    value = convert_value(raw["value"], source_unit, metric["unit"], field=metric["metric_id"])
                 except OverflowError as error:
-                    raise PlannerError("EXPERIMENT_METRIC_INVALID", "Значение слишком велико", metric=metric.metric_id) from error
+                    raise PlannerError("EXPERIMENT_METRIC_INVALID", "Значение слишком велико", metric=metric["metric_id"]) from error
                 if raw.get("predicted", False) is not False:
                     entry["reason"] = "prediction_is_not_confirmed_measurement"
-                elif metric.scope not in verified_scopes:
+                elif metric["scope"] not in verified_scopes:
                     entry["reason"] = "required_scope_not_verified"
-                elif metric.requires_identifiable and raw.get("identifiable") is not True:
+                elif metric["requires_identifiable"] and raw.get("identifiable") is not True:
                     entry["reason"] = "unidentifiable_or_rank_not_checked"
                 elif not isinstance(raw.get("source_ref"), str) or not raw["source_ref"].strip():
                     entry["reason"] = "measurement_source_missing"
@@ -81,8 +80,8 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
                     entry.update(value=value, status="VALID", reason=None)
             else:
                 entry["reason"] = entry["reason"] or "measurement_unavailable"
-        normalized[metric.metric_id] = entry
-        if metric.required and entry["status"] != "VALID" and status == "VALID":
+        normalized[metric["metric_id"]] = entry
+        if metric["required"] and entry["status"] != "VALID" and status == "VALID":
             status = "UNKNOWN"
     if not isinstance(checks, dict):
         raise PlannerError("EXPERIMENT_RUN_INVALID", "Нужны результаты проверок")
@@ -108,7 +107,7 @@ def run_record(protocol, *, case_id, method_id, seed, observed_input_hash, statu
     checks = deepcopy(checks)
     checks["compute_budget"] = {"status": "INVALID" if exceeded else "VALID" if usage_complete else "UNKNOWN",
                                "source_ref": "resource_usage:" + digest(resource_usage), "exceeded": exceeded}
-    required = {checks.get(name, {}).get("status") for name in definition["fidelity_policy"]["required_checks"]}
+    required = {checks.get(name, {}).get("status") for name in definition["required_checks"]}
     if exceeded or "INVALID" in required:
         status = "INVALID"
     elif status == "VALID" and (not usage_complete or required - {"VALID"}):
@@ -142,8 +141,6 @@ def validate_run(protocol, record):
     if not isinstance(record["metrics"], dict) or any(not isinstance(row, dict) or set(row) != metric_fields
                                                       for row in record["metrics"].values()):
         raise PlannerError("EXPERIMENT_METRIC_INVALID", "Повреждён формат сохранённой метрики")
-    if set(record["metrics"]) != {metric.metric_id for metric in protocol.metrics}:
-        raise PlannerError("EXPERIMENT_METRIC_INVALID", "Сохранённый результат должен явно содержать все метрики")
     value = deepcopy(record)
     try:
         identity = digest({k: v for k, v in value.items() if k != "record_hash"})
@@ -158,6 +155,8 @@ def validate_run(protocol, record):
         observed_input_hash=value["input_hash"], status=value["status"], metrics=raw,
         verified_scopes=value["verified_scopes"], checks=value["checks"], resource_usage=value["resource_usage"],
         provenance=value["provenance"])
+    if value["metrics"].keys() != rebuilt["metrics"].keys():
+        raise PlannerError("EXPERIMENT_METRIC_INVALID", "Сохранённый результат должен явно содержать все метрики")
     for key in ("run_key", "family_id", "split", "status"):
         if value[key] != rebuilt[key]:
             raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Внутренние связи результата не совпадают", field=key)
@@ -167,8 +166,9 @@ def validate_run(protocol, record):
     return value
 
 
-def run_product(protocol, record, *, name="experiment-run"):
-    value = validate_run(protocol, record)
+def run_product(protocol, *, name="experiment-run", **observations):
+    """Проверить первичные измерения один раз перед публикацией."""
+    value = run_record(protocol, **observations)
     return DataProduct(name=name, format_id=RUN_FORMAT, data=value,
         data_schema={"type": "object", "required": ["record_hash", "protocol_hash", "run_key", "metrics", "status"]},
         provenance={"record_hash": value["record_hash"], "protocol_hash": protocol.content_hash})
@@ -201,11 +201,11 @@ def _compare_validated(protocol, records):
     comparisons = []
     seeds = definition["uncertainty"]["seeds"]
     by_split = defaultdict(list)
-    for case in definition["inputs"]["cases"]:
+    for case in definition["cases"]:
         by_split[case["split"]].append(case)
     for split, cases in sorted(by_split.items()):
         expected = len(cases) * len(seeds)
-        for pair, metric in product(definition["aggregation"]["baseline_pairings"], protocol.metrics):
+        for pair, metric in product(definition["aggregation"]["baseline_pairings"], definition["metrics"]):
             grouped, rejected, paired = defaultdict(list), Counter(), []
             for case, seed in product(cases, seeds):
                 baseline = runs.get((case["case_id"], pair["baseline"], seed))
@@ -220,12 +220,12 @@ def _compare_validated(protocol, records):
                 if not model or model != candidate["provenance"].get("model_identity"):
                     rejected["model_not_comparable"] += 1
                     continue
-                if metric.kind == "compute":
+                if metric["kind"] == "compute":
                     hardware = baseline["provenance"].get("hardware_identity")
                     if not hardware or hardware != candidate["provenance"].get("hardware_identity"):
                         rejected["hardware_not_comparable"] += 1
                         continue
-                left, right = baseline["metrics"][metric.metric_id], candidate["metrics"][metric.metric_id]
+                left, right = baseline["metrics"][metric["metric_id"]], candidate["metrics"][metric["metric_id"]]
                 if left["status"] != "VALID" or right["status"] != "VALID":
                     rejected["metric_unavailable"] += 1
                     continue
@@ -233,21 +233,20 @@ def _compare_validated(protocol, records):
                 if not math.isfinite(delta):
                     rejected["numeric_range_exceeded"] += 1
                     continue
-                improvement = -delta if metric.direction == "min" else delta
+                improvement = -delta if metric["direction"] == "min" else delta
                 grouped[case["family_id"]].append(improvement)
                 paired.append({"case_id": case["case_id"], "seed": seed, "family_id": case["family_id"],
                                "baseline": left["value"], "candidate": right["value"], "delta": delta,
                                "improvement": improvement})
             means = [math.fsum(value / len(values) for value in values) for _, values in sorted(grouped.items())]
             statistic = family_interval(means, definition["aggregation"]["confidence"])
-            comparisons.append({**pair, "metric_id": metric.metric_id, "unit": metric.unit, "split": split,
-                "direction": metric.direction, "expected_pairs": expected, "complete_pairs": len(paired),
+            comparisons.append({**pair, "metric_id": metric["metric_id"], "unit": metric["unit"], "split": split,
+                "direction": metric["direction"], "expected_pairs": expected, "complete_pairs": len(paired),
                 "excluded": dict(rejected), "conditional_on_joint_validity": len(paired) != expected,
                 "improvement": statistic, "pairs": paired,
                 "noise_pairing": definition["uncertainty"]["pairing"]})
-    expected_runs = len(definition["methods"]) * len(definition["inputs"]["cases"]) * len(seeds)
+    expected_runs = len(definition["methods"]) * len(definition["cases"]) * len(seeds)
     return {"schema_version": "experiment-analysis-1.0", "protocol_hash": definition["protocol_hash"],
-            "record_hashes": [value["record_hash"] for value in runs.values()],
             "expected_runs": expected_runs, "recorded_runs": len(runs),
             "matrix_complete": len(runs) == expected_runs,
             "run_status_counts": dict(Counter(value["status"] for value in runs.values())),
@@ -263,7 +262,7 @@ def analysis_product(report, *, protocol_name, run_sources):
     value.update(protocol_name=protocol_name, run_sources=deepcopy(run_sources))
     value["analysis_hash"] = digest(value)
     return DataProduct(name="experiment-analysis", format_id="experiment-analysis-1.0", data=value,
-        data_schema={"type": "object", "required": ["analysis_hash", "protocol_hash", "record_hashes", "comparisons"]},
+        data_schema={"type": "object", "required": ["analysis_hash", "protocol_hash", "run_sources", "comparisons"]},
         provenance={"analysis_hash": value["analysis_hash"], "protocol_hash": value["protocol_hash"]})
 
 
@@ -277,8 +276,9 @@ def read_analysis(product):
         matches = (expected == digest(value) and expected == product.provenance.get("analysis_hash")
                    and value["protocol_hash"] == product.provenance.get("protocol_hash")
                    and value["schema_version"] == "experiment-analysis-1.0"
-                   and value["record_hashes"] == [row["record_hash"] for row in value["run_sources"]]
-                   and len(value["record_hashes"]) == value["recorded_runs"])
+                   and len(value["run_sources"]) == value["recorded_runs"]
+                   and all(isinstance(row["record_hash"], str) and isinstance(row["name"], str)
+                           for row in value["run_sources"]))
     except (TypeError, ValueError, KeyError) as error:
         raise PlannerError("EXPERIMENT_ANALYSIS_INVALID", "Повреждён сохранённый анализ") from error
     if not matches:

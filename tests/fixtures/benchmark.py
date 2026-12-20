@@ -88,6 +88,6 @@ def benchmark_for_training(planner, run, *, role='l2', passed=True, versions=Non
 
 def register_with_literal_benchmark(planner, run):
     """Узкая проверка регистрации с искусственными gates, без запуска benchmark."""
-    return planner.register_model(run, benchmark=benchmark_for_training(planner, run))
+    return planner.register_model(run, benchmarks=[benchmark_for_training(planner, run)])
 
 __test__ = False

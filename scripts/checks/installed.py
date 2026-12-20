@@ -19,13 +19,13 @@ def installed_files(name):
         if not checksum:
             if path.suffix == '.pyc':
                 continue
-            raise RuntimeError(f'Нет RECORD hash: {item}')
+            raise RuntimeError(f'2528_CHECK_WHEEL_RECORD: Нет RECORD hash: {item}')
         algorithm, expected = checksum.split('=', 1)
         with path.open('rb') as stream:
             value = hashlib.file_digest(stream, algorithm).digest()
         if base64.urlsafe_b64encode(value).rstrip(b'=').decode() != expected:
-            raise RuntimeError(f'Содержимое установленного wheel изменилось: {item}')
+            raise RuntimeError(f'2527_CHECK_WHEEL_MODIFIED: Содержимое установленного wheel изменилось: {item}')
         paths.add(path)
     if not paths:
-        raise RuntimeError(f'Нет файлов wheel {name}; editable/source import недопустим')
+        raise RuntimeError(f'2483_CHECK_IMPORT_SOURCE: Нет файлов wheel {name}; editable/source import недопустим')
     return distribution.version, paths

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aps_app.jobs.offline.bundle import prepare_bundle, read_json, verify_bundle
 from aps_app.launcher.protocol import attempt_identity, bounded_json, load_key, send_request
+from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 
@@ -73,7 +74,7 @@ class ContainerExecutor:
         if not environment.get('manifest_digest'):
             raise PlannerError('LAUNCH_ENVIRONMENT_REQUIRED', 'Выберите утверждённое окружение с закреплённым образом')
         from aps_app.projects.catalogue.manifest import validate_environment
-        manifest = read_json(store.project_path(job['project_id']), environment['manifest_ref']['relative_path'], max_bytes=16 * 1024**2)
+        manifest = read_json(store.project_path(job['project_id']), ArtifactRef.from_dict(environment['manifest_ref']).relative_path, max_bytes=16 * 1024**2)
         validate_environment(manifest)
         if (manifest['digest'] != environment['manifest_digest'] or not manifest['image_ref']
                 or self.launcher.policy.images.get(manifest['digest']) != manifest['image_ref']):

@@ -20,19 +20,19 @@ def calibration(material, name, values, *, limits=None, choices=None, assumption
                 status=None, fidelity=None, scope=None):
     """Build the same instrument registry from editable quantities and the named source records."""
     if name not in material or not isinstance(values, dict):
-        raise PlannerError("WORLD_SOURCE_INVALID", "Укажите реестр измерений и его параметры")
+        raise PlannerError("WORLD_MEASUREMENT_SOURCE", "Укажите реестр измерений и его параметры")
     record = material[name]
     if any(
         not isinstance(fields, dict) or fields.keys() - values.keys()
         for fields in (limits or {}, choices or {}, unknown or {})
     ):
-        raise PlannerError("WORLD_SOURCE_INVALID", "Привяжите границы и условия к указанному измерению")
+        raise PlannerError("WORLD_MEASUREMENT_BINDING", "Привяжите границы и условия к указанному измерению")
     if isinstance(assumptions, dict) and assumptions.keys() - values.keys():
-        raise PlannerError("WORLD_SOURCE_INVALID", "Привяжите допущение к указанному измерению")
+        raise PlannerError("WORLD_MEASUREMENT_BINDING", "Привяжите допущение к указанному измерению")
     rows = []
     for key, value in values.items():
         if key not in record["parameters"]:
-            raise PlannerError("WORLD_SOURCE_INVALID", "Укажите параметр из источника калибровки")
+            raise PlannerError("WORLD_MEASUREMENT_SOURCE", "Укажите параметр из источника калибровки")
         fields = {**record["defaults"], **record["parameters"][key]}
         if status is not None:
             fields["calibration_status"] = status[key] if isinstance(status, dict) else status
@@ -63,8 +63,6 @@ def _quantity(number, unit):
     # Astropy would turn an integer count with a physical unit into a float.
     if unit == "1" and type(number) in (int, float):
         return repr(number)
-    if type(number) is not float:
-        raise TypeError("Keep the original numeric type in the full record")
     parsed = u.Unit(unit)
     symbol = "u." + unit if unit.isidentifier() and getattr(u, unit, None) == parsed else f"u.Unit({unit!r})"
     return f"{number!r} * {symbol}"
@@ -94,11 +92,14 @@ def calibration_source(registry, material, indent):
         if not isinstance(row["model_assumptions"], list):
             return None
         value, bounds = row["value"], row["parameter_bounds"]
+        if bounds is not None and not isinstance(bounds, list):
+            return None
+        numbers = ([] if value is None else [value]) + (bounds or [])
+        if any(type(number) is not float and not (unit == "1" and type(number) is int) for number in numbers):
+            return None  # Полная запись сохраняет целочисленный тип величины с размерностью.
         try:
             values[key] = "None" if value is None else _quantity(value, unit)
             if bounds is not None:
-                if not isinstance(bounds, list):
-                    return None
                 limits[key] = "[" + ", ".join(_quantity(v, unit) for v in bounds) + "]"
         except (ValueError, TypeError):
             return None
@@ -203,16 +204,20 @@ def apply_screen_dimensions(original, edited):
         if index < len(faces) and old_faces[index].get('area') == area and faces[index].get('area') == area:
             del faces[index]['area']
     if screen(after, config, authored=True) is None:
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите положительные размеры секции экрана и правую грань')
+        raise PlannerError('WORLD_SCREEN_DIMENSIONS', 'Укажите положительные размеры секции экрана и правую грань')
     return result
 
 
 def configuration_records(config):
     """Associate transport fields with the selected model, named instrument or exact catalogue entry."""
+    from planner.plugins.twin.spacecraft.telemetry.passport import BINDINGS
     binding = config.get('parameter_registry_binding')
+    registry = config.get('parameter_registry')
+    rows = registry.get('parameters') if isinstance(registry, dict) else None
     if binding is None or (isinstance(binding, dict) and binding.get('validity_scope') == 'structural'
-                           and isinstance(binding.get('rows'), list) and binding['rows']
-                           and all(isinstance(row, dict) and row.get('status') == 'not_bound' for row in binding['rows'])):
+                           and isinstance(rows, list) and rows
+                           and all(isinstance(row, dict) and isinstance(row.get('parameter_id'), str)
+                                   and row['parameter_id'] not in BINDINGS for row in rows)):
         yield 'registry_binding', config, 'parameter_registry_binding'
     science = config.get('science')
     if isinstance(science, dict) and isinstance(science.get('radiometer'), dict):

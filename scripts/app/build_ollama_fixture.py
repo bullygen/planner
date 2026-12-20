@@ -32,11 +32,11 @@ def fetch(url, path, expected, maximum):
             with urlopen(Request(url, headers={'User-Agent': 'aps-local-ollama-check'}), timeout=12) as response:
                 while chunk := response.read(1024**2):
                     if stream.tell() + len(chunk) > maximum:
-                        raise ValueError('Artifact exceeded its declared size')
+                        raise ValueError('2444_BUILD_ARTIFACT_TOO_LARGE: Artifact exceeded its declared size')
                     stream.write(chunk)
             stream.flush()
             if sha(temporary) != expected:
-                raise ValueError('Unexpected artifact SHA-256')
+                raise ValueError('2443_BUILD_ARTIFACT_HASH: Unexpected artifact SHA-256')
             temporary.chmod(0o644)
             temporary.replace(path)
         finally:
@@ -56,7 +56,7 @@ def model(output):
             target = blobs / ('sha256-' + digest)
             fetch(MODEL_REGISTRY + 'blobs/' + ref['digest'], target, digest, ref['size'])
             if target.stat().st_size != ref['size']:
-                raise ValueError('Unexpected model blob size')
+                raise ValueError('2452_BUILD_MODEL_SIZE: Unexpected model blob size')
         selected = store / 'manifests/registry.ollama.ai/library/qwen2.5/0.5b'
         selected.parent.mkdir(parents=True, exist_ok=True)
         manifest.replace(selected)
@@ -117,7 +117,7 @@ def image(output):
     artifact = output / IMAGE
     installed = output / 'installed-rootfs'
     if artifact.exists() or installed.exists():
-        raise ValueError('Use a fresh output for a new image')
+        raise ValueError('2455_BUILD_OUTPUT_OCCUPIED: Use a fresh output for a new image')
     with tempfile.TemporaryDirectory(dir=output) as directory:
         work = Path(directory)
         archive, root = work / 'alpine.tar.gz', work / 'rootfs'
@@ -146,10 +146,10 @@ def image(output):
                 with result.extractfile('blobs/sha256/' + layer.name) as content:
                     shutil.copyfileobj(content, stream)
             if sha(work / 'verified.tgz') != layer.name:
-                raise ValueError('OCI archive layer mismatch')
+                raise ValueError('2453_BUILD_OCI_LAYER: OCI archive layer mismatch')
             run_namespace('tar', '--numeric-owner', '-xzf', work / 'verified.tgz', '-C', staging)
             if sha(root / 'usr/bin/ollama') != sha(staging / 'usr/bin/ollama'):
-                raise ValueError('Extracted Ollama does not match the package')
+                raise ValueError('2454_BUILD_OLLAMA_CONTENT: Extracted Ollama does not match the package')
             staging.rename(installed)
             (work / IMAGE).rename(artifact)
         finally:
@@ -168,7 +168,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
-        parser.error('Use python3 scripts/local_check.py -- ...')
+        parser.error('2480_CHECK_GUARD_REQUIRED: Use python3 scripts/local_check.py -- ...')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     result = image(output) if args.step == 'image' else model(output)

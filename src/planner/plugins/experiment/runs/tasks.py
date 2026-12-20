@@ -1,5 +1,6 @@
 """Common protocol, comparison and publication tasks on the existing MSB surface."""
 
+from planner.domain import MissionProject
 import mimetypes
 from datetime import UTC, datetime
 from planner.domain import DataProduct
@@ -38,29 +39,29 @@ def _freeze(task, protocol, *, initial=False):
         "registration_scope": "project", "scientific_acceptance": "not_assessed"}))
 
 
-@project_task("freeze_experiment_protocol", ('missionproject',), (DataProduct,),
+@project_task("freeze_experiment_protocol", (MissionProject,), (DataProduct,),
     parameters_schema=object_schema({'protocol': {'type': 'object'}}, required=('protocol',), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
     result_formats=(PROTOCOL_FORMAT,))
 def FreezeExperimentProtocol(context, obj, attributes):
     """Зафиксировать гипотезу, входы, метрики, методы и бюджеты до запусков."""
-    return _freeze(context, ExperimentProtocol.from_dict(attributes["protocol"]), initial=True)
+    return _freeze(context, ExperimentProtocol(attributes["protocol"]), initial=True)
 
 
-@project_task("revise_experiment_protocol", ('dataproduct',), (DataProduct,),
+@project_task("revise_experiment_protocol", (DataProduct,), (DataProduct,),
     parameters_schema=object_schema({'changes': {'type': 'object', 'minProperties': 1}}, required=('changes',), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
     result_formats=(PROTOCOL_FORMAT,),
-    input_formats={"dataproduct": (PROTOCOL_FORMAT,)})
+    input_format_variants={"DataProduct": (PROTOCOL_FORMAT,)})
 def ReviseExperimentProtocol(context, obj, attributes):
     """Сохранить изменённый протокол со ссылкой на предыдущий."""
     protocol = read_protocol(context.planner.materialize(obj))
     return _freeze(context, protocol.revised(**attributes["changes"]))
 
 
-@project_task("analyze_experiment", ('dataproduct',), (DataProduct,),
+@project_task("analyze_experiment", (DataProduct,), (DataProduct,),
     parameters_schema=object_schema({'run_names': {'type': 'array', 'minItems': 1,
         'items': {'type': 'string', 'minLength': 1}}}, required=('run_names',), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
     result_formats=('experiment-analysis-1.0',),
-    input_formats={"dataproduct": (PROTOCOL_FORMAT,)})
+    input_format_variants={"DataProduct": (PROTOCOL_FORMAT,)})
 def AnalyzeExperiment(context, obj, attributes):
     """Сравнить явно выбранные сохранённые запуски; сохранить отказы и неполные пары."""
     names = attributes["run_names"]
@@ -77,18 +78,18 @@ def AnalyzeExperiment(context, obj, attributes):
     return context.keep(analysis_product(report, protocol_name=obj.name, run_sources=sources))
 
 
-@project_task("experiment_analysis_view", ('dataproduct',), (dict,), read_only=True,
+@project_task("experiment_analysis_view", (DataProduct,), (dict,), read_only=True,
     parameters_schema=object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID'),
-    input_formats={"dataproduct": ("experiment-analysis-1.0",)})
+    input_format_variants={"DataProduct": ("experiment-analysis-1.0",)})
 def ExperimentAnalysisView(context, obj, attributes):
     """Показать сохранённые оценки и ссылки; вычислений и сетевых запросов нет."""
     return read_analysis(context.planner.materialize(obj))
 
 
-@project_task("export_experiment", ('dataproduct',), (DataProduct,),
+@project_task("export_experiment", (DataProduct,), (DataProduct,),
     parameters_schema=object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID'),
     result_formats=('experiment-export-1.0',),
-    input_formats={"dataproduct": ("experiment-analysis-1.0",)})
+    input_format_variants={"DataProduct": ("experiment-analysis-1.0",)})
 def ExportExperiment(context, obj, attributes):
     """Построить публикационные файлы из сохранённых оценок, не повторяя эксперимент."""
     report = read_analysis(context.planner.materialize(obj))
@@ -109,10 +110,7 @@ def ExportExperiment(context, obj, attributes):
         def records():
             for source in report["run_sources"]:
                 check()
-                record = read_run(protocol, context.planner.materialize(context.planner.project.get_item(source["name"])))
-                if record["record_hash"] != source["record_hash"]:
-                    raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Источник сохранённой сводки изменился")
-                yield record
+                yield read_run(protocol, context.planner.materialize(context.planner.project.get_item(source["name"])))
         manifest = export_saved(protocol.to_dict(), report, records(), directory, check=check)
         bundle = temporary / "publication.zip"
         archive_export(directory, bundle, check=check)

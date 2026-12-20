@@ -20,7 +20,7 @@ def test_worker_publishes_measurement_for_authenticated_export(tmp_path, monkeyp
     _, intent = setup(); project.add_item(intent); store.save('measured', project)
     custom = registry()
     from planner.domain import EngineSpec
-    custom.engines['twin', 'soap'] = NS(spec=EngineSpec(name='soap', kind='twin', plugin_id='soap',
+    custom.engines['twin', 'soap'] = NS(spec=EngineSpec(name='soap', kind='twin',
         plugin_version='fixture', implementation_digest='b'*64, domains=['spacecraft']), cancelled=None)
     monkeypatch.setattr(invocation, 'MissionPlanner', lambda project, **options: MissionPlanner(project, registry=custom, **options))
     versions = lambda **kw: {'source_sha256': 'a'*64}

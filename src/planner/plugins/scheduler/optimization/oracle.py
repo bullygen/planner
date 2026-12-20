@@ -11,7 +11,8 @@ import gds
 
 from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import _function_identity
-from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow
+from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate
+from planner.plugins.scheduler.actions import goal_for_transition
 from planner.domain.simulation.dynamics import checked_twin_result
 from planner.domain.plans import placed_action, require_checked, schedule_hash
 from planner.errors import PlannerError
@@ -35,7 +36,6 @@ class GdsQuery:
     phase: str
     goal: ObservationGoal
     start_s: float
-    duration_s: float
     schedule: ScheduleCandidate
 
 
@@ -52,16 +52,16 @@ class ProbeContext:
         if owner.counters['native_prefix_evaluations'] >= owner.max_evaluations:
             owner.budget_exhausted = True
             raise PlannerError('ORACLE_BUDGET_EXHAUSTED', 'Исчерпан бюджет физических проб')
-        supplied = trial.clone()
-        if supplied.snapshot.domain not in owner.twin.spec.domains:
+        if trial.snapshot.domain not in owner.twin.spec.domains:
             raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Типовая программа не поддерживается выбранным L3')
         if forecast:
+            supplied = trial.clone()
             function = getattr(owner.twin, 'forecast_prefix', None)
             if not callable(function) or owner.twin.spec.capabilities.get('planning_prefix') is False:
                 raise PlannerError('TWIN_FORECAST_UNSUPPORTED', 'Нужен объявленный forecast_prefix')
         else:
             from planner.plugins.scheduler.checker import check_schedule
-            supplied = check_schedule(supplied, dynamics=False)
+            supplied = check_schedule(trial, dynamics=False)
             require_checked(supplied)
             function = owner.twin.simulate_nominal
         identity = schedule_hash(supplied)
@@ -87,6 +87,7 @@ class ProbeContext:
 class GdsOracleAdapter:
     """Готовый GdsDynamicsAdapter; пользователь пишет только функцию bridge."""
     IMPLEMENTATION_PACKAGES = ('asc-gds',)
+    IMPLEMENTATION_FILES = {'transition_goal': '../actions.py'}
 
     def __init__(self, bridge, *, max_evaluations=100, resource_name='Состояние двойника', budget_path=()):
         if not callable(bridge) or type(max_evaluations) is not int or max_evaluations < 1:
@@ -105,7 +106,7 @@ class GdsOracleAdapter:
 class _ReplayContext:
     initial_state = (0.0,)
 
-    def __init__(self, adapter, snapshot, goals, *, twin, origin_s, planning_quantum_s,
+    def __init__(self, adapter, snapshot, goals, *, twin, origin_s,
                  prefix, forecast_end_s, constraint_goals):
         self.adapter, self.snapshot, self.goals, self.twin = adapter, snapshot, goals, twin
         self.origin_s, self.forecast_end_s = origin_s, forecast_end_s
@@ -124,12 +125,13 @@ class _ReplayContext:
                          'native_prefix_evaluations': 0, 'cache_hits': 0}
         self.cache, self.exports, self.violation_codes = {}, {}, set()
         self.budget_exhausted = False
+        self.mandatory = {g.name for g in goals if not g.optional}
         self.base_actions = [action.clone() for action in prefix.actions] if prefix is not None else []
         self.base_goals = {goal.name: goal.clone() for goal in constraint_goals}
         self.base_goals.update({goal.name: goal.clone() for goal in goals})
         if prefix is not None:
             self.base_goals.update({goal.name: goal.clone() for goal in prefix.goals.get_items()})
-        self.states = [([], {})]
+        self.states = [((), {})]
         self.state_keys = {digest({'actions': [], 'goals': {}}): 0}
         self.identity = self._identity()
 
@@ -156,8 +158,7 @@ class _ReplayContext:
                       'goals': {name: goal.to_dict() for name, goal in extra_goals.items()}})
         if key not in self.state_keys:
             self.state_keys[key] = len(self.states)
-            self.states.append(([action.clone() for action in actions],
-                                {name: goal.clone() for name, goal in extra_goals.items()}))
+            self.states.append((actions, extra_goals))
         return [1., float(self.state_keys[key])]
 
     def _sample(self, actions, extra_goals, end):
@@ -184,19 +185,17 @@ class _ReplayContext:
             self.counters['cache_hits'] += 1
             return self.cache[key]
         actions, extras = self._state(request.state)
-        actions = [action.clone() for action in actions]
-        extras = {name: item.clone() for name, item in extras.items()}
+        # Префикс принадлежит поиску. Независимые копии получает только bridge.
         start = self.origin_s + request.start_seconds
-        sample_actions = actions
+        end = start
         if phase == 'operation':
             operation = placed_action(goal, start)
-            sample_actions = [*actions, operation]
-        placed = {action.goal_id for action in sample_actions}
-        mandatory = {item.name for item in self.goals if not item.optional}
-        end = self.forecast_end_s if phase == 'operation' and mandatory <= placed else start + (goal.duration_s if phase == 'operation' else 0.)
-        sample = self._sample(sample_actions, extras, end)
+            actions = (*actions, operation)
+            placed = {a.goal_id for a in actions}
+            end = self.forecast_end_s if self.mandatory <= placed else start + goal.duration_s
+        sample = self._sample(actions, extras, end)
         context = ProbeContext(self)
-        query = GdsQuery(phase, goal.clone(), start, goal.duration_s, sample)
+        query = GdsQuery(phase, goal.clone(), start, sample)
         try:
             decision = self.adapter.bridge(query, context)
         except PlannerError as error:
@@ -216,7 +215,6 @@ class _ReplayContext:
                 if decision.seconds < goal.duration_s:
                     raise PlannerError('ORACLE_RESULT_INVALID', 'Длительность меньше требуемой цели')
                 operation.duration_s = decision.seconds
-                actions.append(operation)
                 verified = self._sample(actions, extras, max(end, operation.get_end_s()))
                 if receipt is None or not receipt['success'] or receipt['identity'] != schedule_hash(verified):
                     raise PlannerError('ORACLE_RESULT_UNCONFIRMED', 'Допустимость требует расчёта именно этой типовой программы')
@@ -226,20 +224,19 @@ class _ReplayContext:
                         or not math.isclose(action.duration_s, decision.seconds, abs_tol=1e-8)
                         or action.name in {item.name for item in [*self.base_actions, *actions]}):
                     raise PlannerError('ORACLE_TRANSITION_REQUIRED', 'Ненулевое управление требует собственной команды с точным интервалом')
-                transition_goal = ObservationGoal(name=action.goal_id, kind=action.kind, target_id=action.target_id,
-                    duration_s=action.duration_s, resources=action.resources, parameters=action.parameters,
-                    windows=[TimeWindow(name='transition-window', start_s=start, end_s=action.get_end_s())])
+                action = action.clone()
+                transition_goal = goal_for_transition(action, start_s=start)
                 if transition_goal.name in self.base_goals or transition_goal.name in extras:
                     raise PlannerError('ORACLE_TRANSITION_REQUIRED', 'У команды перехода должно быть отдельное имя цели')
-                actions.append(action.clone())
-                extras[transition_goal.name] = transition_goal
+                actions = (*actions, action)
+                extras = {**extras, transition_goal.name: transition_goal}
             elif decision.action is not None:
                 raise PlannerError('ORACLE_RESULT_INVALID', 'Нулевая длительность не содержит команды')
             answer.end_state = self._remember(actions, extras)
         answer.certificate = digest({'inputs': self.identity, 'query': key, 'seconds': decision.seconds,
             'status': decision.status, 'state': list(answer.end_state)})
         if phase == 'transition' and decision.status == 'FEASIBLE' and decision.seconds:
-            self.exports[answer.certificate] = (decision.action.clone(), extras[decision.action.goal_id].clone())
+            self.exports[answer.certificate] = self._state(answer.end_state)
         self.cache[key] = answer
         return answer
 
@@ -250,10 +247,11 @@ class _ReplayContext:
         """Выгрузить ту же команду, которая вошла в подтверждённую историю поиска."""
         if certificate not in self.exports:
             raise PlannerError('ORACLE_TRANSITION_REQUIRED', 'Нет команды для выбранного перехода')
-        action, transition_goal = self.exports[certificate]
+        actions, extras = self.exports[certificate]
+        action = actions[-1]
         if not math.isclose(action.start_s, start_s, abs_tol=1e-8) or action.duration_s > duration_s + 1e-8:
             raise PlannerError('ORACLE_TRANSITION_REQUIRED', 'Интервал GDS не покрывает физическую команду')
-        return action.clone(), transition_goal.clone()
+        return action.clone(), extras[action.goal_id].clone()
 
     def install(self, problem, *, operation_wrapper=None):
         function = operation_wrapper(self.operation) if operation_wrapper else self.operation

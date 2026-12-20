@@ -118,8 +118,7 @@ def catalogue_snapshot(planner):
             'lineage': [base.__name__ for base in cls.__mro__], 'description': cls.__doc__ or '',
             'presentation_schema': schema, 'defaults': defaults,
             'configurable': cls.__name__ in configurable,
-            'field_descriptions': public.get('field_descriptions', {}).get(cls.__name__, {}),
-            'validation': 'MSB/provider', 'units': None, 'frame': None, 'time_scale': None}
+            'field_descriptions': public.get('field_descriptions', {}).get(cls.__name__, {})}
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
         'status': plugin.availability.get('status', 'installed')}
         for plugin in plugins}
@@ -137,9 +136,6 @@ def catalogue_snapshot(planner):
                             'unit': None, 'frame': None, 'time_scale': None, **hints.get('output_port', {})},
             'docs_ref': hints.get('docs_ref'), 'tutorial_refs': hints.get('tutorial_refs', []),
             'render_hints': hints.get('render_hints', ['json'])}
-    engines = [{key: row[key] for key in ('kind', 'plugin_id', 'plugin_version', 'implementation_digest',
-                                         'contract_version', 'capabilities', 'domains')}
-               for row in public['engines']]
     # Canonical JSON removes Python tuples without changing the wire contract.
     return json.loads(json_bytes({'operations': operations, 'types': type_rows, 'providers': providers,
-                                  'engines': engines, 'field_help': public['configuration_help']})), public
+                                  'engines': public['engines'], 'field_help': public['configuration_help']})), public

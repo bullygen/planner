@@ -88,7 +88,7 @@ class RunScript(PlannerOperation):
         for name, result in obj.provenance.get('results', {}).items():
             paths = {ref['sha256']: verified(ref) for ref in result['payloads']}
             results[name] = {**result, 'payloads': paths}
-        context = {'format_id': 'aps-script-context-1.0', 'job_id': runtime['request']['job_id'],
+        context = {'format_id': 'aps-script-context-1.0', 'job_id': runtime['request']['name'],
             'project_id': self.planner.project.name, 'data_root': str(runtime['work_root'] / 'data'),
             'code_directory': str(inputs_root / 'code'), 'entrypoint': value['entrypoint'], 'argv': value['argv'],
             'seed': value['seed'], 'run_directory': str(self.planner.run_directory),
@@ -176,7 +176,7 @@ def application_plugin():
     if executor not in SCRIPT_EXECUTORS:
         raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Для APS_SCRIPT_EXECUTOR укажите sandbox, podman или docker')
     descriptor = replace(base, provider_id='aps.scripts', provider_version=__version__,
-        schema_id='aps.scripts/run_script/1.0', request_validator=validate_declared_code,
+        request_validator=validate_declared_code,
         result_validator=validate_result,
         resource_requirements={'executor': executor}, requirements_provider=requirements,
         capabilities={'standalone_job': True, 'collector_validation': True},

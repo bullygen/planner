@@ -89,7 +89,7 @@ def scheduler_binding(registry, snapshot, *, inputs=None):
     bound = binder(twin)
     spec = getattr(bound, 'spec', None)
     if (bound is engine or not isinstance(spec, EngineSpec)
-            or spec.kind != engine.spec.kind or spec.plugin_id != engine.spec.plugin_id
+            or spec.kind != engine.spec.kind or spec.name != engine.spec.name
             or snapshot.domain not in spec.domains):
         raise PlannerError('SCHEDULER_BINDING_INVALID',
                            'with_twin должен вернуть отдельный экземпляр того же планировщика')

@@ -73,7 +73,7 @@ def planner(tmp_path):
     registry.register(FixedScheduler())
     registry.register(twin)
     mp = MissionPlanner(store.create('assets'), artifact_store=store, registry=registry)
-    return mp, store, mp.registry.get('twin', twin.spec.plugin_id)
+    return mp, store, mp.registry.get('twin', twin.spec.name)
 
 def test_registered_task_keeps_two_resource_states_and_two_detection_latencies(tmp_path):
     mp, store, twin = planner(tmp_path)
@@ -85,7 +85,7 @@ def test_registered_task_keeps_two_resource_states_and_two_detection_latencies(t
     product = mp.run_task(mp.project, task='create_asset_study', **{key: config[key] for key in ('study_id', 'shared_resources', 'required_scopes', 'assumptions')}, assets=[{'asset_id': role, 'role': role, 'intent_name': role, 'shared_bindings': {'contact': role + '-link'}} for role in ('main', 'oaim')])
     store.save('assets', mp.project)
     mp = MissionPlanner(store.open('assets'), artifact_store=store, registry=mp.registry)
-    twin = mp.registry.get('twin', twin.spec.plugin_id)
+    twin = mp.registry.get('twin', twin.spec.name)
     frozen = mp.materialize(mp.project.get_item(product.name))
     assert read_study(frozen)[0]['study_id'] == config['study_id']
     result = mp.materialize(mp.run_task(frozen, task='evaluate_asset_study'))

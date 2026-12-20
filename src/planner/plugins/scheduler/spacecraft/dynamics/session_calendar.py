@@ -22,4 +22,4 @@ def validate_reserved_windows(configuration, *, horizon_s=None):
     ordered = sorted(intervals)
     if any(left[1] > right[0] for left, right in zip(ordered, ordered[1:])):
         raise PlannerError('RESERVED_WINDOW_INVALID', 'Зарезервированные интервалы не должны перекрываться')
-    return {'reserved_windows': len(windows)}
+    return windows

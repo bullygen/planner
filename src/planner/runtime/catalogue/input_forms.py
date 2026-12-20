@@ -44,11 +44,11 @@ def _check_schema(serialized):
             return any(key in {'$ref', '$dynamicRef'} or references(item) for key, item in value.items())
         return isinstance(value, list) and any(references(item) for item in value)
     if references(schema):
-        raise ValueError('Схема должна быть автономной')
+        raise PlannerError('INPUT_FORM_INVALID', 'Схема должна быть автономной')
     Draft202012Validator.check_schema(schema)
 
     def text(value):
-        return isinstance(value, str) and bool(value)
+        return isinstance(value, str) and bool(value.strip())
 
     def path(value):
         return isinstance(value, list) and bool(value) and all(map(text, value))
@@ -63,51 +63,51 @@ def _check_schema(serialized):
                     or set(source) - {'path', 'paths', 'value', 'label', 'where'}
                     or ('path' in source) == ('paths' in source)
                     or not text(source.get('value')) or 'label' in source and not text(source['label'])):
-                raise ValueError('Неверное описание ссылочного поля')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание ссылочного поля')
             paths = source.get('paths', [source.get('path')])
             if not isinstance(paths, list) or not paths or not all(map(path, paths)):
-                raise ValueError('Неверный путь к объектам')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверный путь к объектам')
             where = source.get('where')
             if 'where' in source and (not isinstance(where, dict)
                     or set(where) != {'field', 'contains'} or not all(map(text, where.values()))):
-                raise ValueError('Неверное условие отбора объектов')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное условие отбора объектов')
         if 'x-unique-key' in rule and (kind != 'array'
                 or not text(rule['x-unique-key'])):
-            raise ValueError('Неверное описание идентификаторов коллекции')
+            raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание идентификаторов коллекции')
         if 'x-project-types' in rule and (kind != 'string'
                 or not isinstance(rule['x-project-types'], list) or not rule['x-project-types']
-                or any(not isinstance(name, str) or not name.strip() for name in rule['x-project-types'])
+                or not all(map(text, rule['x-project-types']))
                 or len(set(rule['x-project-types'])) != len(rule['x-project-types'])):
-            raise ValueError('Нужны разные типы сохраняемых объектов для выбора ссылки')
+            raise PlannerError('INPUT_FORM_INVALID', 'Нужны разные типы сохраняемых объектов для выбора ссылки')
         if 'x-engine-kind' in rule and (kind != 'string'
                 or rule['x-engine-kind'] not in ('outer','scheduler','twin','observation','science','training')):
-            raise ValueError('Нужен известный тип вычислительного модуля')
+            raise PlannerError('INPUT_FORM_INVALID', 'Нужен известный тип вычислительного модуля')
         for key in ('x-key-title', 'x-key-prefix', 'x-key-separator'):
-            if key in rule and (kind != 'object' or not isinstance(rule[key], str) or not rule[key].strip()):
-                raise ValueError('Неверное название ключа коллекции')
+            if key in rule and (kind != 'object' or not text(rule[key])):
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное название ключа коллекции')
         if 'x-empty-label' in rule and (not isinstance(rule['x-empty-label'], str) or not rule['x-empty-label'].strip()):
-            raise ValueError('Неверная подпись пустого выбора')
+            raise PlannerError('INPUT_FORM_INVALID', 'Неверная подпись пустого выбора')
         if 'x-discriminator' in rule:
             key = rule['x-discriminator']
             cases = rule.get('oneOf')
             if (kind != 'object' or not isinstance(key, str) or key not in rule.get('properties', {})
                     or not isinstance(cases, list) or not cases
                     or any(not isinstance(case, dict) or 'const' not in case.get('properties', {}).get(key, {}) for case in cases)):
-                raise ValueError('Неверное описание вариантов формы')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание вариантов формы')
         if 'x-module-settings' in rule:
             settings = rule['x-module-settings']
             if (kind != 'object' or not isinstance(settings, dict)
                     or set(settings) != {'kind', 'domain', 'engine', 'parameters', 'mode'}
                     or not all(map(text, settings.values()))
                     or any(settings[key] not in rule.get('properties', {}) for key in ('engine', 'parameters', 'mode'))):
-                raise ValueError('Неверное описание настроек модуля')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание настроек модуля')
         if 'x-parameter-path' in rule:
             spec = rule['x-parameter-path']
             if (kind != 'array' or not isinstance(spec, dict)
                     or set(spec) != {'system_path', 'input_field', 'policy'}
                     or not path(spec['system_path']) or not text(spec['input_field'])
                     or not isinstance(spec['policy'], dict)):
-                raise ValueError('Неверное описание выбора численного поля')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание выбора численного поля')
         if 'x-state-choice' in rule:
             spec = rule['x-state-choice']
             if (kind != 'string' or not isinstance(spec, dict)
@@ -118,12 +118,12 @@ def _check_schema(serialized):
                     or not text(spec.get('component_field')) or not text(spec.get('source_field'))
                     or 'unit_field' in spec and not text(spec['unit_field'])
                     or 'unit_map' in spec and not path(spec['unit_map'])):
-                raise ValueError('Неверное описание выбора поля состояния')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание выбора поля состояния')
         if 'x-project-input' in rule and (kind != 'string' or rule['x-project-input'] is not True):
-            raise ValueError('Неверное описание выбора входа проекта')
+            raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание выбора входа проекта')
         for key in ('x-input-objects-from', 'x-input-adapters-from', 'x-input-adapter-from'):
             if key in rule and (kind != 'string' or not text(rule[key])):
-                raise ValueError('Неверное описание выбора объекта модели')
+                raise PlannerError('INPUT_FORM_INVALID', 'Неверное описание выбора объекта модели')
         for child in rule.get('properties', {}).values():
             annotations(child)
         for key in ('items', 'additionalProperties'):
@@ -144,6 +144,8 @@ def validate_declaration(form):
     try:
         json.dumps(form.draft, allow_nan=False)
         _check_schema(json.dumps(form.schema, allow_nan=False, sort_keys=True))
+    except PlannerError:
+        raise
     except (TypeError, ValueError, SchemaError) as error:
         raise PlannerError('INPUT_FORM_INVALID', 'Нужна конечная JSON-схема без ссылок') from error
 

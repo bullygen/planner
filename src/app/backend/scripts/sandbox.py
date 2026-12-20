@@ -37,7 +37,7 @@ def checked(result):
 
 def files(libc, context, value):
     if os.uname().machine not in ('x86_64', 'aarch64') or checked(libc.syscall(CREATE_RULESET, 0, 0, 1)) < 3:
-        raise RuntimeError('Требуется Linux x86_64 или aarch64 с Landlock ABI 3')
+        raise RuntimeError('2607_SCRIPT_LANDLOCK_UNAVAILABLE: Требуется Linux x86_64 или aarch64 с Landlock ABI 3')
     handled = c.c_uint64((1 << 15) - 1)
     rules = checked(libc.syscall(CREATE_RULESET, c.byref(handled), c.sizeof(handled), 0))
 
@@ -76,7 +76,7 @@ def syscalls(lib):
     denied, allowed = 0x00050000 | errno.EPERM, 0x7fff0000
     policy = c.c_void_p(lib.seccomp_init(denied))
     if not policy:
-        raise RuntimeError('seccomp_init')
+        raise RuntimeError('2609_SCRIPT_SECCOMP_UNAVAILABLE: seccomp_init')
     try:
         for name in b"""
             read write readv writev pread64 pwrite64 lseek close fstat stat lstat newfstatat statx
@@ -90,9 +90,9 @@ def syscalls(lib):
         """.split():
             number = lib.seccomp_syscall_resolve_name(name)
             if number >= 0 and lib.seccomp_rule_add(policy, allowed, number, 0):
-                raise RuntimeError('seccomp_rule_add: ' + name.decode())
+                raise RuntimeError('2609_SCRIPT_SECCOMP_UNAVAILABLE: seccomp_rule_add: ' + name.decode())
         if lib.seccomp_load(policy):
-            raise RuntimeError('seccomp_load')
+            raise RuntimeError('2609_SCRIPT_SECCOMP_UNAVAILABLE: seccomp_load')
     finally:
         lib.seccomp_release(policy)
 
@@ -103,7 +103,7 @@ def wait_for_single_thread():
     deadline = time.monotonic() + 0.5
     while len(os.listdir('/proc/self/task')) != 1:
         if time.monotonic() >= deadline:
-            raise RuntimeError('Для изоляции нужен один поток')
+            raise RuntimeError('2610_SCRIPT_THREADS_ACTIVE: Для изоляции нужен один поток')
         time.sleep(0.005)
 
 
@@ -121,7 +121,7 @@ def confine(context, value, parent, disk_bytes):
     checked(libc.capset((c.c_uint32 * 2)(0x20080522, 0), (c.c_uint32 * 6)()))
     checked(libc.prctl(1, signal.SIGKILL, 0, 0, 0))  # PR_SET_PDEATHSIG
     if os.getppid() != parent:
-        raise RuntimeError('Исполнитель остановлен')
+        raise RuntimeError('2608_SCRIPT_PARENT_STOPPED: Исполнитель остановлен')
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (disk_bytes, disk_bytes))
     files(libc, context, value)

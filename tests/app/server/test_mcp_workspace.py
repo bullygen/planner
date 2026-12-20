@@ -87,14 +87,14 @@ def test_operator_program_and_git_use_the_same_files_as_the_ide(endpoint):
 def test_published_data_is_available_to_the_workspace_owner_only(endpoint):
     import base64
     from aps_app.jobs.worker import run_worker
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     app, client, project, token = endpoint
     call(client, token, 'fork_project', revision=project['revision'], branch_id='work', request_key='fork')
     data = call(client, token, 'propose_patch', branch_id='work', base_revision=project['revision'],
                 entity={'type': 'DataProduct', 'name': 'raw', 'format_id': 'fixture', 'data': {'seconds': 17}},
                 request_key='input')
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     accepted = call(client, token, 'propose_patch', branch_id='work', base_revision=data['revision'],
                     entity=graph, request_key='graph')
@@ -138,7 +138,7 @@ def test_workspace_text_replacement_keeps_unseen_pages_and_replays_the_same_edit
     assert page['truncated'] and page['code_commit'] == saved['code_commit']
     args = dict(**key, version=page['version'], path='analysis.py', code_commit=page['code_commit'], after='gain = 7')
     for before in ('', 'absent', '# physics'):
-        assert 'INPUT_INVALID' in denied(client, token, 'replace_workspace_text', **args, before=before, request_key='no')
+        assert 'WORKSPACE_REPLACEMENT_AMBIGUOUS' in denied(client, token, 'replace_workspace_text', **args, before=before, request_key='no')
     edit = dict(**args, before='gain = 4', request_key='gain')
     response = call(client, token, 'replace_workspace_text', **edit)
     assert response['status'] == 'saved' and response['version'] == page['version'] + 1
@@ -149,10 +149,10 @@ def test_workspace_text_replacement_keeps_unseen_pages_and_replays_the_same_edit
 
 
 def test_board_sketch_and_merge_share_the_editors_private_history(endpoint):
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     _, client, project, token = endpoint
     call(client, token, 'fork_project', revision=project['revision'], branch_id='work', request_key='fork')
-    graph = PipelineDefinition(name='case', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='case', steps={
         'look': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
     first = call(client, token, 'propose_patch', branch_id='work', base_revision=project['revision'],
                  entity=graph, request_key='first')

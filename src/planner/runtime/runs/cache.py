@@ -37,8 +37,7 @@ class EvaluationCache:
     @classmethod
     def for_planner(cls, planner):
         """Общий набор физических опытов EDA и L1 внутри одного каталога запуска."""
-        from planner.ports.execution.context import engine_context
-        context = engine_context(planner)
+        context = getattr(planner, 'engine_context', planner)
         if context.run_directory is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Укажите каталог запуска для сохранения опытов")
         versions = {"software": context.software_manifest(), "project": context.project_id}

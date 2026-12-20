@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from planner.errors import PlannerError
-from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
+from soap_adapter.contracts import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAction
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
 from planner.plugins.twin.spacecraft.soap_adapter.adapter import propagation_request
@@ -110,7 +110,7 @@ def test_validate_and_capabilities_preserve_actual_operations(adapter_fixture, n
     assert capabilities['installation']['active']['commit'] == 'a'*40
     assert not data.calls
     data.adapter.ensure_ready()
-    assert data.calls.pop() == ('ensure_ready', (), {'force_check': False})
+    assert data.calls.pop() == ('ensure_ready', (), {})
     callback = lambda: False
     result = data.adapter.run(request(operation='validate', options={'native': native}), cancelled=callback)
     assert data.calls[0][0] == 'validate' and data.calls[0][2] == {'native': native, 'cancelled': callback}
@@ -125,7 +125,7 @@ def test_propagate_without_actions_preserves_payload_modes_and_cancellation(adap
     result = data.adapter.run(value, cancelled=callback)
     assert data.calls == [('run', (value['payload'],), {'timeout_seconds': 300., 'cancelled': callback})]
     assert value == original and result.run_id == 'native-literal'
-    assert result.to_dict() == {**data.result.to_dict(), 'request_id': 'literal-request'}
+    assert result.native_dict() == {**data.result.to_dict(), 'request_id': 'literal-request'}
 
 
 def test_explicit_actions_use_existing_mapping_and_replace_empty_sequence(adapter_fixture):
@@ -143,23 +143,26 @@ def test_explicit_actions_use_existing_mapping_and_replace_empty_sequence(adapte
     assert data.calls[2] == data.calls[0]
 
 
-@pytest.mark.parametrize('status', [status for status in SimulationStatus if status != SimulationStatus.UNKNOWN])
-def test_result_preserves_failure_status_and_artifacts(adapter_fixture, status):
+@pytest.mark.parametrize('status', list(SimulationStatus))
+@pytest.mark.parametrize('symbol', ['LITERAL', '9999_FUTURE'])
+def test_result_preserves_failure_status_and_artifacts(adapter_fixture, status, symbol):
     data = adapter_fixture
     result = SimulationResult(ok=status == SimulationStatus.SUCCESS, status=status, run_id='literal',
-        issues=(SimulationIssue('error', 'LITERAL', 'message', 'description'),), exit_code=3, parent_run_id='parent',
+        issues=(SimulationIssue('error', symbol, 'message', 'description'),), exit_code=3, parent_run_id='parent',
         artifacts={'stderr': '/literal/stderr'})
     data.backend.run = lambda *a, **k: result
     returned = data.adapter.run(request())
     expected = result.to_dict()
-    expected['issues'][0].update(code='0000_EXTERNAL_ERROR', source_code='LITERAL')
-    assert returned.to_dict() == {**expected, 'request_id': 'literal-request'}
+    expected['issues'][0].update(code='1612_UNKNOWN_NATIVE_ERROR', source_code=symbol)
+    assert returned.native_dict() == {**expected, 'request_id': 'literal-request'}
 
 
-def test_soap_backend_does_not_translate_unsupported_unknown_into_infeasible(adapter_fixture):
-    adapter_fixture.backend.run = lambda *args, **kwargs: SimulationResult(
-        ok=False, status=SimulationStatus.UNKNOWN, run_id='unconfirmed')
-    with pytest.raises(PlannerError, match='SIMULATOR_STATUS_UNSUPPORTED'):
+@pytest.mark.parametrize('status,code', [('UNKNOWN', '1208_SIMULATOR_STATUS_UNSUPPORTED'),
+                                        (SimulationStatus.SUCCESS, '1207_SIMULATOR_RESULT_INVALID')])
+def test_backend_rejects_bad_status_before_conversion(adapter_fixture, status, code):
+    from soap_adapter.contracts import SimulationResult as NativeResult
+    adapter_fixture.backend.run = lambda *args, **kwargs: NativeResult(ok=False, status=status, run_id='unconfirmed')
+    with pytest.raises(PlannerError, match=code):
         adapter_fixture.adapter.run(request())
 
 
@@ -191,7 +194,7 @@ def test_request_entry_through_existing_runner_preserves_artifacts(tmp_path):
     from tests.planner.spacecraft.soap.test_soap_execution_contract import payload
     from soap_adapter import SoapSimulator
     (tmp_path / 'data/Files').mkdir(parents=True)
-    backend = SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), auto_update=False, data_root=(tmp_path) / 'data')
+    backend = SoapSimulator(root=tmp_path, lifecycle=FakeLifecycle(tmp_path), data_root=(tmp_path) / 'data')
     adapter = SoapAdapter(backend)
     value = payload()
     table = tmp_path / 'data/Files/EGM96.dat'
@@ -207,9 +210,9 @@ def test_request_entry_through_existing_runner_preserves_artifacts(tmp_path):
     assert result.request_id == 'propagate-literal'
     from pathlib import Path
     for run, expected in ((validated, table), (result, legacy)):
-        native = json.loads(Path(run.artifacts['input']).read_text())
+        native = json.loads(Path(run.native_artifacts['input']).read_text())
         assert native['filenames']['input']['egm_path'] == str(expected)
-    assert all(Path(result.artifacts[key]).is_file() for key in ('input', 'result', 'ephemeris', 'telemetry', 'output_info'))
-    stored = json.loads(Path(result.artifacts['result']).read_text())
+    assert all(Path(result.native_artifacts[key]).is_file() for key in ('input', 'result', 'ephemeris', 'telemetry', 'output_info'))
+    stored = json.loads(Path(result.native_artifacts['result']).read_text())
     assert stored['run_id'] == result.run_id and stored['execution_mode'] == 'run'
     assert 'request_id' not in stored  # Native history identifies execution; caller ID belongs to response.

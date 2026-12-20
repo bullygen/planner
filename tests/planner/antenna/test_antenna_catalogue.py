@@ -98,7 +98,7 @@ def test_l1_source_choice_is_discrete_and_snapshot_specific():
     assert template.goals.get("scan-0").target_id == sources[0]
     changed = template.clone()
     changed.snapshot.domain = "svlbi"
-    with pytest.raises(PlannerError, match="DECISION_INVALID"):
+    with pytest.raises(PlannerError, match="ANTENNA_CHOICE_INVALID"):
         DecisionCodec(changed, [spec]).decode([1])
 
 
@@ -120,5 +120,5 @@ def test_station_choice_checks_minimum_and_returns_actual_repaired_choice():
     result = PlanEvaluation(name="fixture", schedule=plan, feasible=True)
     assert codec.repaired([0], result).tolist() == [1.]
     spec["choices"] = [original, original[:2]]
-    with pytest.raises(PlannerError, match="DECISION_INVALID"):
+    with pytest.raises(PlannerError, match="STATION_CHOICE_INVALID"):
         DecisionCodec(template, [spec]).decode([1])

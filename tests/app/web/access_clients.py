@@ -10,8 +10,7 @@ import httpx
 import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from planner.client import RemoteError, RemotePlanner
-from planner.client.workspace import WorkspaceHandle
+from planner.client import RemoteError, RemotePlanner, WorkspaceHandle
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture_api import api_session, credential

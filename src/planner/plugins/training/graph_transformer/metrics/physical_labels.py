@@ -35,15 +35,15 @@ def validate_sources(value, state):
                     metric_converter(descriptor['unit'], descriptor['unit'], field=name)
                     checked_units.add(descriptor['unit'])
             except PlannerError as error:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Неизвестная единица физической метки', field=name) from error
+                raise PlannerError('LABEL_UNIT_INVALID', 'Неизвестная единица физической метки', field=name) from error
             if group == 'state':
                 path = descriptor['path']
                 if (not isinstance(path, list) or not path or any(
                         not (isinstance(key, str) and key or type(key) is int and key >= 0) for key in path)):
-                    raise PlannerError('LABEL_SOURCE_INVALID', 'Нужен непустой JSON путь поля', field=name)
+                    raise PlannerError('PHYSICAL_LABEL_PATH_INVALID', 'Нужен непустой JSON путь поля', field=name)
                 actual = field_value(state, path)
                 if not isinstance(actual, (int, float)) or isinstance(actual, bool) or not math.isfinite(actual):
-                    raise PlannerError('LABEL_SOURCE_INVALID', 'Объявленная метка должна быть конечным числом', field=name)
+                    raise PlannerError('PHYSICAL_LABEL_VALUE_INVALID', 'Объявленная метка должна быть конечным числом', field=name)
     return deepcopy(value)
 
 
@@ -57,7 +57,7 @@ def capture(execution):
         for name, unit in declared.items():
             descriptor = result[group].get(name)
             if descriptor is not None and descriptor['unit'] != unit:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Паспорт и единицы результата расходятся', field=name)
+                raise PlannerError('LABEL_UNIT_INVALID', 'Паспорт и единицы результата расходятся', field=name)
     return result
 
 

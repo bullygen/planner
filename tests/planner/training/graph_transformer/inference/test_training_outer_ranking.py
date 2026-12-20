@@ -42,10 +42,20 @@ def test_predicted_min_max_fronts_select_candidates_but_tell_uses_actual_vector(
     assert roles == ['l1_values'] * 8
     assert row['selection']['exploration_count'] == 0
     assert {item['prediction']['metrics']['objective:gain'] for item in row['selection']['screening']} == {p[0] for p in predictions}
-    assert data.algorithms[0].told[1]['F'].tolist() == [[-(10.-v[0]), 10.-v[0]] for v in row['requested']]
+    chosen = [row['pool'][i][0] for i in row['selected_indices']]
+    told = data.algorithms[0].told[1]
+    assert told['X'].tolist() == row['repaired'] == [[v] for v in chosen]
+    assert told['F'].tolist() == row['F'] == [[-(10.-v), 10.-v] for v in chosen]
+    assert told['G'].tolist() == row['G'] == [[0.]] * len(chosen)
     assert result['evaluation_count'] == 6  # Два ранее оценённых offspring взяты из cache.
     assert all(p['objectives']['gain'] == p['objectives']['cost'] for p in result['front'])
     assert result['candidate_selector']['predictions_are_physical_labels'] is False
+    path = data.directory / 'checkpoint.json'
+    saved = json.loads(path.read_text())
+    saved['history'][1].pop('pool')
+    path.write_text(json.dumps(saved))
+    with pytest.raises(PlannerError, match='CHECKPOINT_MISMATCH'):
+        data.optimize(generations=2)
 
 
 def test_crowding_retains_extreme_predictions_on_a_tradeoff_front(outer_fixture, monkeypatch):
@@ -112,7 +122,7 @@ def test_invalid_search_sizes_fail_before_any_work(outer_fixture, monkeypatch, f
     data = outer_fixture
     def forbidden(*args): pytest.fail('Invalid budget reached model allocation')
     monkeypatch.setattr(inference, 'ModelBundle', forbidden)
-    engine = learned.LearnedOuterOptimizer(data.planner) if neural else nsga.OuterOptimizer(version_provider=lambda: {})
+    engine = learned.LearnedOuterOptimizer(data.planner.engine_context) if neural else nsga.OuterOptimizer(version_provider=lambda: {})
     kwargs = {'generations': 2, 'population': 4, field: value}
     with pytest.raises(PlannerError, match='OPTIMIZER_CONFIG'):
         engine.optimize(data.intent, data.variables, data.evaluate, data.directory, **kwargs)

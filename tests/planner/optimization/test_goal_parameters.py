@@ -40,10 +40,10 @@ def test_explicit_parameter_choice_preserves_other_action_and_reads_executed_val
         actions=[Action(name=goal.name, goal_id=goal.name, kind=goal.kind, target_id=goal.target_id,
                         duration_s=goal.duration_s, start_s=0., resources=goal.resources, parameters=goal.parameters)])
     assert codec.repaired([0], SimpleNamespace(feasible=True, schedule=schedule)).tolist() == [1.]
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='DECISION_CHOICE_OUTSIDE'):
         codec.decode([-1])
 
 
 def test_missing_parameter_is_rejected_before_outer_search():
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='DECISION_PATH_INVALID'):
         DecisionCodec(intent(), [{'kind': 'goal_parameter', 'goal_id': 'observe', 'path': ['unknown'], 'bounds': [0., 1.]}])

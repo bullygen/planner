@@ -5,7 +5,7 @@ from pathlib import Path
 from aps_app.jobs.offline.bundle import input_references, read_json, regular_path, release_input_copies, verify_bundle
 from aps_app.jobs.execution.environment import environment_digest
 from aps_app.jobs.execution.invocation import job_subject
-from aps_app.jobs.execution.publication import reconcile_completion, request_identity
+from aps_app.jobs.execution.publication import reconcile_completion
 from aps_app.jobs.execution.output_merge import merge_job_outputs
 from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
@@ -61,7 +61,7 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
     manifest = RunManifest.from_dict(manifest_data)
     if source.to_dict() != project_data or manifest.to_dict() != manifest_data:
         _reject('Неканоническая схема результата')
-    expected = {'execution_kind': request['execution_kind'], 'job_request': request_identity(request),
+    expected = {'execution_kind': request['execution_kind'], 'request_sha256': digest(request),
         'fencing_token': job['fencing_token'], 'result_name': receipt.get('result_name'),
         'resource_allocation': job.get('resource_allocation')}
     expected.update({key: request.get('provenance', {}).get(key) for key in ('environment', 'experiment_revision')})
@@ -122,9 +122,9 @@ def collect_bundle(store, jobs, job, input_root, work_root, *, executor_stopped=
         descriptor.validate_result(outputs[result_name], job_subject(initial, request['object_name']),
             {key: value for key, value in request['attributes'].items() if key != 'compute_budget'}, context=context)
     retained = artifact_references([manifest_data, *[item.to_dict() for item in outputs.values()]])
-    inputs = {(ref.relative_path, ref.sha256, ref.size_bytes) for ref in input_references(request)}
+    inputs = {(ref.sha256, ref.size_bytes) for ref in input_references(request)}
     for reference in retained:
-        if (reference.relative_path, reference.sha256, reference.size_bytes) in inputs:
+        if (reference.sha256, reference.size_bytes) in inputs:
             store.artifact_path(job['project_id'], reference)
         else:
             store.put_artifact_file(job['project_id'], private_path(reference),

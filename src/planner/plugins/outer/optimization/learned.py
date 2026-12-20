@@ -97,8 +97,7 @@ class LearnedOuterOptimizer:
     }
 
     def __init__(self, context):
-        from planner.ports.execution.context import engine_context
-        self.context = engine_context(context)
+        self.context = context
         from planner.plugins.outer.optimization.nsga import search_parameters_schema
         self.spec = engine_spec(type(self), "outer", "learned", value_ranking=True, true_pareto_external=True,
                                 domains=supported_domains(self.context), production_benchmark_role="l1", continuous_refinement="baseline",

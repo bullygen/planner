@@ -20,7 +20,7 @@ def training_domain(snapshot, *, plugins=None):
     if len(matches) != 1:
         raise PlannerError('TRAINING_DOMAIN_UNSUPPORTED', 'Нужен единственный установленный учебный адаптер', snapshot=snapshot)
     adapter = matches[0]
-    required = ('input_bindings', 'build_graph', 'initial_features', 'measured_features', 'hard_mask', 'teacher', 'check_plan')
+    required = ('build_graph', 'initial_features', 'measured_features', 'hard_mask', 'teacher', 'check_plan')
     if (not isinstance(getattr(adapter, 'VERSION', None), str) or not adapter.VERSION
             or not isinstance(getattr(adapter, 'perturbation_generator_id', None), str)
             or any(not callable(getattr(adapter, name, None)) for name in required)):

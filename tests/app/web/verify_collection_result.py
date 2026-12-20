@@ -1,5 +1,6 @@
 """Check a saved browser route after its server and browser have stopped."""
 
+from planner.domain import ArtifactRef
 import hashlib
 import json
 import sys
@@ -41,7 +42,7 @@ def verify(directory):
         data = (run / name).read_bytes()
         evidence['files'][name] = {'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data)}
     for ref in manifest['artifacts']:
-        data = (project / ref['relative_path']).read_bytes()
+        data = (project / ArtifactRef.from_dict(ref).relative_path).read_bytes()
         assert len(data) == ref['size_bytes'] and hashlib.sha256(data).hexdigest() == ref['sha256']
     (directory / 'collection-evidence.json').write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({'status': 'PASS', 'run_id': manifest['name'], 'duration_s': 25, 'instruments': list(datasets)}))

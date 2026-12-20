@@ -68,7 +68,7 @@ def test_declared_capacity_cannot_be_silently_lowered():
     report = SpacecraftResourceLedger(required_coverage=("storage", "downlink")).evaluate(
         plan, receiver_admissions={"a": admission}
     )
-    assert report.status == "INVALID"
+    assert report["status"] == "INVALID"
 
 
 def test_geometry_failure_retains_precedence_and_does_not_empty_buffer():
@@ -177,10 +177,10 @@ def test_ledger_preserves_power_commands_and_conservation():
     ledger = SpacecraftResourceLedger(required_coverage=("storage", "downlink"))
     reference = ledger.evaluate(plan)
     result = ledger.evaluate(plan, receiver_admissions={"a": admission})
-    assert result.status == "VALID"
-    assert result.summary["load_energy_j"] == reference.summary["load_energy_j"]
-    assert result.summary["unique_delivered_bytes"] == 10.0
-    assert result.summary["storage_balance_residual_bytes"] == 0.0
+    assert result["status"] == "VALID"
+    assert result["summary"]["load_energy_j"] == reference["summary"]["load_energy_j"]
+    assert result["summary"]["unique_delivered_bytes"] == 10.0
+    assert result["summary"]["storage_balance_residual_bytes"] == 0.0
 
 
 def test_admission_requires_a_confirmed_beam_even_for_an_earlier_execution():

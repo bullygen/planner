@@ -31,7 +31,7 @@ def install_loop(data, monkeypatch, *, science=True, always_fail=False):
         'source':'science' if science else 'execution','metric':'score' if science else 'completed_actions'}]
     data.intent.snapshot.config['learned_scheduler'] = {'model_entry': data.entry.name,
         'search': {'mode':'neural_proposal_gds_repair', 'max_repairs':1}}
-    data.planner.registry.register(LearnedScheduler(data.planner))
+    data.planner.registry.register(LearnedScheduler(data.planner.engine_context))
 
     class Solver(data.solver):
         def plan(self, candidate):
@@ -185,7 +185,7 @@ def test_public_learned_l1_l2_loop_archives_actual_evaluation_not_prediction(out
     from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     data = outer_fixture
     install_loop(data, monkeypatch, science=science)
-    data.planner.registry.register(LearnedOuterOptimizer(data.planner))
+    data.planner.registry.register(LearnedOuterOptimizer(data.planner.engine_context))
     data.intent.snapshot.profile.outer = 'learned'
     result = data.planner.optimize(data.intent, variables=data.variables, parameters={'generations': 2, 'population': 4})
     assert result.results['screening_rounds']==1

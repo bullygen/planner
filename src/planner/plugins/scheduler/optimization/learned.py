@@ -27,8 +27,7 @@ class LearnedScheduler:
     }
 
     def __init__(self, context):
-        from planner.ports.execution.context import engine_context
-        self.context = engine_context(context)
+        self.context = context
         self.spec = engine_spec(type(self), "scheduler", "learned", repair=True, external_masks=True,
                                 domains=supported_domains(self.context), baseline_fallback=True, final_physics_external=True)
 

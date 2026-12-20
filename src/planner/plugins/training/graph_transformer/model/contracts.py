@@ -103,7 +103,7 @@ def dataset_simulator_requirements(planner, dataset):
         spec = planner.registry.get('twin', scene['profile']['twin']).spec
         if scene['domain'] not in spec.domains:
             raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Twin не поддерживает вариант train instance')
-        requirement = selected.setdefault(spec.plugin_id, {'simulator': spec.plugin_id,
+        requirement = selected.setdefault(spec.name, {'simulator': spec.name,
             'adapter_min_version': spec.plugin_version, 'implementation_digest': spec.implementation_digest,
             'domains': set()})
         requirement['domains'].add(scene['domain'])

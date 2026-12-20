@@ -58,7 +58,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         self._published_lock = threading.Lock()
         self._published_view = None
         if jobs is not None and jobs.queue.database is not database:
-            raise ValueError('Project metadata and queue must use the same Database')
+            raise ValueError('2596_PROJECT_QUEUE_MISMATCH: Project metadata and queue must use the same Database')
 
     def _access(self, connection, project_id, actor, *, lock=False):
         query = select(projects).where(projects.c.id == project_id)
@@ -163,12 +163,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if example is not None:
             from aps_app.projects.inputs.examples import EXAMPLES, input_files, load, populate
             if not isinstance(example, str) or example not in EXAMPLES:
-                raise PlannerError('INPUT_INVALID', 'Выберите проект из учебника')
+                raise PlannerError('EXAMPLE_SELECTION_INVALID', 'Выберите проект из учебника')
             label, snapshot, source = load(example)
             inputs = input_files(self.store.root, snapshot)
             title = example + '. ' + label
         if not isinstance(title, str) or not 1 <= len(title) <= 256:
-            raise PlannerError('INPUT_INVALID', 'Название должно содержать от 1 до 256 символов')
+            raise PlannerError('PROJECT_TITLE_INVALID', 'Название должно содержать от 1 до 256 символов')
         project_id = MANAGED_PREFIX + uuid.uuid4().hex
         with self.database.transaction(write=True) as connection:
             # Reserve access control before creating any files. A crash leaves
@@ -213,7 +213,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def list(self, actor, *, limit=100, offset=0, search='', group='all'):
         self._page(limit, offset)
         if group not in ('all', 'own', 'invited'):
-            raise PlannerError('INPUT_INVALID', 'Неизвестная группа проектов')
+            raise PlannerError('PROJECT_GROUP_INVALID', 'Неизвестная группа проектов')
         with self.database.transaction() as connection:
             query = select(projects.c.id, projects.c.title, (projects.c.owner == actor).label('is_owner'),
                 project_forks.c.source.label('source_project'), project_forks.c.source_revision, members.c.policy).join_from(
@@ -250,7 +250,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def membership_page(self, project_id, actor, *, candidates=False, search='', offset=0, limit=30):
         self._page(limit, offset)
         if len(search) > 128:
-            raise PlannerError('INPUT_INVALID', 'Слишком длинное имя для поиска')
+            raise PlannerError('MEMBER_SEARCH_LIMIT', 'Слишком длинное имя для поиска')
         with self.database.transaction() as connection:
             project, own = self._access(connection, project_id, actor)
             require(own, 'members')
@@ -340,7 +340,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if not isinstance(branch_id, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}', branch_id):
             raise PlannerError('BRANCH_INVALID', 'Некорректное имя ветви')
         if request_key is not None and (not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
-            raise PlannerError('INPUT_INVALID', 'Некорректный Idempotency-Key ветви')
+            raise PlannerError('REQUEST_KEY_INVALID', 'Некорректный Idempotency-Key ветви')
         with self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project_id, actor, lock=True)
             require(access, 'fork')
@@ -371,13 +371,13 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 or not isinstance(entity.get('name'), str)
                 or source_text is not None and not isinstance(source_text, str)
                 or source_origin is not None and not isinstance(source_origin, str)):
-            raise PlannerError('INPUT_INVALID', 'Нужны base_revision и именованная конфигурация')
+            raise PlannerError('PROJECT_CONFIGURATION_REQUIRED', 'Нужны base_revision и именованная конфигурация')
         if source_project is not None and (not code_edit or publication is None or not isinstance(source_project, dict)
                 or set(source_project) != {'manifest', 'files'}):
-            raise PlannerError('INPUT_INVALID', 'Полный исходник принимается только из личной рабочей области')
+            raise PlannerError('WORKSPACE_SOURCE_REQUIRED', 'Полный исходник принимается только из личной рабочей области')
         if json_origin is not None and (not isinstance(json_origin,str) or not json_origin or code_edit
                                         or entity.get('type')=='PipelineDefinition'):
-            raise PlannerError('INPUT_INVALID','Укажите исходную конфигурацию для JSON-правки')
+            raise PlannerError('PROJECT_PATCH_SOURCE','Укажите исходную конфигурацию для JSON-правки')
         payload = wire({'entity': entity, 'source_text': source_text,
                         **({'code_edit': True} if code_edit else {}), **({'bindings': bindings} if bindings is not None or code_edit else {}),
                         **({'source_origin': source_origin} if source_origin else {}),
@@ -388,7 +388,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             raise PlannerError('REQUEST_TOO_LARGE', 'Черновик превышает 4 MiB')
         if request_key is not None and (publication is not None or not isinstance(request_key, str)
                 or not re.fullmatch('[A-Za-z0-9_.:-]{1,128}', request_key)):
-            raise PlannerError('INPUT_INVALID', 'Нужен отдельный Idempotency-Key конфигурации')
+            raise PlannerError('REQUEST_KEY_INVALID', 'Нужен отдельный Idempotency-Key конфигурации')
         request_hash = digest({'branch_id': branch_id, 'base_revision': base_revision, 'payload': payload})
         draft_id = uuid.uuid4().hex
         path = encode(('items', entity['name']))
@@ -630,12 +630,12 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                 or file_selection and (set(file_selection) != {'owner','role','name'}
                 or not all(isinstance(v,str) for v in file_selection.values()))
                 or source_text is not None or previous_source is not None):
-            raise PlannerError('INPUT_INVALID','Выберите таблицу мира и зарегистрированный файл')
+            raise PlannerError('WORLD_INPUT_FILE_INVALID','Выберите таблицу мира и зарегистрированный файл')
         if not isinstance(entity, dict) or not isinstance(entity.get('name'), str) or not isinstance(entity.get('data'), dict):
-            raise PlannerError('INPUT_INVALID', 'Укажите состав мира')
+            raise PlannerError('WORLD_DEFINITION_REQUIRED', 'Укажите состав мира')
         if any(not isinstance(text, str) or len(text.encode()) > 1_000_000
                for text in (source_text, previous_source) if text is not None):
-            raise PlannerError('INPUT_INVALID', 'Текст мира превышает допустимый размер')
+            raise PlannerError('WORLD_TEXT_LIMIT', 'Текст мира превышает допустимый размер')
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             require(access, 'read', path='')
@@ -645,7 +645,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
             if not isinstance(bindings, list) or any(
                 not isinstance(row, dict) or not isinstance(row.get('input_ref'), str) for row in bindings
             ):
-                raise PlannerError('INPUT_INVALID', 'Укажите вход для модели')
+                raise PlannerError('SOURCE_BINDINGS_INVALID', 'Укажите вход для модели')
             models = physical_sources.model_rows(entity, physical_sources.draft_inputs(project), partial=True)
             from aps_app.projects.inputs.uploads import registered_files
             has_tables = file_selection is not None or bool(file_roles(entity, models))
@@ -664,13 +664,15 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
                     preview['source_text'] = refresh_world_source(previous_source, preview['source_text'])
                 return preview
             return read_world_source(source_text, entity, models, registered_files=choices)
+        except PlannerError:
+            raise
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, SyntaxError, RecursionError) as error:
-            raise PlannerError('INPUT_INVALID', f'Проверьте описание мира. {error}') from error
+            raise PlannerError('WORLD_SOURCE_INVALID', f'Проверьте описание мира. {error}') from error
 
     def preview_graph(self, project_id, branch_id, actor, *, revision, entity, bindings, source_origin=None):
         """Project the current draft without storing a revision or a workspace file."""
         if not isinstance(entity, dict) or not board_workflow(entity) or not isinstance(bindings, dict):
-            raise PlannerError('INPUT_INVALID', 'Укажите вычислительный граф и его входы')
+            raise PlannerError('SOURCE_BINDINGS_INVALID', 'Укажите вычислительный граф и его входы')
         with self.database.transaction() as connection:
             _, access = self._access(connection, project_id, actor)
             self._branch(connection, project_id, branch_id)
@@ -761,11 +763,11 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
         if (not isinstance(attribution, dict) or set(attribution) - {'credential_id', 'agent_id'}
                 or any(value is not None and (not isinstance(value, str) or len(value) > 128)
                        for value in attribution.values())):
-            raise PlannerError('INPUT_INVALID', 'Некорректные сведения об инициаторе')
+            raise PlannerError('SUBMISSION_ACTOR', 'Некорректные сведения об инициаторе')
         if (not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)
                 or not isinstance(revision, str) or not isinstance(operation, str)
                 or not isinstance(object_name, str) or not isinstance(attributes, dict)):
-            raise PlannerError('INPUT_INVALID', 'Нужны Idempotency-Key, ревизия и параметры операции')
+            raise PlannerError('SUBMISSION_REQUEST_INVALID', 'Нужны Idempotency-Key, ревизия и параметры операции')
         request_hash = digest({'branch': branch_id, 'revision': revision, 'operation': operation,
                                'object_name': object_name, 'attributes': attributes,
                                **({'environment': environment} if environment is not None else {})})
@@ -1001,7 +1003,7 @@ class ProjectService(ProjectHistory, ProjectSharing, ProjectForks, ProjectReview
     def control_job(self, project_id, job_id, actor, *, action, expected_version, request_key):
         if (not isinstance(action, str) or action not in {'pause', 'resume', 'cancel'} or type(expected_version) is not int or expected_version < 0
                 or not isinstance(request_key, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
-            raise PlannerError('INPUT_INVALID', 'Нужны действие, версия состояния и Idempotency-Key')
+            raise PlannerError('JOB_CONTROL_REQUEST_INVALID', 'Нужны действие, версия состояния и Idempotency-Key')
         request_hash = digest({'job_id': job_id, 'action': action, 'expected_version': expected_version})
         with self.database.transaction(write=True) as connection:
             project, access = self._access(connection, project_id, actor, lock=True)

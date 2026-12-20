@@ -20,7 +20,7 @@ from aps_app.scripts.bundle import declaration
 from aps_app.scripts.operation import application_plugin
 
 from planner import MissionPlanner
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
 from planner.workflow import validate_pipeline
 from planner.storage.local_project_store import ProjectStore
@@ -247,7 +247,6 @@ def test_direct_api_and_nested_pipeline_do_not_execute_script(rig):
     with MissionPlanner(project, plugins=(plugin,), artifact_store=store) as planner:
         with pytest.raises(Exception, match='SCRIPT_ISOLATION_REQUIRED'):
             planner.run_script(program)
-        graph = PipelineDefinition(name='nested', profile=EngineProfile(name='explicit'),
-            steps={'script': {'operation': 'run_script', 'obj': '@program'}})
+        graph = PipelineDefinition(name='nested', steps={'script': {'operation': 'run_script', 'obj': '@program'}})
         with pytest.raises(PlannerError, match='PIPELINE_OPERATION'):
             validate_pipeline(planner, graph, bindings={'program': program.name})

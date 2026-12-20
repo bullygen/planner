@@ -16,7 +16,6 @@ from tests.fixtures.experiment import definition, observation
 from planner import MissionPlanner
 from planner.errors import PlannerError
 from planner.plugins.experiment.runs.results import read_analysis
-from planner.plugins.experiment.runs.results import run_product
 from planner.plugins.experiment.experiments import read_protocol
 from planner.storage.local_project_store import ProjectStore
 
@@ -26,21 +25,21 @@ def saved_analysis(tmp_path, *, formats=None, control=None):
     planner = MissionPlanner(store.create("study"), artifact_store=store, control=control)
     value = definition()
     if formats is not None:
-        value["artifact_policy"]["formats"] = formats
+        value["formats"] = formats
     product = planner.run_task(planner.project, task="freeze_experiment_protocol", protocol=value)
     protocol = read_protocol(planner.materialize(product))
     names = []
     for case_id, gain in (("a1", 1.), ("a2", 3.), ("b1", 5.)):
         for method in ("reference", "candidate"):
-            record = observation(protocol, case_id=case_id, method_id=method, seed=1,
-                                 value=10. if method == "reference" else 10. - gain)
             name = case_id + "-" + method
-            planner.project.add_item(run_product(protocol, record, name=name))
+            record = observation(protocol, case_id=case_id, method_id=method, name=name, seed=1,
+                                 value=10. if method == "reference" else 10. - gain)
+            planner.project.add_item(record)
             names.append(name)
     # Missing metric plus an explicitly invalid run must survive the export unchanged.
     for method, options in (("reference", {"metrics": {}}), ("candidate", {"status": "INVALID"})):
         name = "failed-" + method
-        planner.project.add_item(run_product(protocol, observation(protocol, seed=2, method_id=method, **options), name=name))
+        planner.project.add_item(observation(protocol, seed=2, method_id=method, name=name, **options))
         names.append(name)
     result = planner.run_task(product, task="analyze_experiment", run_names=names)
     return planner, store, product, result
@@ -72,6 +71,7 @@ def test_saved_analysis_reopens_and_view_never_recomputes(tmp_path, monkeypatch)
     assert reopened.project.fingerprint() == before
     assert report["run_status_counts"] == {"VALID": 6, "UNKNOWN": 1, "INVALID": 1}
     assert not report["matrix_complete"]
+    assert "record_hashes" not in report
     exported = reopened.run_task(reopened.project.get_item(result.name), task="export_experiment")
     bundle = store.read_artifact("study", exported.artifacts["publication.zip"])
     with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
@@ -80,6 +80,7 @@ def test_saved_analysis_reopens_and_view_never_recomputes(tmp_path, monkeypatch)
             data = archive.read(name)
             assert hashlib.sha256(data).hexdigest() == entry["sha256"] and len(data) == entry["size_bytes"]
         records = json.loads(archive.read("runs.json"))
+        assert manifest["record_hashes"] == [row["record_hash"] for row in report["run_sources"]]
         rows = list(csv.DictReader(io.StringIO(archive.read("measurements.csv").decode())))
         assert len(records) == len(rows) == 8
         assert next(row for row in rows if row["run_status"] == "UNKNOWN")["value"] == ""
@@ -159,3 +160,12 @@ def test_cancellation_and_quota_do_not_publish_partial_report(tmp_path, monkeypa
     assert not response.ok and "0960_QUOTA_EXCEEDED" in response.error
     assert {item.name for item in planner.project.get_items()} == before
     assert not list((root / "tmp").glob("experiment-export-*"))
+
+
+def test_export_rejects_reordered_runs(tmp_path):
+    from planner.plugins.experiment.runs.export import export_saved
+    planner, _, product, result = saved_analysis(tmp_path / "store", formats=["json"])
+    report = planner.run_task(result, task="experiment_analysis_view")
+    records = [planner.project.get_item(source["name"]).data for source in reversed(report["run_sources"])]
+    with pytest.raises(PlannerError, match="EXPERIMENT_RESULT_CHANGED"):
+        export_saved(product.data, report, records, tmp_path)

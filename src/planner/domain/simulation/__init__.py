@@ -90,8 +90,6 @@ class SimulatorResultEnvelope(Entity):
     """Версия канонического MSB-формата ответа."""
     simulator: Annotated[str, NotNone()]
     """ID фактического производителя ответа."""
-    ok: Annotated[bool, NotNone()]
-    """Успех вычислительного вызова; не физическая или научная приёмка."""
     status: Annotated[Literal['SUCCESS', 'INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'], NotNone()]
     """Причина завершения; UNKNOWN и отказ не заменяются физической невыполнимостью."""
     run_id: Annotated[str, NotNone()]
@@ -121,9 +119,14 @@ class SimulatorResultEnvelope(Entity):
     NATIVE_FIELDS = ('ok', 'status', 'run_id', 'release', 'commit', 'final_state', 'artifacts',
                      'issues', 'duration_seconds', 'exit_code', 'parent_run_id', 'request_id')
 
+    @property
+    def ok(self):
+        """Успех вычислительного вызова, без заключения о научной приёмке."""
+        return self.status == 'SUCCESS'
+
     @invariant('Результат должен сохранять статус, неизвестные величины и конечные данные')
     def _result_contract(self):
-        if (not self.simulator or not self.run_id or self.ok != (self.status == 'SUCCESS')
+        if (not self.simulator or not self.run_id
                 or not _finite_json([self.final_state, self.native_artifacts, self.issues])):
             return False
         if self.duration_seconds is not None and not math.isfinite(self.duration_seconds):
@@ -138,6 +141,8 @@ class SimulatorResultEnvelope(Entity):
                 or set(value) - set(cls.NATIVE_FIELDS)):
             raise PlannerError('SIMULATOR_RESULT_INVALID', 'Некорректные поля результата симулятора')
         data = deepcopy(value)
+        if data.pop('ok') is not (data['status'] == 'SUCCESS'):
+            raise PlannerError('SIMULATOR_RESULT_INVALID', 'Признак ok не соответствует статусу симулятора')
         data['native_artifacts'] = data.pop('artifacts', {})
         try:
             return cls(name='simulator-result-' + data['run_id'], simulator=simulator, **data,

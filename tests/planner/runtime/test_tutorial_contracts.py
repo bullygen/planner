@@ -79,8 +79,8 @@ def test_antenna_report_distinguishes_empty_scans_from_missing_action_selection(
     assert lesson['mean_scan_duration'](plan)[lesson['METRIC']] == (None, 's')
     del plan.snapshot.config['planning_metrics']
     checked = check_schedule(plan)
-    with pytest.raises(PlannerError, match=r'^[0-9]{4}_EXAMPLE_ARGUMENTS_INVALID: .*action_kinds'):
-        lesson['SummarizePlannedScans'](None).run_schedulecandidate(checked, {})
+    with pytest.raises(PlannerError, match=r'^[0-9]{4}_PLANNING_METRICS_INVALID: .*action_kinds'):
+        lesson['SummarizePlannedScans'].run(None, checked, {})
 
 
 def test_editing_one_station_or_roll_keeps_other_initial_conditions():

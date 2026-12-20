@@ -47,8 +47,6 @@ class TimeWindow(Entity):
 class ArtifactRef(Entity):
     """Ссылка на большой immutable файл, проверяемый по SHA-256."""
 
-    relative_path: Annotated[str, NotNone()]
-    """Путь immutable артефакта внутри проекта; абсолютные пути и выход за корень запрещены."""
     sha256: Annotated[str, NotNone()]
     """SHA-256 содержимого файла, 64 шестнадцатеричных символа; проверяется при чтении."""
     size_bytes: Annotated[int, NotNone(), NonNegative()]
@@ -58,6 +56,11 @@ class ArtifactRef(Entity):
     role: str = "data"
     """Роль артефакта в данном расчёте: вход, веса, метрики, телеметрия и другие явные категории."""
 
+    @property
+    def relative_path(self):
+        """Путь к файлу внутри проекта определяется только хешем содержимого."""
+        return f'objects/sha256/{self.sha256[:2]}/{self.sha256}'
+
     @invariant("Некорректный hash артефакта")
     def _identity(self):
         """Проверить форму hash; containment проверяет хранилище."""
@@ -65,12 +68,10 @@ class ArtifactRef(Entity):
 
 
 class EngineSpec(Entity):
-    """Установленный вычислительный модуль и условия его совместимости."""
+    """Идентификатор модуля задаёт name, область его использования задаёт kind."""
 
     kind: Annotated[Literal["outer", "scheduler", "twin", "observation", "science", "training"], NotNone()]
     """Уровень/роль движка: outer, scheduler, twin, observation, science или training."""
-    plugin_id: Annotated[str, NotNone()]
-    """ID установленного разрешённого плагина; это не Python путь из пользовательского проекта."""
     plugin_version: Annotated[str, NotNone()]
     """Версия реализации выбранного плагина."""
     implementation_digest: Annotated[str, NotNone()]
@@ -81,8 +82,6 @@ class EngineSpec(Entity):
     """Явно объявленные возможности движка; отсутствие capability не означает её поддержку."""
     domains: list[str] = []
     """Виды моделей, с которыми работает движок. Registry отвергает несовместимый профиль."""
-    config: dict[str, Any] = {}
-    """Настройки движка или этапа, сохранённые вместе с объектом."""
 
 
 class EngineProfile(Entity):
@@ -460,8 +459,6 @@ class DynamicConstraintFeedback(Entity):
     """Измеренная длительность в секундах для каждой цели при следующем repair."""
     resource_profiles: list[dict[str, Any]] = []
     """Измеренные/рассчитанные причинные профили ресурсов для обратной связи от L3 к L2."""
-    suggested_cuts: list[dict[str, Any]] = []
-    """Предлагаемые запреты следующей итерации; поддержка конкретного вида зависит от scheduler."""
 
 
 class TwinRunResult(Entity):
@@ -485,8 +482,6 @@ class TwinRunResult(Entity):
     """Сводные измерения выбранного плагина; неизвестное значение сохраняется как null."""
     metric_units: dict[str, str] = {}
     """Единицы сводных измерений; domain не задаёт названий и предметных формул."""
-    artifacts: list[ArtifactRef] = []
-    """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
     fidelity: str = "F1"
     """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
     applicability: list[str] = []
@@ -504,8 +499,6 @@ class SyntheticDataset(Entity):
     """Записи измерений или парных оценок данного этапа; большие списки могут быть вынесены в artifact."""
     arrays: dict[str, Any] = {}
     """Массивы измерений, covariance, design/measurement operator с единицами из контракта L4."""
-    artifacts: list[ArtifactRef] = []
-    """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
     fidelity: str = "synthetic"
     """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
 
@@ -549,12 +542,6 @@ class PlanEvaluation(Entity):
 class PipelineDefinition(Entity):
     """Сохранённая последовательность операций над данными опыта."""
 
-    profile: Annotated[EngineProfile, NotNone()]
-    """Описание профиля; фактические вызовы задаются steps и входами операций."""
-    repair_limit: int = 3
-    """Сохраняемая настройка; шаги получают свой бюджет исправлений явно."""
-    fidelity: str = "F1"
-    """Метка уровня модели/оценки; её изменение само по себе не заменяет алгоритм расчёта."""
     steps: dict[str, Any] = {}
     """Именованные MSB шаги: operation, obj и параметры; ссылки @step разрешает MSB."""
 
@@ -581,8 +568,6 @@ class EnsembleResult(Entity):
     """Агрегированные вероятности, интервалы и протокол расчёта по сохранённым samples."""
     samples: list[dict[str, Any]] = []
     """Реализации MC либо альтернативные события с весами, repair и научной оценкой."""
-    artifacts: list[ArtifactRef] = []
-    """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
 
 
 class RunManifest(Entity):
@@ -596,8 +581,6 @@ class RunManifest(Entity):
     """Hash конкретного исходного объекта этого запуска."""
     versions: dict[str, Any] = {}
     """Точные версии пакетов, исходных модулей, Git locks и native binaries для воспроизведения."""
-    seeds: dict[str, int] = {}
-    """Явные seeds отдельных стохастических стадий."""
     artifacts: list[ArtifactRef] = []
     """Ссылки на immutable большие данные этого этапа с SHA-256 и размером."""
     pipeline: dict[str, Any] = {}
@@ -608,8 +591,6 @@ class RunManifest(Entity):
     """Время начала запуска в UTC ISO 8601."""
     finished_at: str | None = None
     """Время завершения или остановки в UTC; None для незавершённого запуска."""
-    parent_run_id: str | None = None
-    """Предыдущий запуск, расчёт которого здесь продолжен или уточнён."""
 
 
 class TrainingRun(Entity):

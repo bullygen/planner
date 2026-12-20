@@ -1,7 +1,7 @@
 """Увеличить полосу корреляции при той же орбите и программе сканов."""
 from planner.client.study import sweep, world_input
 from copy import deepcopy
-from pathlib import Path
+from planner.presets.geodesy import delay_inputs
 from planner.world_source import load_world_project
 import math
 from planner import World
@@ -28,24 +28,17 @@ def make_variant(ephemeris_path=None, eop_path=None, *, seed=None, scan_count=No
     project = load_world_project(__file__)
     if type(gap_s) is not int or gap_s < 0 or (station_count is not None and
             (type(station_count) is not int or station_count < 1)):
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Задайте целый неотрицательный промежуток и положительное число станций", field='gap_s, station_count', example='S01')
+        raise PlannerError("ARRAY_STATION_GRID", "Задайте целый неотрицательный промежуток и положительное число станций", field='gap_s, station_count', example='S01')
     intent = world_input(project, 'spacecraft')
     scene = intent.snapshot
     config = scene.config
     delay = config['science']['delay_model']
     if seed is not None:
         intent.seed = scene.seed = seed
-    if ephemeris_path is not None:
-        if file_refs is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите пути или ссылки на таблицы', field='file_refs', example='S01')
-        if eop_path is None:
-            import ariadna_data
-            eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
-        delay.pop('file_refs', None)
-        delay.update(ephemeris_path=str(Path(ephemeris_path).expanduser().resolve(strict=True)),
-                     eop_path=str(Path(eop_path).expanduser().resolve(strict=True)))
-    elif file_refs is not None:
-        delay['file_refs'] = file_refs
+    if ephemeris_path is not None or file_refs is not None:
+        delay.update(delay_inputs(ephemeris_path, eop_path, file_refs))
+        if ephemeris_path is not None:
+            delay.pop('file_refs', None)
     if scan_count is not None:
         science = intent.goals.get('svlbi-batch:science-0')
         calibrator = intent.goals.get('svlbi-batch:calibration-0')

@@ -42,13 +42,13 @@ def context(tmp_path, *, engine=None, control=None, progress=None):
     registry = default_registry()
     registry.register(engine)
     intent = demo_intent(scan_count=1)
-    intent.snapshot.profile.outer = engine.spec.plugin_id
+    intent.snapshot.profile.outer = engine.spec.name
     variable = {'kind': 'duration', 'goal_id': intent.goals.get_items()[0].name, 'bounds': [20, 25]}
     project = MissionProject(name='external-optimizer')
     project.add_item(intent)
     planner = MissionPlanner(project, registry=registry, run_directory=tmp_path,
                              control=control, progress=progress)
-    return planner, intent, [variable], planner.registry.get('outer', engine.spec.plugin_id)
+    return planner, intent, [variable], planner.registry.get('outer', engine.spec.name)
 
 
 def test_external_optimizer_receives_own_parameters_and_real_evaluator(tmp_path):

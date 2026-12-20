@@ -13,8 +13,8 @@ from planner.ports.schema import checked_repair_limit
 from planner.ports.tasks import project_task
 
 
-@project_task('inspect_experiment_system', ('dataproduct',), (dict,), read_only=True,
-    input_formats={'dataproduct': (SYSTEM_FORMAT,)})
+@project_task('inspect_experiment_system', (DataProduct,), (dict,), read_only=True,
+    input_format_variants={'DataProduct': (SYSTEM_FORMAT,)})
 def InspectExperimentSystem(context, obj, attributes):
     """Прочитать состав, размещение приборов и общие носители без запуска моделей."""
     value = _system_data(context.planner.materialize(obj))
@@ -38,7 +38,7 @@ def InspectExperimentSystem(context, obj, attributes):
     return report
 
 
-@project_task('inspect_system_input', ('experimentintent', 'dataproduct'), (dict,), read_only=True,
+@project_task('inspect_system_input', (ExperimentIntent, DataProduct), (dict,), read_only=True,
     parameters_schema=object_schema({'adapter': {'type': ['string', 'null'], 'minLength': 1}}))
 def InspectSystemInput(context, obj, attributes):
     """Показать объекты подготовленного входа без вызова его физической модели."""
@@ -46,16 +46,16 @@ def InspectSystemInput(context, obj, attributes):
         context.planner.materialize(obj), adapter_id=attributes.get('adapter'))
 
 
-@project_task('bind_experiment_system', ('dataproduct',), (DataProduct,),
+@project_task('bind_experiment_system', (DataProduct,), (DataProduct,),
     result_formats=(BINDINGS_FORMAT,),
-    input_formats={'dataproduct': (SYSTEM_FORMAT,)})
+    input_format_variants={'DataProduct': (SYSTEM_FORMAT,)})
 def BindExperimentSystem(context, obj, attributes):
     """Проверить и закрепить входы моделей."""
     return context.keep(bind_system(context.planner, obj))
 
 
-@project_task('inspect_system_bindings', ('dataproduct',), (dict,), read_only=True,
-    input_formats={'dataproduct': (BINDINGS_FORMAT,)})
+@project_task('inspect_system_bindings', (DataProduct,), (dict,), read_only=True,
+    input_format_variants={'DataProduct': (BINDINGS_FORMAT,)})
 def InspectSystemBindings(context, obj, attributes):
     """Прочитать закреплённые входы и неподключённые роли без физического расчёта."""
     value = read_bound_system(context.planner.materialize(obj))
@@ -65,16 +65,16 @@ def InspectSystemBindings(context, obj, attributes):
              'physical_inputs_checked', 'execution_checked')}
 
 
-@project_task('compile_experiment_system', ('dataproduct',), (ExperimentIntent,),
-    input_formats={'dataproduct': (BINDINGS_FORMAT,)})
+@project_task('compile_experiment_system', (DataProduct,), (ExperimentIntent,),
+    input_format_variants={'DataProduct': (BINDINGS_FORMAT,)})
 def CompileExperimentSystem(context, obj, attributes):
     """Подготовить расчётную программу эксперимента."""
     return context.keep(compile_system_program(context.planner, obj))
 
 
-@project_task('evaluate_experiment_system', ('dataproduct',), (PlanEvaluation,),
+@project_task('evaluate_experiment_system', (DataProduct,), (PlanEvaluation,),
     parameters_schema=object_schema({'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
-    input_formats={'dataproduct': (SYSTEM_FORMAT, BINDINGS_FORMAT)})
+    input_format_variants={'DataProduct': (SYSTEM_FORMAT, BINDINGS_FORMAT)})
 def EvaluateExperimentSystem(context, obj, attributes):
     """Рассчитать программу эксперимента."""
     limit = checked_repair_limit(attributes.get('repair_limit', 3))

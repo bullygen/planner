@@ -7,8 +7,10 @@ from typing import Annotated, Literal
 
 from msb_arch import NonEmpty, NotNone, invariant
 
+from planner.domain.content import schema_fields
 from planner.domain.models import ArtifactRef, Entity
 from planner.domain.simulation import _finite_json
+from planner.errors import PlannerError
 
 
 def artifact_references(value):
@@ -17,11 +19,16 @@ def artifact_references(value):
     def visit(item):
         if isinstance(item, dict):
             if item.get('type') == 'ArtifactRef':
-                reference = ArtifactRef.from_dict(item)
-                found[reference.relative_path, reference.sha256, reference.size_bytes] = reference
+                try:
+                    reference = ArtifactRef.from_dict(item)
+                except (TypeError, ValueError) as error:
+                    raise PlannerError('ARTIFACT_PATH_INVALID', 'Повреждена ссылка на файл проекта') from error
+                found[reference.sha256, reference.size_bytes] = reference
             else:
-                for child in item.values():
-                    visit(child)
+                opaque = schema_fields(item)
+                for key, child in item.items():
+                    if key not in opaque:
+                        visit(child)
         elif isinstance(item, list):
             for child in item:
                 visit(child)
@@ -34,8 +41,6 @@ class JobEnvelope(Entity):
 
     format_id: Literal['job-request-1.0'] = 'job-request-1.0'
     """Версия сохраняемого формата worker-запроса."""
-    job_id: Annotated[str, NotNone(), NonEmpty()]
-    """ID одной подачи задания; повтор исполнения сохраняет этот ID."""
     project_id: Annotated[str, NotNone(), NonEmpty()]
     """Проект, которому принадлежат входы и результаты."""
     operation: Annotated[str, NotNone(), NonEmpty()]
@@ -60,8 +65,6 @@ class JobEnvelope(Entity):
     """Файлы исходного проекта, проверяемые повторно перед исполнением."""
     engine_digest: Annotated[str, NotNone()]
     """SHA-256 состава кода, зависимостей и фабрик на момент подачи."""
-    idempotency_key: Annotated[str, NotNone()]
-    """Hash версии контракта, входов, движков и параметров; не номер попытки."""
     retry_policy: Literal['recompute', 'manual'] = 'recompute'
     """Внешнее воздействие нельзя повторять без выяснения его фактического исхода."""
 
@@ -71,7 +74,7 @@ class JobEnvelope(Entity):
         return digest({'contract': self.operation_contract,
             'input_digest': digest({'project': self.project_fingerprint,
                 'snapshot': self.input_project.sha256,
-                'artifacts': [(ref.relative_path, ref.sha256, ref.size_bytes) for ref in self.input_artifacts]}),
+                'artifacts': [(ref.sha256, ref.size_bytes) for ref in self.input_artifacts]}),
             'engine_digest': self.engine_digest,
             'options_digest': digest({'operation': self.operation, 'object': self.object_name,
                 'attributes': self.attributes, 'requirements': self.execution_requirements,
@@ -83,15 +86,5 @@ class JobEnvelope(Entity):
         return (isinstance(self.operation_contract, dict) and set(self.operation_contract) == contract_keys
                 and all(isinstance(value, str) and value for value in self.operation_contract.values())
                 and all(isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) for value in
-                        (self.engine_digest, self.idempotency_key, self.operation_contract['descriptor_sha256']))
-                and _finite_json([self.attributes, self.execution_requirements])
-                and self.content_key() == self.idempotency_key)
-
-    @classmethod
-    def create(cls, **values):
-        """Compute identity before constructing the invariant-checked MSB entity."""
-        from types import SimpleNamespace
-        values = {'object_name': '', 'attributes': {}, 'execution_requirements': {},
-                  'input_artifacts': [], 'retry_policy': 'recompute', **values}
-        values['idempotency_key'] = cls.content_key(SimpleNamespace(**values))
-        return cls(**values)
+                        (self.engine_digest, self.operation_contract['descriptor_sha256']))
+                and _finite_json([self.attributes, self.execution_requirements]))

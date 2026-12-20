@@ -12,7 +12,7 @@ from scripts.app.check_web import run_action
 def main():
     if ('aps-local-check-' not in Path('/proc/self/cgroup').read_text()
             and not any(p.exists() for p in (Path('/run/.containerenv'), Path('/.dockerenv')))):
-        raise SystemExit('Local builds run through scripts/local_check.py')
+        raise SystemExit('2480_CHECK_GUARD_REQUIRED: Local builds run through scripts/local_check.py')
     for action in ('bootstrap', 'install', 'schemas', 'build'):
         run_action(action, planner_python=Path(sys.executable))
     build()

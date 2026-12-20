@@ -3,14 +3,14 @@
 import json
 import re
 from copy import deepcopy
-from typing import ClassVar
+from functools import partial
 
 from planner.domain import DataProduct, MissionProject
 from planner.errors import PlannerError
 from planner.plugins.experiment.runs.results import USAGE_UNITS, run_key, run_product, run_record
 from planner.plugins.experiment.experiments import PROTOCOL_FORMAT, _cell, read_protocol
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ProjectTask, project_task
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest, file_digest
 
 OUTCOME_FORMAT = 'experiment-case-outcome-1.0'
@@ -38,108 +38,98 @@ def family_for(registry, protocol):
     return found[0]
 
 
-class RunExperimentCase(ProjectTask):
+
+
+def _validate_task(kind, obj, attributes, context):
+    """Check the fixed matrix before running its selected family."""
+    protocol, _, _ = select_cell(context.materialize(obj), attributes)
+    family = family_for(context.registry, protocol)
+    family.validate(protocol)
+    if family.execution_kind != kind:
+        raise PlannerError('EXPERIMENT_QUEUE_INVALID', 'Семейство требует другую очередь')
+
+
+def _submission_limits(product, attributes):
+    protocol, _, _ = select_cell(product, attributes)
+    return _limits(protocol)
+
+
+def _run_case(task, obj, attributes):
     """Выполнить одну ячейку протокола с прежними MSB движками и очередью worker."""
+    product = task.planner.materialize(obj)
+    protocol, case, method = select_cell(product, attributes)
+    directory = task.planner.run_directory
+    if directory is None or not (directory / 'request.json').is_file():
+        raise PlannerError('RUN_CONTEXT_REQUIRED', 'Ячейка запускается через JobManager с зафиксированным бюджетом')
+    submitted = json.loads((directory / 'request.json').read_text())
+    if submitted['operation'] != 'run_task' or submitted['object_name'] != obj.name or submitted['execution_kind'] != task.execution_kind:
+        raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запрос worker не соответствует протоколу')
+    expected, requirements = _limits(protocol)
+    if any(submitted['attributes']['compute_budget'].get(key) != value for key, value in expected.items()):
+        raise PlannerError('TASK_BUDGET_CONFLICT', 'Исполнитель получил другой бюджет')
+    if submitted.get('execution_requirements') != requirements:
+        raise PlannerError('TASK_BUDGET_CONFLICT', 'Процессные требования отличаются от протокола')
+    family = family_for(task.planner.registry, protocol)
+    if family.execution_kind != task.execution_kind:
+        raise PlannerError('EXPERIMENT_QUEUE_MISMATCH', 'Семейству нужна другая очередь')
+    family.validate(protocol)
+    # select_cell returns private copies from the verified protocol. Keep
+    # their identity separate from the data the family is free to change.
+    cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=attributes['seed'])
+    source_hash = case['input_hash']
+    outcome = family.run_case(task.planner, protocol, case, method, cell['seed'])
+    # Normalize immediately with explicitly unknown final process resources;
+    # the collector later binds the supervisor's completed receipt.
+    if not isinstance(outcome, dict) or set(outcome) != {'status', 'metrics', 'verified_scopes', 'checks', 'provenance'}:
+        raise PlannerError('EXPERIMENT_OUTCOME_INVALID', 'Исполнитель вернул неверный контракт исхода')
+    record = run_record(protocol, **cell, observed_input_hash=source_hash, resource_usage=dict.fromkeys(USAGE_UNITS), **outcome)
+    value = {'schema_version': OUTCOME_FORMAT, 'protocol_hash': protocol.content_hash, **cell,
+        'input_hash': source_hash, 'job_id': directory.name, 'outcome': deepcopy(outcome),
+        'resource_status': 'awaiting_supervisor_receipt'}
+    value['outcome_hash'] = digest(value)
+    return task.keep(DataProduct(name='experiment-case', format_id=OUTCOME_FORMAT, data=value,
+        data_schema={'type': 'object', 'required': ['outcome_hash', 'protocol_hash', 'job_id', 'outcome']},
+        provenance={'outcome_hash': value['outcome_hash'], 'protocol_hash': protocol.content_hash,
+                    'run_key': record['run_key']}))
 
-    TASK = 'run_experiment_case'
-    PARAMETERS_SCHEMA = object_schema({'case_id': {'type': 'string', 'minLength': 1},
+def _case_task(name, kind):
+    return project_task(name, (DataProduct,), (DataProduct,), execution_kind=kind,
+        request_validator=partial(_validate_task, kind), limits=_submission_limits,
+        parameters_schema=object_schema({'case_id': {'type': 'string', 'minLength': 1},
         'method_id': {'type': 'string', 'minLength': 1}, 'seed': {'type': 'integer'}},
-        required=('case_id', 'method_id', 'seed'), error_code='0419_EXPERIMENT_REQUEST_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = (OUTCOME_FORMAT,)
-
-    @classmethod
-    def validate_parameters(cls, obj, attributes, context):
-        """Check the fixed matrix before running its selected family."""
-        protocol, _, _ = select_cell(context.materialize(obj), attributes)
-        family = family_for(context.registry, protocol)
-        family.validate(protocol)
-        if family.execution_kind != cls.EXECUTION_KIND:
-            raise PlannerError('EXPERIMENT_QUEUE_INVALID', 'Семейство требует другую очередь')
-    INPUT_FORMATS: ClassVar = {'dataproduct': (PROTOCOL_FORMAT,)}
-
-    @classmethod
-    def submission_budget(cls, obj, attributes):
-        protocol, _, _ = select_cell(obj, attributes)
-        return _limits(protocol)[0]
-
-    @classmethod
-    def execution_requirements(cls, obj, attributes):
-        protocol, _, _ = select_cell(obj, attributes)
-        return _limits(protocol)[1]
-
-    def run_dataproduct(self, obj, attributes):
-        product = self.planner.materialize(obj)
-        protocol, case, method = select_cell(product, attributes)
-        directory = self.planner.run_directory
-        if directory is None or not (directory / 'request.json').is_file():
-            raise PlannerError('RUN_CONTEXT_REQUIRED', 'Ячейка запускается через JobManager с зафиксированным бюджетом')
-        submitted = json.loads((directory / 'request.json').read_text())
-        if submitted['operation'] != 'run_task' or submitted['object_name'] != obj.name or submitted['execution_kind'] != self.EXECUTION_KIND:
-            raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запрос worker не соответствует протоколу')
-        if type(self) in (RunExperimentCase, RunTrainingExperimentCase):
-            expected, requirements = _limits(protocol)
-        else:
-            # An external task can override either admission hook.
-            expected = self.submission_budget(product, attributes)
-            requirements = self.execution_requirements(product, attributes)
-        if any(submitted['attributes']['compute_budget'].get(key) != value for key, value in expected.items()):
-            raise PlannerError('TASK_BUDGET_CONFLICT', 'Исполнитель получил другой бюджет')
-        if submitted.get('execution_requirements') != requirements:
-            raise PlannerError('TASK_BUDGET_CONFLICT', 'Процессные требования отличаются от протокола')
-        family = family_for(self.planner.registry, protocol)
-        if family.execution_kind != self.EXECUTION_KIND:
-            raise PlannerError('EXPERIMENT_QUEUE_MISMATCH', 'Семейству нужна другая очередь')
-        family.validate(protocol)
-        # select_cell returns private copies from the verified protocol. Keep
-        # their identity separate from the data the family is free to change.
-        cell = dict(case_id=case['case_id'], method_id=method['method_id'], seed=attributes['seed'])
-        source_hash = case['input_hash']
-        outcome = family.run_case(self.planner, protocol, case, method, cell['seed'])
-        # Normalize immediately with explicitly unknown final process resources;
-        # the collector later binds the supervisor's completed receipt.
-        if not isinstance(outcome, dict) or set(outcome) != {'status', 'metrics', 'verified_scopes', 'checks', 'provenance'}:
-            raise PlannerError('EXPERIMENT_OUTCOME_INVALID', 'Исполнитель вернул неверный контракт исхода')
-        record = run_record(protocol, **cell, observed_input_hash=source_hash, resource_usage=dict.fromkeys(USAGE_UNITS), **outcome)
-        value = {'schema_version': OUTCOME_FORMAT, 'protocol_hash': protocol.content_hash, **cell,
-            'input_hash': source_hash, 'job_id': directory.name, 'outcome': deepcopy(outcome),
-            'resource_status': 'awaiting_supervisor_receipt'}
-        value['outcome_hash'] = digest(value)
-        return self.keep(DataProduct(name='experiment-case', format_id=OUTCOME_FORMAT, data=value,
-            data_schema={'type': 'object', 'required': ['outcome_hash', 'protocol_hash', 'job_id', 'outcome']},
-            provenance={'outcome_hash': value['outcome_hash'], 'protocol_hash': protocol.content_hash,
-                        'run_key': record['run_key']}))
+        required=('case_id', 'method_id', 'seed'), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
+        result_formats=(OUTCOME_FORMAT,),
+        input_format_variants={'DataProduct': (PROTOCOL_FORMAT,)})(_run_case)
 
 
-class RunTrainingExperimentCase(RunExperimentCase):
-    """Выполнить ячейку зарегистрированного учебного семейства в прежней trainer очереди."""
-
-    TASK = 'run_training_experiment_case'
-    EXECUTION_KIND = 'trainer'
+RunExperimentCase = _case_task('run_experiment_case', 'worker')
+RunTrainingExperimentCase = _case_task('run_training_experiment_case', 'trainer')
 
 
-@project_task('experiment_matrix', ('dataproduct',), (dict,), read_only=True,
+
+
+@project_task('experiment_matrix', (DataProduct,), (dict,), read_only=True,
     parameters_schema=object_schema(error_code='0419_EXPERIMENT_REQUEST_INVALID'),
-    input_formats={'dataproduct': (PROTOCOL_FORMAT,)})
+    input_format_variants={'DataProduct': (PROTOCOL_FORMAT,)})
 def ExperimentMatrix(context, obj, attributes):
     """Показать обычные enqueue-запросы матрицы, без автоматического запуска при чтении."""
     protocol = read_protocol(context.planner.materialize(obj))
     family = family_for(context.planner.registry, protocol)
     family.validate(protocol)
     definition = protocol.to_dict()
-    task = RunTrainingExperimentCase.TASK if family.execution_kind == 'trainer' else RunExperimentCase.TASK
+    task = RunTrainingExperimentCase.name if family.execution_kind == 'trainer' else RunExperimentCase.name
     return {'protocol_hash': definition['protocol_hash'], 'execution_kind': family.execution_kind,
         'requests': [{'operation': 'run_task', 'object_name': obj.name,
                       'attributes': {'task': task, 'case_id': case['case_id'], 'method_id': method['method_id'], 'seed': seed},
                       'run_key': run_key(definition['protocol_hash'], case['case_id'], method['method_id'], seed)}
-                     for case in definition['inputs']['cases'] for method in definition['methods']
+                     for case in definition['cases'] for method in definition['methods']
                      for seed in definition['uncertainty']['seeds']]}
 
 
-@project_task('collect_experiment_run', ('dataproduct',), (DataProduct,),
+@project_task('collect_experiment_run', (DataProduct,), (DataProduct,),
     parameters_schema=object_schema({'job_id': {'type': 'string', 'pattern': '^[0-9a-f]{32}$'}},
         required=('job_id',), error_code='0419_EXPERIMENT_REQUEST_INVALID'),
-    input_formats={'dataproduct': (PROTOCOL_FORMAT,)})
+    input_format_variants={'DataProduct': (PROTOCOL_FORMAT,)})
 def CollectExperimentRun(context, obj, attributes):
     """Связать завершённый worker, его RunManifest и ресурсный receipt с записью сравнения."""
     job_id = attributes.get('job_id')
@@ -165,7 +155,7 @@ def CollectExperimentRun(context, obj, attributes):
         if receipt.get(key) != (file_digest(directory / name) if (directory / name).is_file() else None):
             raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Исходные файлы receipt изменились', file=name)
     request = json.loads((directory / 'request.json').read_text())
-    if request['operation'] != 'run_task' or request['attributes'].get('task') not in (RunExperimentCase.TASK, RunTrainingExperimentCase.TASK):
+    if request['operation'] != 'run_task' or request['attributes'].get('task') not in (RunExperimentCase.name, RunTrainingExperimentCase.name):
         raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск не является ячейкой протокола')
     source = MissionProject.from_dict(json.loads((directory / 'input-project.json').read_text()))
     original = context.planner.materialize(source.get_item(request['object_name']))
@@ -196,13 +186,13 @@ def CollectExperimentRun(context, obj, attributes):
         versions=manifest.get('versions') if manifest else None)
     if environment is not None:
         outcome['provenance']['hardware_identity'] = environment['hardware_identity']
-    for metric in protocol.metrics:
-        key = metric.metric_id.removeprefix('compute:')
-        if metric.metric_id.startswith('compute:') and key in USAGE_UNITS:
-            outcome['metrics'][metric.metric_id] = {'value': receipt['resource_usage'][key], 'unit': USAGE_UNITS[key],
+    for metric in protocol.to_dict()['metrics']:
+        key = metric["metric_id"].removeprefix('compute:')
+        if metric["metric_id"].startswith('compute:') and key in USAGE_UNITS:
+            outcome['metrics'][metric["metric_id"]] = {'value': receipt['resource_usage'][key], 'unit': USAGE_UNITS[key],
                                                     'source_ref': 'execution-receipt:' + receipt_hash}
-    record = run_record(protocol, **cell, observed_input_hash=case['input_hash'], resource_usage=receipt['resource_usage'], **outcome)
-    result = run_product(protocol, record)
+    result = run_product(protocol, **cell, observed_input_hash=case['input_hash'],
+                         resource_usage=receipt['resource_usage'], **outcome)
     result.artifacts = {'execution_receipt': store.put_artifact_file(job['project_id'], receipt_path,
         role='execution-receipt', media_type='application/json')}
     if manifest is not None:

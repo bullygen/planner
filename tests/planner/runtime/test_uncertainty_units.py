@@ -165,11 +165,11 @@ def ensemble_fixture(monkeypatch):
     engines = {
         "twin": NS(spec=spec, simulate_nominal=simulate,
             configuration_unit=lambda path, scene: matched_unit(path, {"instrument.duration": "s", "instrument.angle": "rad"})),
-        "observation": NS(spec=EngineSpec(name='units', kind='observation', plugin_id='eop',
+        "observation": NS(spec=EngineSpec(name='eop', kind='observation',
             plugin_version='1', implementation_digest='test'), exposure_actions=lambda _: ["a"],
             generate=lambda execution, seed: SyntheticDataset(name='units', snapshot=execution.schedule.snapshot.clone(),
                 schedule_hash=schedule_hash(execution.schedule))),
-        "science": NS(spec=EngineSpec(name='units', kind='science', plugin_id='fisher',
+        "science": NS(spec=EngineSpec(name='fisher', kind='science',
             plugin_version='1', implementation_digest='test'), infer=lambda _: science.clone()),
     }
     registry = NS(resolve=lambda kind, scene: engines[kind], application_plugins=lambda: ())

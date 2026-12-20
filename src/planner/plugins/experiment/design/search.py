@@ -124,14 +124,16 @@ class SystemDesignEvaluator:
 
     def evaluation_inputs(self, intent):
         """Проверить внешние файлы физических входов и при повторном чтении cache."""
-        _, snapshots, _ = self._proposal(intent)
+        return self._prepared_inputs(self._proposal(intent)[1])[1]
+
+    def _prepared_inputs(self, snapshots):
         plugins = self.planner.registry.application_plugins()
         if self._input_manifest(self.sources, plugins) != self.fixed_inputs:
             raise PlannerError(
                 "EVALUATION_INPUT_CHANGED", "Внешние входы исходного опыта изменились во время поиска"
             )
         sources = {name: type(self.sources[name]).from_dict(value) for name, value in snapshots.items()}
-        return self._input_manifest(sources, plugins)
+        return sources, self._input_manifest(sources, plugins)
 
     def _input_manifest(self, sources, plugins):
         inputs = {
@@ -147,12 +149,12 @@ class SystemDesignEvaluator:
         """Вычислить один вариант и записать полное происхождение его результата."""
         if self.planner.control:
             self.planner.control()
-        external_inputs = self.evaluation_inputs(intent)
         definition, snapshots, values = self._proposal(intent)
+        sources, external_inputs = self._prepared_inputs(snapshots)
         candidate_id = digest({"design": self.identity, "values": values})
         project = MissionProject(name=self.planner.project.name)
-        for name, snapshot in snapshots.items():
-            project.add_item(type(self.sources[name]).from_dict(snapshot))
+        for source in sources.values():
+            project.add_item(source)
         if self.workflow is not None:
             project.add_item(self.workflow.clone())
         child = self.planner.child_planner(
@@ -161,7 +163,6 @@ class SystemDesignEvaluator:
             simulator_work_directory=self.planner.engine_context.simulator_work_directory,
             routine_registry=self.planner.routines,
         )
-        bound = None
         try:
             product = system_product("design-" + candidate_id[:20], definition)
             bound = bind_system(child, product)
@@ -202,16 +203,12 @@ class SystemDesignEvaluator:
             "candidate_id": candidate_id,
             "values": values,
         }
-        if self.evaluation_inputs(intent) != external_inputs:
+        if self._prepared_inputs(snapshots)[1] != external_inputs:
             raise PlannerError("EVALUATION_INPUT_CHANGED", "Внешние входы изменились во время оценки состава")
-        payload = {
-            "system": definition,
-            "inputs": snapshots,
-            "values": values,
-            "bindings": bound.to_dict() if bound is not None else None,
-            "project": project.to_dict(),
-            "evaluation": result.to_dict(),
-        }
+        if not result.feasible:
+            return result
+        payload = {"project": project.to_dict(), "binding_name": bound.name, "evaluation_name": result.name,
+                   "design": result.provenance[DESIGN_KEY]}
         sha = digest(payload)
         atomic_json(self.directory / "candidates" / (sha + ".json"), payload)
         atomic_json(self.directory / "schedules" / (digest(result.schedule.name) + ".json"), {"sha256": sha})
@@ -224,16 +221,26 @@ class SystemDesignEvaluator:
             raise PlannerError("SYSTEM_DESIGN_UNEVALUATED", "L1 вернул вариант без выполненной оценки")
         sha = json.loads(path.read_text())["sha256"]
         source = self.directory / "candidates" / (sha + ".json")
-        return source, checked_candidate(source.read_bytes(), point, sha), sha
+        return source, checked_candidate(self.planner, source.read_bytes(), point, sha), sha
 
 
-def checked_candidate(raw, point, sha):
+def checked_candidate(planner, raw, point, sha):
     """Проверить сохранённую оценку перед публикацией или выбором варианта."""
-    payload = json.loads(raw)
-    evaluation = payload["evaluation"]
-    if (digest(payload) != sha or not evaluation["feasible"]
-            or evaluation["schedule"]["name"] != point["schedule"]
-            or evaluation["objectives"] != point["objectives"]
-            or evaluation["objective_units"] != point["objective_units"]):
+    if digest(raw) != sha:
+        raise PlannerError("SYSTEM_DESIGN_RESULT_CHANGED", "Нарушена целостность сохранённой оценки")
+    try:
+        payload = json.loads(raw)
+        project = MissionProject.from_dict(payload["project"])
+        evaluation = planner.materialize(project.get_item(payload["evaluation_name"]))
+        binding = planner.materialize(project.get_item(payload["binding_name"]))
+        matches = (evaluation.feasible and evaluation.schedule.name == point["schedule"]
+                   and evaluation.objectives == point["objectives"] and evaluation.objective_units == point["objective_units"]
+                   and isinstance(payload["design"]["values"], dict))
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise PlannerError("SYSTEM_DESIGN_RESULT_CHANGED", "Нарушена структура сохранённой оценки") from error
+    if not matches:
         raise PlannerError("SYSTEM_DESIGN_RESULT_CHANGED", "Точка не совпадает с сохранённой физической оценкой")
-    return payload
+    saved = evaluation.to_dict()
+    saved["provenance"][DESIGN_KEY] = payload["design"]
+    return {"project": payload["project"], "bindings": binding.to_dict(), "evaluation": saved,
+            "values": payload["design"]["values"]}

@@ -1,4 +1,4 @@
-"""Stable-release discovery, certified source builds and atomic activation."""
+"""Certified builds from the pinned SOAP checkout and atomic activation."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import tempfile
@@ -15,8 +14,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Protocol
-from urllib.request import Request, urlopen
+from typing import Any, Iterator, Mapping
 
 from soap_adapter.issues import parse_soap_issues
 from soap_adapter.outputs import inspect_artifacts
@@ -24,111 +22,17 @@ from soap_adapter.payload import load_payload
 from soap_adapter.payload import prepare_payload
 from soap_adapter.runner import SoapRunner
 
-REPOSITORY_URL = "https://github.com/afraerman/soap_development.git"
-RELEASES_API = (
-    "https://api.github.com/repos/afraerman/soap_development/releases?per_page=100"
-)
-_VERSION = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
-
-
-class SoapUnavailableError(RuntimeError):
-    """Raised when no certified SOAP installation can be used."""
+from soap_adapter.errors import SoapUnavailableError
 
 
 @dataclass(frozen=True, slots=True)
 class ReleaseInfo:
     tag: str
     commit: str
-    published_at: str | None = None
-    html_url: str | None = None
-
-
-class ReleaseSource(Protocol):
-    def latest_stable(self) -> ReleaseInfo: ...
 
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def _run_command(
-    command: list[str],
-    *,
-    cwd: Path | None = None,
-    timeout: float = 900.0,
-) -> subprocess.CompletedProcess[str]:
-    process = subprocess.run(
-        command,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        shell=False,
-        timeout=timeout,
-        check=False,
-    )
-    if process.returncode:
-        detail = (process.stderr or process.stdout).strip()[-4000:]
-        raise RuntimeError(f"command failed ({process.returncode}): {' '.join(command)}\n{detail}")
-    return process
-
-
-def _remote_commit(repository: str, ref: str) -> str:
-    result = _run_command(["git", "ls-remote", repository, ref, f"{ref}^{{}}"], timeout=60)
-    rows = [line.split() for line in result.stdout.splitlines() if line.strip()]
-    peeled = next((row[0] for row in rows if row[1].endswith("^{}")), None)
-    direct = next((row[0] for row in rows if row[1] == ref), None)
-    commit = peeled or direct
-    if not commit or not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise RuntimeError(f"remote ref does not resolve to a commit: {ref}")
-    return commit
-
-
-class GitHubReleaseSource:
-    """Discover releases without falling back to branches or arbitrary tags."""
-
-    def __init__(
-        self,
-        *,
-        api_url: str = RELEASES_API,
-        repository_url: str = REPOSITORY_URL,
-    ) -> None:
-        self.api_url = api_url
-        self.repository_url = repository_url
-
-    def latest_stable(self) -> ReleaseInfo:
-        request = Request(
-            self.api_url,
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "spacecraft-soap-connector/1",
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        )
-        with urlopen(request, timeout=30) as response:  # noqa: S310 - fixed GitHub API
-            releases = json.load(response)
-        if not isinstance(releases, list):
-            raise RuntimeError("GitHub Releases response is not a list")
-        candidates: list[tuple[tuple[int, int, int], Mapping[str, Any]]] = []
-        for release in releases:
-            if not isinstance(release, Mapping):
-                continue
-            if release.get("draft") or release.get("prerelease"):
-                continue
-            tag = str(release.get("tag_name", ""))
-            match = _VERSION.fullmatch(tag)
-            if match:
-                candidates.append((tuple(map(int, match.groups())), release))
-        if not candidates:
-            raise RuntimeError("no stable semantic release is published on GitHub")
-        release = max(candidates, key=lambda item: item[0])[1]
-        tag = str(release["tag_name"])
-        commit = _remote_commit(self.repository_url, f"refs/tags/{tag}")
-        return ReleaseInfo(
-            tag=tag,
-            commit=commit,
-            published_at=str(release.get("published_at") or "") or None,
-            html_url=str(release.get("html_url") or "") or None,
-        )
 
 
 class SoapBuilder:
@@ -138,27 +42,6 @@ class SoapBuilder:
         from soap_adapter.paths import separate_roots
         self.root, self.data_root = separate_roots(root, data_root or Path(root) / 'data')
         self.cmake_options = cmake_options
-
-    def _clone_release(self, release: ReleaseInfo, source_dir: Path) -> None:
-        _run_command(
-            [
-                "git",
-                "clone",
-                "--depth",
-                "1",
-                "--branch",
-                release.tag,
-                "--single-branch",
-                REPOSITORY_URL,
-                str(source_dir),
-            ],
-            timeout=300,
-        )
-        actual = _run_command(["git", "rev-parse", "HEAD"], cwd=source_dir).stdout.strip()
-        if actual != release.commit:
-            raise RuntimeError(
-                f"release tag {release.tag} resolved to {actual}, expected {release.commit}"
-            )
 
     def _connect_assets(self, source_dir: Path) -> None:
         for name in ("Files", "libs"):
@@ -184,7 +67,7 @@ class SoapBuilder:
                 result = subprocess.run(arguments, stdout=log, stderr=subprocess.STDOUT,
                                         check=False, timeout=timeout)
             if result.returncode:
-                raise RuntimeError(f'SOAP build failed ({result.returncode}); {log_path}\n' +
+                raise RuntimeError(f'2222_SOAP_BUILD_FAILED: SOAP build failed ({result.returncode}); {log_path}\n' +
                                    log_path.read_text(errors='replace')[-4000:])
 
         build_command(
@@ -211,7 +94,7 @@ class SoapBuilder:
         )
         executable = compile_dir / "soap"
         if not executable.is_file():
-            raise RuntimeError("CMake completed without producing the SOAP console")
+            raise RuntimeError("2223_SOAP_BUILD_OUTPUT_MISSING: CMake completed without producing the SOAP console")
         installed = output_dir / "soap"
         shutil.copy2(executable, installed)
         installed.chmod(installed.stat().st_mode | 0o111)
@@ -229,9 +112,6 @@ class SoapBuilder:
         example = Path(__file__).parent / "examples" / "spectrr_short.json"
         payload, source_dir = load_payload(example)
         runner = SoapRunner(executable)
-        health = runner.healthcheck()
-        if not health["ok"]:
-            raise RuntimeError("; ".join(health["problems"]))
         certification = candidate / "certification"
         certification.mkdir()
 
@@ -252,7 +132,7 @@ class SoapBuilder:
         )
         zero_report = inspect_artifacts(zero_dir, zero, validation_only=True)
         if any(issue.severity == "error" for issue in zero_issues) or not zero_report.complete:
-            raise RuntimeError(f"zero-interval parser certificate failed: {zero_issues}")
+            raise RuntimeError(f"2226_SOAP_CERTIFICATE_RUN_FAILED: zero-interval parser certificate failed: {zero_issues + zero_report.issues}")
 
         missing_interval = deepcopy(zero)
         del missing_interval["simulation"]["interval"]
@@ -272,7 +152,7 @@ class SoapBuilder:
             issues = parse_soap_issues(outcome.stdout, outcome.stderr, exit_code=outcome.exit_code)
             if not any(issue.code == expected for issue in issues):
                 diagnostics = ", ".join(issue.message for issue in issues) or "no diagnostic"
-                raise RuntimeError(f"{name}: expected #{expected}, received {diagnostics}")
+                raise RuntimeError(f"2225_SOAP_CERTIFICATE_DIAGNOSTIC: {name}: expected #{expected}, received {diagnostics}")
 
         physical_dir = certification / "short_physical"
         physical_dir.mkdir()
@@ -296,15 +176,15 @@ class SoapBuilder:
         report = inspect_artifacts(physical_dir, physical)
         if any(issue.severity == "error" for issue in physical_issues) or not report.complete:
             raise RuntimeError(
-                f"short physical certificate failed: {physical_issues + report.issues}"
+                f"2226_SOAP_CERTIFICATE_RUN_FAILED: short physical certificate failed: {physical_issues + report.issues}"
             )
         from soap_adapter.outputs import parse_table
         native_telemetry = parse_table(physical_dir / "telemetry.txt")
         if not all(f"omega_{axis}" in native_telemetry.columns for axis in "xyz"):
-            raise RuntimeError("native velocity certificate: отсутствует угловая скорость SOAP")
+            raise RuntimeError("1227_SOAP_TELEMETRY_VERSION: native velocity certificate: отсутствует угловая скорость SOAP")
         velocities = [native_telemetry.column(f"omega_{axis}") for axis in "xyz"]
         if not any(max(values) - min(values) > 1e-15 for values in velocities):
-            raise RuntimeError("native velocity certificate: скорость не отражает изменение native momentum")
+            raise RuntimeError("2220_SOAP_ANGULAR_VELOCITY_MISMATCH: native velocity certificate: скорость не отражает изменение native momentum")
         # Регрессия v0.2.0: начало не в нуле, subsecond step, несколько stop и
         # свободный хвост после последнего режима. Проверка требует native output.
         from soap_adapter.actions import SoapAction
@@ -321,7 +201,7 @@ class SoapBuilder:
         boundary_issues = parse_soap_issues(boundary_outcome.stdout, boundary_outcome.stderr, exit_code=boundary_outcome.exit_code)
         boundary_report = inspect_artifacts(boundary_dir, boundary)
         if any(issue.severity == "error" for issue in boundary_issues) or not boundary_report.complete:
-            raise RuntimeError(f"action boundary certificate failed: {boundary_issues + boundary_report.issues}")
+            raise RuntimeError(f"2226_SOAP_CERTIFICATE_RUN_FAILED: action boundary certificate failed: {boundary_issues + boundary_report.issues}")
         from soap_adapter.native_certificates import certify_scan_velocity
         from soap_adapter.native_certificates import certify_slew_boundary
         from soap_adapter.native_certificates import certify_orbit_grid
@@ -342,30 +222,6 @@ class SoapBuilder:
         # активации/rollback, а не исчезают после удаления staging.
         shutil.copytree(certification, candidate / "build" / "certification")
 
-    def stage(self, release: ReleaseInfo, candidate: Path) -> dict[str, Any]:
-        source_dir = candidate / "source"
-        self._clone_release(release, source_dir)
-        from soap_adapter.regression_certificates import reference_from_checkout
-        reference = reference_from_checkout(source_dir, release)
-        from soap_adapter.native_patches import apply_patches
-        changes = apply_patches(source_dir)
-        self._connect_assets(source_dir)
-        executable = self._compile(source_dir, candidate)
-        self._certify(executable, candidate, reference)
-        shutil.rmtree(source_dir / ".git")
-        return {
-            "release": release.tag,
-            "commit": release.commit,
-            "source_policy": "adapter-managed",
-            "adapter_changes": changes,
-            "published_at": release.published_at,
-            "release_url": release.html_url,
-            "installed_at": _utc_now(),
-            "certified": True,
-            "binary_sha256": hashlib.sha256(executable.read_bytes()).hexdigest(),
-            "reference_input": reference,
-        }
-
 
 class SoapLifecycle:
     """Own the one active and one previous certified SOAP installation."""
@@ -375,8 +231,6 @@ class SoapLifecycle:
         root: str | Path,
         *,
         data_root: str | Path | None = None,
-        release_source: ReleaseSource | None = None,
-        builder: SoapBuilder | None = None,
     ) -> None:
         from soap_adapter.paths import separate_roots
         self.root, self.data_root = separate_roots(root, data_root or Path(root) / 'data')
@@ -384,9 +238,6 @@ class SoapLifecycle:
         self.source = self.root / "source"
         self.build = self.root / "build"
         self.previous = self.root / "previous"
-        self.staging = self.root / ".staging"
-        self.release_source = release_source or GitHubReleaseSource()
-        self.builder = builder or SoapBuilder(self.root, data_root=self.data_root)
         digest = hashlib.sha256(str(self.root).encode()).hexdigest()[:16]
         self.lock_path = Path(tempfile.gettempdir()) / f"spacecraft-soap-{digest}.lock"
 
@@ -402,21 +253,27 @@ class SoapLifecycle:
             "previous": None,
             "last_check_at": None,
             "last_update": None,
-            "message": "SOAP has not been installed",
+            "message": "Не установлен исполняемый файл SOAP",
         }
 
     def status(self) -> dict[str, Any]:
         if not self.status_path.is_file():
-            return self._default_status()
+            return dict(self._default_status(), code="1838_SOAP_RUNTIME_UNAVAILABLE")
         try:
             value = json.loads(self.status_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            value = self._default_status()
-            value.update(state="STATUS_INVALID", message="status.json is unreadable")
-        if value.get("active") and not self.executable.is_file():
-            value.update(state="ACTIVE_MISSING", message="active SOAP executable is missing")
-        elif value.get("active") and value["active"].get("source_policy") not in {"upstream", "adapter-managed"}:
-            value.update(state="SOURCE_MISMATCH", message="SOAP installation requires a verified source receipt")
+        except (OSError, ValueError):
+            value = None
+        if not isinstance(value, dict) or any(
+                value.get(k) is not None and not isinstance(value[k], dict) for k in ("active", "previous")):
+            return dict(self._default_status(), state="STATUS_INVALID", code="2263_SOAP_STATUS_INVALID",
+                        message="Повреждены сведения об установке SOAP в status.json")
+        active = value.get("active")
+        if not active or not self.executable.is_file():
+            value.update(state="ACTIVE_MISSING", code="1838_SOAP_RUNTIME_UNAVAILABLE",
+                         message="Нет исполняемого файла SOAP или сведений об активной сборке")
+        elif active.get("source_policy") not in {"upstream", "adapter-managed"} or active.get("certified") is not True:
+            value.update(state="SOURCE_MISMATCH", code="2262_SOAP_SOURCE_RECEIPT_INVALID",
+                         message="Не подтверждён источник или сертификация активной сборки SOAP")
         return value
 
     def _write_status(self, value: Mapping[str, Any]) -> None:
@@ -493,89 +350,26 @@ class SoapLifecycle:
                     location = self.data_root if name == 'Files' else self.root
                     target.symlink_to((location / name).resolve(), target_is_directory=True)
 
-    def ensure_ready(self, *, check_updates: bool = True) -> dict[str, Any]:
+    def ensure_ready(self) -> dict[str, Any]:
         with self._locked():
             current = self.status()
-            active = current.get("active") if self.executable.is_file() else None
-            if active and active.get("source_policy") not in {"upstream", "adapter-managed"}:
-                active = None
-            if not check_updates and active:
-                return current
-            if not check_updates:
-                raise SoapUnavailableError(
-                    "SOAP не готов к запуску. Проверьте исполняемый файл и сведения об активной сборке."
-                )
-            try:
-                release = self.release_source.latest_stable()
-                now = _utc_now()
-                if active and release.tag == active.get("release"):
-                    if release.commit != active.get("commit"):
-                        current.update(
-                            state="RELEASE_TAG_CHANGED",
-                            last_check_at=now,
-                            last_update={
-                                "status": "RELEASE_TAG_CHANGED",
-                                "at": now,
-                                "remote_commit": release.commit,
-                            },
-                            message=(
-                                f"stable tag {release.tag} moved; active certified commit was retained"
-                            ),
-                        )
-                        self._write_status(current)
-                        return current
-                    current.update(
-                        state="READY",
-                        last_check_at=now,
-                        last_update={"status": "UP_TO_DATE", "at": now},
-                        message=f"SOAP {release.tag} is active and certified",
-                    )
-                    self._write_status(current)
-                    return current
-
-                if self.staging.exists():
-                    shutil.rmtree(self.staging)
-                candidate = self.staging / "candidate"
-                candidate.mkdir(parents=True)
-                metadata = self.builder.stage(release, candidate)
-                if metadata.get("commit") != release.commit or not metadata.get("certified"):
-                    raise RuntimeError("staged installation metadata failed integrity checks")
-                self._promote(candidate, metadata)
-                shutil.rmtree(self.staging, ignore_errors=True)
-                return self.status()
-            except Exception as exc:
-                shutil.rmtree(self.staging, ignore_errors=True)
-                now = _utc_now()
-                if active:
-                    current.update(
-                        state="READY_WITH_UPDATE_ERROR",
-                        last_check_at=now,
-                        last_update={"status": "UPDATE_FAILED", "at": now, "error": str(exc)},
-                        message="update failed; the active certified SOAP installation was retained",
-                    )
-                    self._write_status(current)
-                    return current
-                failed = self._default_status()
-                failed.update(
-                    state="INSTALL_FAILED",
-                    last_check_at=now,
-                    last_update={"status": "INSTALL_FAILED", "at": now, "error": str(exc)},
-                    message="SOAP installation failed and no certified installation is active",
-                )
-                self._write_status(failed)
-                raise SoapUnavailableError(str(exc)) from exc
+            if "code" in current:
+                raise SoapUnavailableError(current["code"], current["message"])
+            return current
 
     def rollback(self) -> dict[str, Any]:
         with self._locked():
             current = self.status()
             active = current.get("active")
+            if "code" in current and current["code"] != "1838_SOAP_RUNTIME_UNAVAILABLE":
+                raise SoapUnavailableError(current["code"], current["message"])
             previous = current.get("previous")
             previous_source = self.previous / "source"
             previous_build = self.previous / "build"
-            if previous and previous.get("source_policy") not in {"upstream", "adapter-managed"}:
-                raise SoapUnavailableError("previous SOAP installation has no upstream source receipt")
+            if previous and (previous.get("source_policy") not in {"upstream", "adapter-managed"} or previous.get("certified") is not True):
+                raise SoapUnavailableError("2262_SOAP_SOURCE_RECEIPT_INVALID", "previous SOAP installation has no upstream source receipt")
             if not active or not previous or not previous_source.is_dir() or not (previous_build / "soap").is_file():
-                raise SoapUnavailableError("no previous certified SOAP installation is available")
+                raise SoapUnavailableError("2252_SOAP_ROLLBACK_UNAVAILABLE", "no previous certified SOAP installation is available")
             swap = self.root / ".rollback-swap"
             shutil.rmtree(swap, ignore_errors=True)
             swap.mkdir()

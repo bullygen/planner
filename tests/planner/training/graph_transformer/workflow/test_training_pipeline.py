@@ -194,7 +194,7 @@ def test_supervised_stages_resume_compare_and_collect_unregistered_candidates(pl
     assert not benchmark.metrics["gates"]["enough_test_families"]
     assert benchmark.metrics["intervals"]["new_failure_probability"]["interval"][1] > 0
     assert benchmark.records and benchmark.records[0]["gds"]["simulation_success"]
-    response = planner.register_model(result, benchmark=benchmark.name, raise_on_error=False)
+    response = planner.register_model(result, benchmarks=[benchmark.name], raise_on_error=False)
     assert not response.ok and "0695_MODEL_BENCHMARK_FAILED" in response.error
     new_configuration = {"generation": {"max_instances": 1, "families": [
         {"family_id": "new-training", "split": "train", "instances": 1, "seed": 781,

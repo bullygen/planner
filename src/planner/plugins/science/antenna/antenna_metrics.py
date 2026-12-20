@@ -45,37 +45,31 @@ def observation_target(config):
 
 def observation_speed(execution, records):
     """Показатели на сутки нормируются по горизонту, а не обещают суточный результат."""
-    horizon = execution.schedule.snapshot.horizon_s
-    target, unit = observation_target(execution.schedule.snapshot.config)
-    ids = {row["scan_id"] for row in records}
-    physical = [a for a in execution.executed_actions if a.kind == 'science_scan']
-    physical_ids = {a.name for a in physical}
-    scans = sorted((a for a in physical if a.name in ids), key=lambda a: a.start_s)
-    from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-    planned = [a for a in [*completed_history_actions(execution.schedule.snapshot), *execution.schedule.actions] if a.kind == 'science_scan']
+    from planner.plugins.science.antenna.antenna_progress import planned_scans, scan_activity
+    snapshot = execution.schedule.snapshot
+    return scan_speed(snapshot.horizon_s, observation_target(snapshot.config), planned_scans(execution.schedule),
+                      **scan_activity(execution, records))
+
+
+def scan_speed(horizon, goal, planned, *, physical, counts, busy, slew):
+    target, unit = goal
+    samples = sum(counts.values())
+    scans = sorted((a for key, a in physical.items() if counts[key]), key=lambda a: a.start_s)
     starts = [a.start_s for i, a in enumerate(scans) if i == 0 or a.target_id != scans[i - 1].target_id]
     switches = np.diff(starts)
-    network_slew = {}
-    # Потеря данных не превращает выполненное движение/наблюдение в простой.
-    busy = [(a.start_s, a.get_end_s()) for a in physical]
-    for row in execution.telemetry:
-        if row.get("action_id") in physical_ids and "slew_duration_s" in row:
-            key, duration = row["action_id"], row["slew_duration_s"]
-            network_slew[key] = max(network_slew.get(key, 0.), duration)
-            busy.append((row["slew_start_s"], row["slew_start_s"] + duration))
     return {
         "scans_total": len(planned), "physically_completed_scans": len(physical),
         "failed_scans": len(planned)-len(scans),
-        "successful_scans": len(scans), "successful_baseline_delays": len(records),
+        "successful_scans": len(scans), "successful_baseline_delays": samples,
         "successful_scans_per_day": len(scans) * 86400. / horizon,
-        "successful_baseline_delays_per_day": len(records) * 86400. / horizon,
+        "successful_baseline_delays_per_day": samples * 86400. / horizon,
         "observations_target_fraction": (None if target is None else
-            (len(scans) if unit == "network_scan" else len(records)) * 86400. / horizon / target),
+            (len(scans) if unit == "network_scan" else samples) * 86400. / horizon / target),
         "median_source_switch_interval_s": float(np.median(switches)) if len(switches) else None,
         "p90_source_switch_interval_s": float(np.quantile(switches, .9)) if len(switches) else None,
         "science_duty_cycle": _covered_seconds([(a.start_s, a.get_end_s()) for a in scans], horizon) / horizon,
         "idle_fraction": 1. - _covered_seconds(busy, horizon) / horizon,
-        "mean_slew_time_s": float(np.mean(list(network_slew.values()))) if network_slew else None,
+        "mean_slew_time_s": float(np.mean(list(slew.values()))) if slew else None,
     }
 
 

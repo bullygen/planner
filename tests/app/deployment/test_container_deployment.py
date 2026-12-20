@@ -32,6 +32,22 @@ installer = load('container_install')
 service = load('container_service')
 
 
+@pytest.mark.parametrize('script,args,status,code', [
+    ('container-install', ['--invalid'], 2, 'CONTAINER_INSTALL_OPTIONS'),
+    ('container-start', [], 2, 'CONTAINER_RUNTIME_MISSING'),
+    ('container-stop', ['--invalid'], 2, 'CONTAINER_STOP_ARGUMENTS'),
+    ('container-update', [], 1, 'CONTAINER_RUNTIME_MISSING'),
+    ('host/container', [], 2, 'CONTAINER_HOST_ARGUMENTS'),
+])
+def test_container_command_explains_rejection_before_changes(tmp_path, script, args, status, code):
+    command = Path(__file__).resolve().parents[3] / 'deploy' / (script + '.sh')
+    result = subprocess.run(['bash', command, *args], cwd=tmp_path, capture_output=True, text=True,
+                            env=dict(os.environ, APS_CONTAINER_STATE=str(tmp_path)))
+    assert result.returncode == status and not list(tmp_path.iterdir())
+    name, reason = result.stderr.strip().split(': ', 1)
+    assert name[:4].isdigit() and name[4:] == '_' + code and reason
+
+
 @pytest.fixture
 def fake_build(tmp_path, monkeypatch):
     root = tmp_path / 'checkout with spaces'
@@ -443,9 +459,9 @@ def test_failed_process_start_cleans_prior_role(tmp_path, monkeypatch, process_e
     assert not service.marked_processes(env[service.MARKER])
 
 
-@pytest.mark.parametrize('value', ['0', '65536', '-1'])
+@pytest.mark.parametrize('value', ['0', '65536', '-1', 'invalid'])
 def test_invalid_port(value):
-    with pytest.raises(service.argparse.ArgumentTypeError):
+    with pytest.raises(service.argparse.ArgumentTypeError, match='2403_SERVICE_PORT_INVALID'):
         service.validate_port(value)
 
 

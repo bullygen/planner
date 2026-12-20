@@ -5,9 +5,8 @@ from copy import deepcopy
 from planner.client.study import open_run, sweep, world_input
 from planner.domain import BenchmarkRun, DatasetManifest, TrainingRun
 from planner.errors import PlannerError
-from pathlib import Path
+from planner.presets.geodesy import delay_inputs, c04_orientation
 from planner.domain import MissionProject
-from planner.presets.geodesy import c04_orientation
 from planner.world_source import load_world_project
 
 
@@ -23,7 +22,7 @@ def control_session(project, settle_s, *, scan_count=None, source_order=None, ca
     scans = world['observations']
     if scan_count is not None:
         if type(scan_count) is not int or scan_count < 1:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', example='S06')
+            raise PlannerError('OBSERVATION_COUNT_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', example='S06')
         if cadence_s is None:
             cadence_s = world['horizon_s'] / len(scans)
         original = list(scans)
@@ -34,7 +33,7 @@ def control_session(project, settle_s, *, scan_count=None, source_order=None, ca
         sources = scene.config['sources']
         targets = [sources[i]['source_id'] for i in source_order]
         if not targets:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите хотя бы один источник', field='source_order', example='S06')
+            raise PlannerError('WORLD_SESSION_TARGETS_INVALID', 'Укажите хотя бы один источник', field='source_order', example='S06')
         for i, scan in enumerate(scans):
             scan['target_id'] = targets[i % len(targets)]
     if cadence_s is not None:
@@ -49,10 +48,8 @@ def score(result):
 def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4):
     """Продлить сеансы в их собственном порядке и согласовать геометрию с входами ARIADNA."""
     if type(scans) is not int or not 4 <= scans <= 12:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для программы требуется от 4 до 12 сканов', field='scans', example='S06', actual=scans, expected=[4, 12])
-    if ephemeris_path is not None and file_refs is not None:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Для геометрии и задержек нужен один закреплённый набор научных файлов', field='file_refs', example='S06')
-
+        raise PlannerError('OBSERVATION_COUNT_INVALID', 'Для программы требуется от 4 до 12 сканов', field='scans', example='S06', actual=scans, expected=[4, 12])
+    inputs = delay_inputs(ephemeris_path, eop_path, file_refs) if ephemeris_path is not None or file_refs is not None else {}
     project = load_world_project(__file__)
     data = project.to_dict()
     data['name'] = 'graph-schedule'
@@ -63,17 +60,10 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scans=4)
         scene = intent['snapshot']
         config = scene['config']
         delay = config['science']['delay_model']
-        if ephemeris_path is not None or file_refs is not None or eop_path is not None:
-            if eop_path is None:
-                import ariadna_data
-                eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        if inputs or eop_path is not None:
             if ephemeris_path is not None:
                 delay.pop('file_refs', None)
-                delay['ephemeris_path'] = str(Path(ephemeris_path).resolve(strict=True))
-                delay['eop_path'] = str(Path(eop_path).resolve(strict=True))
-            elif file_refs is not None:
-                delay['file_refs'] = file_refs
-            # EOP для L2/L3 интерполируется на начало сеанса. L4 читает весь C04.
+            delay.update(inputs)
             config['eop'], identity = c04_orientation(scene['epoch_utc'], eop_path, file_refs=delay.get('file_refs'))
             intent['provenance']['eop_sha256'] = identity['sha256']
 

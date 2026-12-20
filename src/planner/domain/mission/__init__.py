@@ -13,11 +13,9 @@ class MissionAllocation(Entity):
     intent: Annotated[ExperimentIntent, NotNone()]
     """Полная программа, включая ещё не уточнённые будущие цели и физический контекст."""
     windows: Annotated[list[dict[str, Any]], NotNone()]
-    """Непересекающиеся окна: window_id/start_s/end_s/quantum_s; дополнительные поля определяет модуль назначения."""
+    """Непересекающиеся окна: window_id/start_s/end_s/quantum_s/goal_ids; дополнительные поля определяет модуль назначения."""
     groups: list[dict[str, Any]] = []
     """Неделимые группы goal_ids с group_id, minimum_span_s и необязательным maximum_span_s; все цели группы получают одно окно."""
-    assignments: dict[str, list[str]] = {}
-    """Цели, назначенные каждому окну window_id; начало действий определит локальный GDS."""
     omitted_goal_ids: list[str] = []
     """Необязательные цели, не выбранные в предварительное назначение."""
     status: Literal["ALLOCATED", "INFEASIBLE_RELAXATION", "SEARCH_LIMIT"] = "SEARCH_LIMIT"
@@ -35,12 +33,10 @@ class MissionProgress(Entity):
     """Полная исходная программа и её распределение на кампании."""
     schedule: ScheduleCandidate | None = None
     """Последний успешно проверенный prefix; horizon_s указывает границу подтверждённого времени."""
-    processed_window_ids: list[str] = []
-    """Хронологически обработанные окна; ещё не обработанные не считаются выполненными."""
     status: Literal["PARTIAL", "REFINED", "REPAIR_REQUIRED"] = "PARTIAL"
     """REFINED означает проверку всех заданных окон, а не автоматически всего годового горизонта."""
     last_attempt: ScheduleCandidate | None = None
-    """Последняя попытка, включая неудачную; подтверждённый prefix при отказе сохраняется."""
+    """Неудачная попытка при REPAIR_REQUIRED. Подтверждённое расписание сохраняется отдельно."""
     history: list[dict[str, Any]] = []
     """Окна, ограничения сетки GDS, статусы целей и причины неудачных попыток."""
 
@@ -49,5 +45,5 @@ def allocation_hash(allocation):
     """Связать назначение с программой и окнами без циклического receipt."""
     from planner.domain.content import digest
     return digest({"intent": allocation.intent.to_dict(), "windows": allocation.windows,
-                   "groups": allocation.groups, "assignments": allocation.assignments,
+                   "groups": allocation.groups,
                    "omitted_goal_ids": allocation.omitted_goal_ids, "configuration": allocation.configuration})

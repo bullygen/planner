@@ -65,7 +65,7 @@ def test_invalid_station_contract_is_not_assumed_available(patch):
 
 @pytest.mark.parametrize('config',[{'minimum_stations_per_science_scan':0},{'minimum_stations_per_science_scan':True}])
 def test_minimum_is_a_positive_integer(config):
-    with pytest.raises(PlannerError):network_availability(scene(**config))
+    with pytest.raises(PlannerError, match='1318_STATION_COUNT'):network_availability(scene(**config))
 
 
 def test_unknown_sample_is_not_zero_reserve_or_a_known_verdict():

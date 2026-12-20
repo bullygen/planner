@@ -43,7 +43,7 @@ def sources(execution):
                 origin('snapshot.initial_state', 'propellant_kg', 'kg', 'configured_initial_value'))
         else:
             from planner.errors import PlannerError
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Для остатка топлива нужен явный propellant_source')
+            raise PlannerError('PROPELLANT_SOURCE_REQUIRED', 'Для остатка топлива нужен явный propellant_source')
     for name, unit, quantity in (
         ('position_km', 'km', 'ephemeris.coord_xyz'), ('velocity_km_s', 'km/s', 'ephemeris.vel_xyz'),
         ('quaternion_wxyz', '1', 'ephemeris.quat_wxyz'),

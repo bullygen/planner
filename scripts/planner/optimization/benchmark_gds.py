@@ -20,9 +20,9 @@ class Measurement:
         self.output = output
         self.root = Path('/sys/fs/cgroup') / Path('/proc/self/cgroup').read_text().strip().split('::', 1)[1].lstrip('/')
         if (self.root/'memory.max').read_text().strip() == 'max' or int((self.root/'memory.max').read_text()) > 1024**3:
-            raise RuntimeError('Нужен действующий local_check, пределы не обходятся')
+            raise RuntimeError('2480_CHECK_GUARD_REQUIRED: Нужен действующий local_check, пределы не обходятся')
         if 'aps-local-check-' not in str(self.root):
-            raise RuntimeError('Run through scripts/local_check.py')
+            raise RuntimeError('2480_CHECK_GUARD_REQUIRED: Run through scripts/local_check.py')
         self.start = time.monotonic()
         self.phase = 'initialization'
         self.phases = {}
@@ -94,7 +94,7 @@ def main():
     parser.add_argument('--output',type=Path,required=True)
     args = parser.parse_args()
     if args.output.exists():
-        raise ValueError('Use a fresh output; previous measurements are retained')
+        raise ValueError('2455_BUILD_OUTPUT_OCCUPIED: Use a fresh output; previous measurements are retained')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     measurement = Measurement(args.output)
     report = {'case':args.project + ':' + args.object,'label':args.label,'status':'running','sample_interval_s':.1,

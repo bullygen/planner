@@ -122,7 +122,7 @@ with MissionPlanner(MissionProject(name='session'), plugins=notebook_plugins(mod
 
 Все три операции возвращают `ScheduleCandidate`. Для `FEASIBLE` нужны действующее подтверждение и отсутствие нарушений. Класс вызывает проверку, например `check_schedule` из `planner.plugins.scheduler.checker` с `dynamics=True` и выбранным `twin`. Проверка структуры не подтверждает движение антенн. Ядро [сверяет ответ с исходным входом](../../../src/planner/domain/plans/scheduling.py).
 
-Для каждого контекста запуска фабрика создаёт новый движок. Замените `ScipySlotScheduler` из [пакета ниже](#отдельный-устанавливаемый-пакет) своей фабрикой. Согласуйте профиль опыта с `spec.plugin_id`.
+Для каждого контекста запуска фабрика создаёт новый движок. Замените `ScipySlotScheduler` из [пакета ниже](#отдельный-устанавливаемый-пакет) своей фабрикой. Согласуйте профиль опыта с `spec.name`.
 
 <!-- example: runnable external_l2_class -->
 ```python
@@ -213,7 +213,7 @@ def mechanism_oracle(query, context):
         # Явное свойство идеального привода: команда момента меняется мгновенно.
         return context.decision(0.0)
     execution = context.simulate(query.schedule, forecast=True)
-    return context.decision(query.duration_s, execution,
+    return context.decision(query.goal.duration_s, execution,
                             unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
 
 adapter = GdsOracleAdapter(mechanism_oracle, max_evaluations=30)
@@ -290,7 +290,7 @@ print(result.schedule.diagnostics['assignment'])
 | --- | --- |
 | `violations` | Для каждой причины `Violation` задайте имя, `code` и `message`. По возможности укажите действия `activity_ids`, интервал `time_range` в секундах, `observed`, `limit` и `causal_tags`. Уровни `severity` различают нарушение `hard`, предпочтение `soft` и нехватку данных `unknown` |
 | `realized_durations` | Фактические длительности в секундах по именам целей |
-| `resource_profiles`, `suggested_cuts` | Профили ресурсов и предложенные исключения. Формат записей зависит от модели |
+| `resource_profiles` | Профили ресурсов. Формат записей зависит от модели |
 
 <!-- example: runnable external_l2_repair -->
 ```python

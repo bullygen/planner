@@ -106,6 +106,6 @@ def test_sqlite_counters_cleaned_on_corrupt_record(manifest_factory):
     rows[1]['reference']['sha256'] = '0' * 64
     ref, _ = publish_records(planner, 'plans-index', rows)
     source.artifacts = [ref]
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0085_ARTIFACT_CORRUPTED'):
         select_simulation_batch(planner, source, max_rollouts=2, per_instance=1)
     assert not list(planner.run_directory.glob('sampling-*'))

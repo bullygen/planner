@@ -39,14 +39,14 @@ def run_experiment(planner, project):
 
 def test_project_program_does_not_evaluate_expressions():
     text = 'PROJECT_CODE = project_program("x", inputs=read_private_file())'
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1270_SOURCE_GRAMMAR'):
         declaration(text)
 
 
 def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     from aps_app.projects.code.physical_sources import board_program
-    graph = PipelineDefinition(name='board', profile=EngineProfile(name='selected'), steps={
+    graph = PipelineDefinition(name='board', steps={
         'program': {'operation':'prepare','obj':'@world','attributes':{},'after':[]},
         'plan': {'operation':'schedule','obj':'@program','attributes':{},'after':['program']}}).to_dict()
     rendered = board_program(graph, {'world':'observatory'})
@@ -56,57 +56,6 @@ def test_graph_created_on_board_uses_public_python_calls_with_the_same_graph():
     assert 'program = planner.prepare(world)' in rendered.text
     assert 'plan = planner.schedule(program)' in rendered.text
     assert parse(rendered.manifest, rendered.files).entity == rendered.entity
-
-
-def test_each_tutorial_graph_can_be_drawn_and_reopened_as_python(tmp_path):
-    import gzip
-    import json
-    import runpy
-    from unittest.mock import patch
-    from aps_app.projects.code import project_source
-    from pathlib import Path
-    from aps_app.projects.code.physical_sources import board_program
-    from aps_app.projects.code.project_manifest import declared_paths
-    from aps_app.projects.inputs.examples import EXAMPLES
-    from planner.domain import MissionProject
-
-    root = Path(__file__).resolve().parents[3]
-    for example, (_, filename) in EXAMPLES.items():
-        folder = (root / 'tutorials/scenarios' / filename).parent
-        description = declaration((folder / 'main.py').read_text())[3]
-        source = parse(description, {name:(folder/name).read_text() for name in declared_paths(description)})
-        with gzip.open(root / 'tests/app/fixtures/benchmarks' / (example + '.json.gz')) as stream:
-            snapshot = json.load(stream)['project']
-        with patch.object(project_source, 'manifest', wraps=project_source.manifest) as validations:
-            rendered = board_program(source.entity, source.bindings, read_input=snapshot['items'].__getitem__)
-        assert validations.call_count == 1, example
-        assert max(map(len, rendered.text.splitlines())) <= 120, example
-        if example in ('S04', 'S05', 'S09'):
-            code = rendered.files['world.py']
-            assert "spacecraft='body'" in code and "roles=['carrier', 'receiver']" in code
-        assert parse(rendered.manifest, rendered.files).entity == source.entity, example
-        # The generated files must also run as ordinary Python in a copied directory.
-        directory = tmp_path / example
-        directory.mkdir()
-        for name, content in rendered.files.items():
-            (directory / name).write_text(content)
-        module = runpy.run_path(str(directory / 'main.py'))
-        import ast
-        for path, symbol in [('main.py', 'run_experiment'), ('world.py', 'make_world')]:
-            tree = ast.parse(rendered.files[path])
-            assert [n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)] == [symbol]
-        from planner.client.project_inputs import create_project
-        reopened = create_project(module['run_experiment'])
-        # A local study can read the checked plan, execution and downstream results in both workflows.
-        from unittest.mock import MagicMock
-        planner = MagicMock()
-        outputs = module['run_experiment'](planner, reopened)
-        assert isinstance(outputs, tuple) and outputs[:2] == (planner.check.return_value, planner.simulate.return_value), example
-        if example != 'S05':
-            assert outputs[3] is planner.infer.return_value
-        assert isinstance(reopened, MissionProject)
-        for name in source.bindings.values():
-            assert reopened.get_item(name).to_dict() == snapshot['items'][name], (example, name)
 
 
 def test_python_project_uses_its_own_declaration_without_json():
@@ -189,10 +138,10 @@ def test_shared_instrument_is_inferred_from_world_use_without_generator():
     from aps_app.projects.code.embedded import read_manifest
     from aps_app.projects.code.physical_sources import board_program, source_inputs
     from tests.fixtures.sunshade import two_screens
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     items = two_screens().to_dict()['items']
-    graph = PipelineDefinition(name='shared', profile=EngineProfile(name='example'), steps={
+    graph = PipelineDefinition(name='shared', steps={
         'program': dict(operation='prepare', obj='@world', attributes={}, after=[]),
         'baseline': dict(operation='prepare', obj='@reference', attributes={}, after=['program'])})
     files = board_program(graph.to_dict(), {'world':'screen-trial', 'reference':'screen-reference'},
@@ -209,66 +158,6 @@ def test_shared_instrument_is_inferred_from_world_use_without_generator():
     assert set(models) == {'screen-trial', 'screen-reference', 'telescope-trial', 'telescope-reference'}
 
 
-def test_import_decodes_each_executable_world_only_once(monkeypatch):
-    from pathlib import Path
-    from time import perf_counter
-    from aps_app.projects.code import physical_sources as board
-    from planner.client.project_inputs import create_project, load_experiment
-
-    original = board.read_world_source
-    calls = []
-
-    def measured(*args, **kwargs):
-        calls.append(args[0])
-        return original(*args, **kwargs)
-
-    monkeypatch.setattr(board, 'read_world_source', measured)
-    elapsed = 0
-    for folder in sorted(Path('tutorials/scenarios').glob('S0?')):
-        files = {path: (folder / path).read_text() for path in ('main.py', 'world.py')}
-        parsed = parse(declaration(files['main.py'])[3], files)
-        started = perf_counter()
-        models, _ = board.source_inputs(parsed)
-        elapsed += perf_counter() - started
-        assert models == create_project(load_experiment(folder / 'main.py')).to_dict()['items']
-    print('Decoded nine worlds in', round(elapsed, 3), 'seconds')
-    assert len(calls) == 9
-
-
-def test_single_module_parse_per_import(monkeypatch):
-    from pathlib import Path
-    import ast
-    import libcst
-    from aps_app.projects.code import storage
-    from aps_app.projects.code.embedded import read_manifest
-
-    folder = Path('tutorials/scenarios/S02')
-    files = {path: (folder / path).read_text() for path in ('main.py', 'world.py')}
-    desc = read_manifest(files, files.__getitem__)
-    main = files['main.py']
-    calls = []
-    def record(reader):
-        def read(text, *args, **kwargs):
-            if text == main:
-                calls.append(reader.__name__)
-            return reader(text, *args, **kwargs)
-        return read
-    monkeypatch.setattr(libcst, 'parse_module', record(libcst.parse_module))
-    monkeypatch.setattr(ast, 'parse', record(ast.parse))
-    from functools import partial
-    read = partial(storage.parse_submission, 'spectral-line', bindings={'world':'radiometer-world'})
-    def project(code):
-        return {'manifest': desc, 'files': {**files, 'main.py': code}}
-    original = read(main, project(main))
-    assert read(main, project(main), original=original) is original
-    assert calls == ['parse_module']
-    other = main.replace('return check, execute, measure, estimate', 'return measure')
-    edited = read(other, project(other), original=original)
-    assert edited.entity['provenance']['python_return'] == 'measure'
-    assert read(main, project(main)).entity == original.entity
-    assert calls == ['parse_module', 'parse_module']
-
-
 def test_experiment_return_is_part_of_the_board():
     from pathlib import Path
     from aps_app.projects.code.embedded import read_manifest
@@ -282,10 +171,21 @@ def test_experiment_return_is_part_of_the_board():
     def read(result):
         files['main.py'] = original.replace('return check, execute, measure, estimate', 'return ' + result + '  # выход')
         return parse(read_manifest(files, files.__getitem__), files)
+    from aps_app.projects.code.storage import parse_submission
+
+    def submit(previous=None):
+        document = {'manifest': read_manifest(files, files.__getitem__), 'files': files.copy()}
+        return parse_submission('spectral-line', files['main.py'], document,
+                                bindings={'scene': 'radiometer-world'}, original=previous)
+
+    files['main.py'] = original
+    previous = submit()
+    assert submit(previous).entity == previous.entity
     _, data, _ = load('S02')
     for result, outputs in [('estimate','estimate'), ('estimate,',['estimate']),
                             ('measure, check, scene', ['measure', 'check', 'scene']), ('None', None)]:
         parsed = read(result)
+        assert submit(previous).entity == parsed.entity
         assert parsed.bindings == {'scene':'radiometer-world'}
         assert parsed.entity['provenance']['python_return'] == outputs
         generated = board_program(parsed.entity, parsed.bindings, read_input=data['project']['items'].__getitem__)
@@ -312,7 +212,7 @@ def run_experiment(planner, project):
 
 
 def test_static_worlds_bindings_and_external_files():
-    text = PROGRAM.replace("@experiment('test')", """@experiment('survey', profile={'seed': 17},
+    text = PROGRAM.replace("@experiment('test')", """@experiment('survey', graph_metadata={'provenance': {'seed': 17}},
     worlds={'world':'world', 'reference':'reference_world'}, dependencies=['camera.py'])""").replace(
         "    program =", """    reference = project.get_item('old')
     corpus = project.get_item('measurements')
@@ -320,7 +220,7 @@ def test_static_worlds_bindings_and_external_files():
     manifest = declaration(text)[3]
     assert manifest['dependencies'] == ['camera.py']
     assert manifest['physical_worlds'] == {'world':'world', 'reference':'reference_world'}
-    assert manifest['sections']['program']['profile'] == {'seed': 17}
+    assert manifest['sections']['program']['graph_metadata']['provenance'] == {'seed': 17}
     assert {k:v['entity'] for k,v in manifest['sections']['program']['inputs'].items()} == {'world': 'radiometer-world', 'reference': 'old', 'corpus': 'measurements'}
 
 
@@ -333,7 +233,7 @@ def test_static_worlds_bindings_and_external_files():
     PROGRAM + PROGRAM,
 ])
 def test_dynamic_or_conflicting_declarations_are_rejected(modified):
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1270_SOURCE_GRAMMAR|0944_PROJECT_MANIFEST_CONFLICT'):
         declaration(modified)
 
 
@@ -341,3 +241,9 @@ def test_no_implicit_variant_dependencies():
     assert declaration("value = run_path('fixture.py')") is None
     assert declaration(PROGRAM + '\nPROJECT_CODE = {}') is None
     assert 'dependencies' not in declaration(PROGRAM)[3]
+
+
+def test_experiment_refuses_profile_outside_model_configuration():
+    from planner.program_source import experiment
+    with pytest.raises(TypeError):
+        experiment("work", profile="unused")

@@ -76,7 +76,7 @@ def test_year_catalogue_allocation_has_no_year_gds_matrix():
     assert len(calendar) == 362 and allocation.summary["assignment_pairs"] < 10_000
     assert allocation.summary["full_gds_grid_cells_avoided"] > 400_000_000
     assert allocation.summary["physical_validation"] is False and intent.to_dict() == original
-    assigned = {g: w for w, ids in allocation.assignments.items() for g in ids}
+    assigned = {g: w["window_id"] for w in allocation.windows for g in w["goal_ids"]}
     assert all(len({assigned[g] for g in group["goal_ids"]}) == 1 for group in groups)
     assert not allocation.omitted_goal_ids
     assert type(allocation).from_dict(allocation.to_dict()).to_dict() == allocation.to_dict()
@@ -95,6 +95,21 @@ def test_capacity_infeasibility_and_whole_optional_group_omission():
         goal.optional = True; ids.append(goal.name)
     omitted = allocate_mission(intent, calendar, groups=[{"group_id": "atomic", "goal_ids": ids, "minimum_span_s": 2400.}])
     assert omitted.status == "ALLOCATED" and omitted.omitted_goal_ids == sorted(ids)
+
+
+def test_calendar_preserves_reservation_errors_and_accepts_touching_boundaries():
+    intent = demo_intent(exposure_s=2., scan_count=1)
+    intent.snapshot.horizon_s = 30.
+    intent.snapshot.config["reserved_windows"] = [dict(window_id="fixed", start_s=10., end_s=20.)]
+    with pytest.raises(PlannerError, match="0677_MISSION_CALENDAR_INVALID"):
+        allocate_mission(intent, [{}])
+    with pytest.raises(PlannerError, match="0678_MISSION_CALENDAR_OVERLAP") as caught:
+        allocate_mission(intent, [window("clash", 15., 25.)])
+    assert caught.value.details["window_id"] == "clash"
+    calendar = [window("second", 20., 25.), window("first", 0., 10.)]
+    allocation = allocate_mission(intent, calendar)
+    assert [row["window_id"] for row in allocation.windows] == ["first", "second"]
+    assert "goal_ids" not in calendar[0]
 
 
 def mixed_grid_program():
@@ -116,13 +131,14 @@ def test_refinement_keeps_fine_prefix_when_next_grid_is_sixty_seconds(tmp_path):
     project = MissionProject(name="campaigns"); project.add_item(intent)
     planner = MissionPlanner(project, registry=registry, run_directory=tmp_path)
     twin = planner.registry.get('twin', 'soap')
-    allocation = planner.run_task(intent, windows=calendar, task='allocate_mission')
+    allocation = planner.run_task(intent, windows=calendar, groups=None, task='allocate_mission')
     first = planner.run_task(allocation, task='refine_mission')
     assert first.status == "PARTIAL" and first.schedule.snapshot.horizon_s == 1260.
     assert len(first.schedule.goals.get_items()) == 1
     original = first.to_dict()
     second = planner.run_task(first, task='refine_mission')
-    assert second.status == "REFINED" and second.processed_window_ids == ["fine", "coarse"]
+    assert second.status == "REFINED" and second.last_attempt is None
+    assert [row["window_id"] for row in second.history] == ["fine", "coarse"]
     require_checked(second.schedule)
     assert second.schedule.snapshot.time_quantum_s == 1.
     assert second.schedule.diagnostics["planning_quantum_s"] == 60.
@@ -142,10 +158,10 @@ def test_l3_failure_keeps_last_confirmed_prefix():
     first = refine_next_window(allocation, scheduler, twin)
     prior = deepcopy(first.schedule.to_dict())
     failed = refine_next_window(allocation, scheduler, twin, progress=first)
-    assert failed.status == "REPAIR_REQUIRED" and failed.processed_window_ids == ["fine"]
+    assert failed.status == "REPAIR_REQUIRED" and [row["window_id"] for row in failed.history if row["status"] == "FEASIBLE"] == ["fine"]
     assert failed.schedule.to_dict() == prior and failed.last_attempt.status != "FEASIBLE"
     assert failed.history[-1]["violations"]
-    mutated = allocation.clone(); mutated.assignments["fine"] = []
+    mutated = allocation.clone(); mutated.windows[0]["goal_ids"] = []
     with pytest.raises(PlannerError, match="MISSION_ALLOCATION_INVALID"):
         refine_next_window(mutated, scheduler, twin)
 

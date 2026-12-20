@@ -66,8 +66,8 @@ class VersionGate:
         """Фактический экземпляр, а не только запись каталога или номер release."""
         if self.policy['mode'] == 'pinned':
             spec = component.spec
-            expected = self.policy['engines'].get(spec.kind, {}).get(spec.plugin_id)
-            self._check(spec.kind + ':' + spec.plugin_id, expected, digest(passport(component)))
+            expected = self.policy['engines'].get(spec.kind, {}).get(spec.name)
+            self._check(spec.kind + ':' + spec.name, expected, digest(passport(component)))
 
     def label(self, value, domain_id):
         """Закреплённый L4 не принимает сохранённый L3 другого происхождения."""
@@ -79,7 +79,7 @@ class VersionGate:
         for kind, call in metadata.get('runtime_engines', {}).items():
             saved = call.get('passport', {})
             spec = saved.get('spec', {})
-            identity = spec.get('plugin_id', '')
+            identity = spec.get('name', '')
             # model_inputs принадлежат отдельной задаче, не версии компонента.
             version = {key: item for key, item in saved.items() if key != 'model_inputs'}
             expected = self.policy['engines'].get(kind, {}).get(identity)
@@ -105,7 +105,7 @@ def capture_policy(planner, intents, *, pin_software=False, teacher_physical_che
     result = {'mode': 'pinned', 'adapters': {}, 'engines': {}}
     def add(engine):
         pins = result['engines'].setdefault(engine.spec.kind, {})
-        identity, sha = engine.spec.plugin_id, digest(passport(engine))
+        identity, sha = engine.spec.name, digest(passport(engine))
         if identity in pins and pins[identity] != sha:
             raise PlannerError('TRAINING_VERSION_POLICY_INVALID', 'Один plugin_id имеет разные паспорта в выбранном составе', plugin_id=identity)
         pins[identity] = sha

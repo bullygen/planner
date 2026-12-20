@@ -20,6 +20,7 @@ def test_geometry_only_never_constructs_noise_image_covariance_or_solver(monkeyp
     def forbidden(*args, **kwargs): pytest.fail('Geometry-only reached visibility/image computation')
     for name in ('image_grid', 'averaged_operator', 'baseline_noise_jy', 'gaussian_sample', 'covariance_matrix', 'lsq_linear'):
         monkeypatch.setattr(svlbi, name, forbidden)
+    monkeypatch.setattr(np.polynomial.legendre, 'leggauss', forbidden)
     dataset = GeometryObservationEngine().generate(data)
     assert len(dataset.records) == 18 and dataset.fidelity == 'geometry_only'
     assert dataset.arrays.keys() == {'uvw_lambda', 'delay_polynomials'}
@@ -58,6 +59,9 @@ def test_geometry_uses_execution_and_calibration_masks(damage):
         if damage == 'failed_service': excluded = excluded[:1]
         data.executed_actions = [a for a in data.executed_actions if a.name not in excluded]
         data.success = False
+    if damage == 'no_scans':
+        data.telemetry = [row for row in data.telemetry if row.get('table') == 'ephemeris'][:2]
+        assert len(data.telemetry) == 2
     dataset = GeometryObservationEngine().generate(data)
     assert len(dataset.records) == (12 if damage in ('station_off', 'failed_service') else 0)
     result = GeometryScienceEngine().infer(dataset)

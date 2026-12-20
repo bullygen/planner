@@ -24,7 +24,7 @@ def main():
     receipt = directory / "receipt.json"
     if args.mode == "capture":
         if directory.exists():
-            raise SystemExit(f"Refusing to replace {directory}")
+            raise SystemExit(f"2496_CHECK_RECEIPT_OCCUPIED: Refusing to replace {directory}")
         directory.mkdir(parents=True)
         store = ProjectStore(directory / "data")
         project = store.create("baseline", title="Migration baseline")

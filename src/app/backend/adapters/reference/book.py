@@ -94,7 +94,7 @@ class ReferenceBook:
         """Read a complete tutorial from the same verified book as the selected page."""
         root = record.get('project_root')
         if not root:
-            raise PlannerError('INPUT_INVALID', 'Выберите файл учебного проекта')
+            raise PlannerError('EXAMPLE_SELECTION_INVALID', 'Выберите файл учебного проекта')
         sources = {}
         for name in record['project_files']:
             if not name or PurePosixPath(name).name != name or name in ('.', '..') or '\\' in name:

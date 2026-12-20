@@ -23,7 +23,7 @@ def completed_job(store, project_id, job_id):
     if checksum != digest(receipt) or receipt.get('job_id') != job_id or not receipt.get('process_finished'):
         raise PlannerError('EXPERIMENT_RECEIPT_CHANGED', 'Некорректный ресурсный receipt')
     request = json.loads((directory / 'request.json').read_text())
-    if request.get('project_id') != project_id or request.get('job_id') != job_id:
+    if request.get('project_id') != project_id or request.get('name') != job_id:
         raise PlannerError('EXPERIMENT_CONTEXT_MISMATCH', 'Запуск относится к другому проекту')
     manifest_path = directory / 'manifest.json'
     manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}

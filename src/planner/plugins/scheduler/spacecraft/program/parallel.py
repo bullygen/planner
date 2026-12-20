@@ -18,11 +18,14 @@ def validate_auxiliary(action):
 
 
 def validate_lanes(actions):
-    for action in actions:
+    auxiliaries = set()
+    for index, action in enumerate(actions):
         if auxiliary(action):
             validate_auxiliary(action)
+            auxiliaries.add(index)
         elif 'spacecraft' not in action.resources:
             raise PlannerError('BODY_CONTROL_RESOURCE_REQUIRED', 'Команда корпуса требует ресурса spacecraft')
+    return auxiliaries
 
 
 def install_context(problem, goals, *, origin_s, quantum_s):

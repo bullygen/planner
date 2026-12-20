@@ -62,15 +62,15 @@ def registered_files(connection, project, names=None):
 class InputUpload:
     def __init__(self, service, project, actor, sha256, size_bytes, media_type, filename, *, replace_sha256=None):
         if replace_sha256 is not None and not re.fullmatch('[a-f0-9]{64}', replace_sha256):
-            raise PlannerError('INPUT_INVALID', 'Заново выберите файл для замены')
+            raise PlannerError('INPUT_REPLACEMENT_INVALID', 'Заново выберите файл для замены')
         self.previous = replace_sha256
         if (sha256 is not None and not re.fullmatch('[a-f0-9]{64}', sha256) or type(size_bytes) is not int or size_bytes < 0
                 or not re.fullmatch(r'[a-z0-9.+-]{1,64}/[a-z0-9.+-]{1,128}', media_type)):
-            raise PlannerError('INPUT_INVALID', 'Нужны SHA-256, размер и MIME-тип файла')
+            raise PlannerError('INPUT_FILE_METADATA', 'Нужны SHA-256, размер и MIME-тип файла')
         if (not isinstance(filename, str) or len(filename) > 255 or not filename.isprintable()
                 or '\\' in filename or any(part in ('', '.', '..') or re.match(r'^[a-zA-Z]:', part)
                                            for part in filename.split('/'))):
-            raise PlannerError('INPUT_INVALID', 'Укажите относительное имя файла в проекте')
+            raise PlannerError('INPUT_FILE_NAME', 'Укажите относительное имя файла в проекте')
         self.service, self.project, self.actor = service, project, actor
         self.expected, self.size, self.media_type, self.filename = sha256, size_bytes, media_type, filename
         self.hash, self.received = hashlib.sha256(), 0
@@ -136,14 +136,14 @@ class InputUpload:
                 if not same and (not old or old['sha256'] != self.previous):
                     raise PlannerError('REVISION_CONFLICT', 'Входной файл изменён. Получите его заново перед заменой')
                 if registered and registered['filename'] != self.filename:
-                    raise PlannerError('INPUT_INVALID', 'Эти данные уже сохранены под другим именем')
+                    raise PlannerError('INPUT_CONTENT_EXISTS', 'Эти данные уже сохранены под другим именем')
             elif current and not same:
-                raise PlannerError('INPUT_INVALID', 'Это имя уже занято. Укажите другой путь в проекте')
+                raise PlannerError('INPUT_NAME_OCCUPIED', 'Это имя уже занято. Укажите другой путь в проекте')
             elif registered and not same:
                 # Preserve the original name on upload retry with another local name.
                 active = connection.execute(_current(self.project).where(project_inputs.c.sha256 == checksum)).first()
                 if not active:
-                    raise PlannerError('INPUT_INVALID', 'Укажите исходное имя файла для возврата сохранённых данных')
+                    raise PlannerError('INPUT_RESTORE_NAME', 'Укажите исходное имя файла для возврата сохранённых данных')
                 self.filename = registered['filename']
                 same = True
             destination = safe_path(root, ref.relative_path)

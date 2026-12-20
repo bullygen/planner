@@ -48,7 +48,7 @@ def execution_summary(plan, execution, *, requested_goal_ids=None):
     engine = execution.provenance.get("engine", {})
     if hasattr(engine, "to_dict"):
         engine = engine.to_dict()
-    if snapshot in ("spacecraft", "svlbi") and engine.get("plugin_id") == "soap":
+    if snapshot in ("spacecraft", "svlbi") and engine.get("name") == "soap":
         result["final_soap_success"] = execution.success
     def field(key):
         if key not in fields and snapshot in ("spacecraft", "svlbi"):
@@ -123,7 +123,7 @@ def evaluate_plan(planner, plan, seed, twin=None, *, requested_goal_ids=None):
     if plan.snapshot.config.get("robustness"):
         from planner.runtime.fidelity import assess_configuration
         registry = copy(planner.registry)
-        registry.engines = registry.engines | {("twin", twin.spec.plugin_id): twin}
+        registry.engines = registry.engines | {("twin", twin.spec.name): twin}
         robustness = assess_configuration(plan, registry, plan.snapshot.config["robustness"], control=planner.control)
         output["robustness_ref"] = publish_json(planner, "benchmark-robustness", robustness).to_dict()
     output["objectives"] = objective_values(plan, science, execution, robustness,

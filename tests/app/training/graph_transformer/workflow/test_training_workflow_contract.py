@@ -47,13 +47,12 @@ def test_saved_run_replay_streams_artifacts_into_target_only(workflow, monkeypat
 
 def test_training_stages_are_claimed_only_by_trainer(workflow):
     from aps_app.jobs.job_manager import JobManager
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     planner, source, calls = workflow
     for operation in [*OPERATIONS, "dataset", "train", "benchmark", "register_model", "promote_model"]:
         assert planner.operation_catalogue.resolve(operation, {}).execution_kind == 'trainer'
     # The queue still validates input types; use a real, portable training graph.
-    flow = PipelineDefinition(name='queue-proof', profile=EngineProfile(name='explicit'),
-        steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}})
+    flow = PipelineDefinition(name='queue-proof', steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}})
     planner.project.add_item(flow)
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)

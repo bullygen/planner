@@ -81,7 +81,7 @@ def test_units_and_subsecond_boundaries_are_not_rounded_to_a_time_grid():
     {'source_ids': [], 'max_revisit_s': 2}, {'source_ids': ['missing'], 'max_revisit_s': 2},
 ])
 def test_invalid_policy_rejected_before_solver(expression):
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0072_ANTENNA_VISIT_INVALID|0669_METRIC_VALUE_INVALID'):
         compile_visit_rules(fixture(rule(**expression)).snapshot)
 
 

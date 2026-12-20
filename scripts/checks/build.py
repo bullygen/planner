@@ -36,7 +36,7 @@ def receipt(path):
 def environment(output, wheels, *, dependency_site=None):
     target = output / 'venv'
     if target.exists():
-        raise SystemExit('Refusing to overwrite an existing consumer')
+        raise SystemExit('2455_BUILD_OUTPUT_OCCUPIED: Refusing to overwrite an existing consumer')
     run(sys.executable, '-m', 'venv', target)
     if dependency_site is not None:
         site, = (target / 'lib').glob('python*/site-packages')

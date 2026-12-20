@@ -1,34 +1,16 @@
 """Правила выбора модели, чтения запроса и порядка целей для L1 и L2."""
 
-from planner.domain import ExperimentIntent, ModelRegistryEntry
+from planner.domain import ModelRegistryEntry
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_record
 
 
-def validator(kind):
-    return packaged_validator('planner.ports', kind)
-
-
 def validate_message(value, kind):
     """Закреплённая схема без remote refs; конечный JSON без ещё одной полной копии."""
-    validate_record(value, validator(kind),
+    validate_record(value, packaged_validator('planner.ports', kind),
         code='0502_INFERENCE_REQUEST_INVALID', invalid_json='Сообщение должно быть конечным JSON',
         invalid_schema='Сообщение не соответствует публичной схеме')
     return value
-
-
-def request_intent(source, order, expected, *, mask=False):
-    """JSON может менять порядок ключей. Маска L2 включает также добавленные действия."""
-    intent = ExperimentIntent.from_dict(source)
-    goals = intent.goals.get_all()
-    if list(goals) != order:
-        names = set(order)
-        if not goals.keys() <= names or (not mask and len(names) != len(goals)):
-            raise PlannerError('INFERENCE_REQUEST_INVALID', 'Порядок целей не соответствует запросу')
-        intent.goals.set_items({key: goals[key] for key in order if key in goals})
-    if expected is not None and intent.to_dict() != expected.to_dict():
-        raise PlannerError('INFERENCE_REQUEST_INVALID', 'Задача в запросе не соответствует объекту MSB propose')
-    return intent
 
 
 def model_entry(planner, model_id):

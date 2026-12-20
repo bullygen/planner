@@ -78,7 +78,7 @@ class Access:
         if self.account:
             project_id = desktop.selected_project.get()
             if not project_id or len(project_id) > 80:
-                raise PlannerError('INPUT_INVALID', 'Выберите проект через list_projects')
+                raise PlannerError('MCP_PROJECT_REQUIRED', 'Выберите проект через list_projects')
             principal['project_id'] = project_id
         if capability not in principal['scopes']:
             raise PlannerError('TOKEN_SCOPE', 'Токен не разрешает действие')
@@ -189,7 +189,7 @@ def build_server(app, *, check_paths, access):
         await principal(ctx)
         projects._page(limit, offset)
         if len(query) > 256:
-            raise PlannerError('INPUT_INVALID', 'Слишком длинный запрос')
+            raise PlannerError('MCP_REQUEST_LIMIT', 'Слишком длинный запрос')
         catalogue = await run_in_threadpool(app.state.runtime_catalogue)
         rows = [{'name': name, **entry} for name, entry in catalogue['catalogue']['operations'].items()
                 if query.casefold() in name.casefold()]
@@ -205,7 +205,7 @@ def build_server(app, *, check_paths, access):
         if source == 'reference':
             return await run_in_threadpool(book.index, query=query, offset=offset, limit=limit)
         if source != 'project':
-            raise PlannerError('INPUT_INVALID', 'source: reference или project')
+            raise PlannerError('MCP_SOURCE_INVALID', 'source: reference или project')
         result = await run_in_threadpool(docs.list, who['project_id'], who['user_id'], query=query)
         return {**result, 'can_edit': result['can_edit'] and 'docs.edit' in who['scopes'], 'pages': result['pages'][offset:offset + limit], 'total': len(result['pages']), 'offset': offset}
 
@@ -219,7 +219,7 @@ def build_server(app, *, check_paths, access):
         elif source == 'project':
             result = await run_in_threadpool(docs.read, who['project_id'], who['user_id'], identifier, revision=revision)
         else:
-            raise PlannerError('INPUT_INVALID', 'source: reference или project')
+            raise PlannerError('MCP_SOURCE_INVALID', 'source: reference или project')
         content = result.pop('content' if source == 'reference' else 'markdown')
         return {**result, **text_page(content, offset=offset, limit=limit)}
 
@@ -277,7 +277,7 @@ def build_server(app, *, check_paths, access):
             return result | {'origin': {'id':identifier, 'snapshot':snapshot, 'sha256':document['project_digest']},
                              'execution_status':'NOT_EXECUTED'}
         if document['kind'] != 'tutorial':
-            raise PlannerError('INPUT_INVALID', 'Выберите открытый Python-туториал')
+            raise PlannerError('EXAMPLE_SELECTION_INVALID', 'Выберите открытый Python-туториал')
         if path is None:
             path = document.get('project_entry_file') or identifier
             state = await run_in_threadpool(app.state.workspaces.read, who['project_id'], who['user_id'], workspace_id)
@@ -429,7 +429,7 @@ def build_server(app, *, check_paths, access):
             source = entity['from_run']
             if (not isinstance(source, dict) or set(entity) != {'type', 'name', 'from_run', 'changes'}
                     or source_text is not None or source_origin is not None or bindings is not None or json_origin is not None or library_profile is not None):
-                raise PlannerError('INPUT_INVALID', 'Нужны исходный выход, имя версии и правки расписания')
+                raise PlannerError('CALENDAR_EDIT_SOURCE', 'Нужны исходный выход, имя версии и правки расписания')
             return await invoke(ctx, projects.calendar_version, branch_id, capability='edit', base_revision=base_revision,
                 job=source.get('job'), step=source.get('step'), variant=source.get('variant'), expected_source=source, source_guard=check_paths,
                 name=entity['name'], changes=entity['changes'], request_key=request_key)
@@ -480,7 +480,7 @@ def build_server(app, *, check_paths, access):
             return await invoke(ctx, projects.calendar_window, job_id, step=step, variant=variant, start_s=start_s,
                                 end_s=end_s, offset=offset, limit=min(limit, 100))
         if calendar is not None:
-            raise PlannerError('INPUT_INVALID', 'Выберите outputs или window')
+            raise PlannerError('MCP_RESULT_SECTION', 'Выберите outputs или window')
         value = await invoke(ctx, projects.read_job, job_id, result=result)
         if not result:
             return value

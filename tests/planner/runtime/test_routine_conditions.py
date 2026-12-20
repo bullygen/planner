@@ -186,6 +186,6 @@ def test_compiler_requires_runtime_condition_capability():
     intent, definition, _ = fixture()
     definition.abort_conditions = ["condition"]
     engines = SimpleNamespace(resolve=lambda kind, snapshot: SimpleNamespace(spec=SimpleNamespace(
-        plugin_id=getattr(snapshot.profile, kind), capabilities={})))
+        name=getattr(snapshot.profile, kind), capabilities={})))
     with pytest.raises(PlannerError, match="ENGINE_CAPABILITY_MISSING"):
         instantiate(intent, definition, engines, constraints={"condition": ConstraintSpec.from_dict(rule())})

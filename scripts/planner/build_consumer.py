@@ -32,7 +32,7 @@ def main():
     wheels.mkdir(parents=True, exist_ok=True)
     if args.step == 'wheel':
         if list(wheels.glob('asc_mission_planner-*.whl')):
-            raise SystemExit('Use a fresh output for a new planner build')
+            raise SystemExit('2455_BUILD_OUTPUT_OCCUPIED: Use a fresh output for a new planner build')
         with tempfile.TemporaryDirectory(prefix='planner-build-', dir=work) as staging:
             run(sys.executable, 'setup.py', '--quiet', 'build', '--build-base', Path(staging) / 'build',
                 'bdist_wheel', '--bdist-dir', Path(staging) / 'stage', '--dist-dir', wheels)

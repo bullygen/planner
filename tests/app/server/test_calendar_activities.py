@@ -334,7 +334,7 @@ def test_compare_distinguishes_service_operations_from_missing_observation_reque
     diff=compare(service,'p','left','actor',other_job='right')
     assert diff['lost'] == 2 and diff['lost_requests'] == ['target']
     right.snapshot.epoch_utc='2027-01-01T00:00:00Z'
-    with pytest.raises(PlannerError,match='INPUT_INVALID'):
+    with pytest.raises(PlannerError,match='CALENDAR_EPOCH_MISMATCH'):
         compare(service,'p','left','actor',other_job='right')
 
 

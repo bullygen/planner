@@ -19,10 +19,10 @@ from planner.physics.astrometry.time import utc_time
 def _numbers(value):
     raw = np.asarray(value)
     if raw.dtype.kind not in "iuf":
-        raise ValueError("numeric array required")
+        raise PlannerError("TRAJECTORY_INVALID", "Нужен массив чисел")
     values = np.array(raw, dtype=float, order="C", copy=True)
     if not np.isfinite(values).all():
-        raise ValueError("finite values required")
+        raise PlannerError("TRAJECTORY_INVALID", "Нужны конечные значения")
     return values
 
 

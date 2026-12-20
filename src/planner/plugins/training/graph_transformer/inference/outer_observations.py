@@ -13,7 +13,7 @@ from planner.storage.local_project_store import digest
 def validate_vector(vector, variables):
     """Нет clipping/округления; значения должны уже удовлетворять decision contract."""
     if len(vector) != len(variables):
-        raise PlannerError('DECISION_INVALID', 'Размер вектора не соответствует variables')
+        raise PlannerError('DECISION_VECTOR_INVALID', 'Размер вектора не соответствует variables')
     for value, spec in zip(vector, variables):
         low, high = spec['bounds']
         try:
@@ -22,7 +22,7 @@ def validate_vector(vector, variables):
         except (OverflowError, ValueError):
             valid = False
         if not valid:
-            raise PlannerError('DECISION_INVALID', 'Вектор вне bounds либо требует неявного округления')
+            raise PlannerError('DECISION_VECTOR_INVALID', 'Вектор вне bounds либо требует неявного округления')
 
 
 def _physical_input(entity):

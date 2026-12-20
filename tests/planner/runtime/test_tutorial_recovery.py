@@ -32,10 +32,12 @@ def test_s07_has_its_own_inputs_without_an_s06_run(tmp_path, chain):
     ('exit-code', 'once', [0, 1]),
 ])
 def test_guarded_recovery(tmp_path, chain, monkeypatch, cause, progress, expected):
+    monkeypatch.setenv('MISSION_PLANNER_SOAP_ROOT', str(tmp_path / 'selected-soap'))
     calls = []
 
     def launch(cmd, **kwargs):
         assert Path(cmd[1]).name == 'local_check.py' and cmd[2:4] == ['--tutorial', '--']
+        assert 'MISSION_PLANNER_SOAP_ROOT=' + str(tmp_path / 'selected-soap') in cmd
         index = int(cmd[-1])
         calls.append(index)
         if index == 0 and (len(calls) == 1 or progress == 'always'):
@@ -148,3 +150,13 @@ def test_geometry_waits_for_current_image_project(tmp_path):
     assert not runner.ready(tmp_path, rows, consumer)
     (tmp_path / 'result-000.json').write_text(json.dumps(dict(image, exit_code=0)))
     assert runner.ready(tmp_path, rows, consumer)
+    saved = tmp_path / 'S01/projects/svlbi-image'
+    saved.mkdir(parents=True)
+    file = saved / 'project.json'
+    file.write_text('saved')
+    consumer = lesson(runner.GEOMETRY, '--project', str(saved))
+    receipt = dict(consumer, exit_code=0, inputs={str(file): {'sha256': runner.checksum(file)}})
+    (tmp_path / 'result-001.json').write_text(json.dumps(receipt))
+    assert runner.success(tmp_path, 1, consumer)
+    file.write_text('replaced')
+    assert not runner.success(tmp_path, 1, consumer)

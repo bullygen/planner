@@ -31,22 +31,20 @@ class SingleDishObservationEngine:
 
     exposure_actions = program.exposure_actions
 
-    def generate(self, twin, seed=42):
-        """Экспозиция не эквивалентна научной точности; predicted_snr остаётся null."""
+    @staticmethod
+    def _exposures(twin):
+        """Исполненные действия и интервалы по полосам с учётом потерь и калибровок."""
         program.validate(twin.schedule.snapshot, twin.schedule.goals.get_items())
         from planner.plugins.scheduler.spacecraft.calibrations.options import calibration_violations
         calibration_errors = calibration_violations(twin.schedule)
         invalid_calibration = {name for error in calibration_errors for name in error.activity_ids}
         executed = {a.goal_id: a for a in twin.executed_actions}
         losses = masks.execution_losses(twin)
-        goals = program.observation_goals(twin.schedule.goals.get_items())
-        scheduled = {a.goal_id for a in twin.schedule.actions}
-        records, usable = [], {}
+        goals = twin.schedule.goals.get_all()
         for action in twin.executed_actions:
-            if action.goal_id not in goals:
+            goal = goals.get(action.goal_id)
+            if goal is None or not goal.parameters.get('produces_observations'):
                 continue
-            goal = goals[action.goal_id]
-            flags = ["exposure_proxy", "source_instrument_model_unavailable"]
             calibration = executed.get(goal.parameters.get('calibration_goal_id'))
             bands = action.parameters.get('bands') or [None]
             calibration_ok = True
@@ -59,11 +57,17 @@ class SingleDishObservationEngine:
                 usable_band = masks.usable_intervals(twin.schedule, action, band, losses=losses) if calibrated else []
                 by_band.append({'band': band, 'intervals_s': usable_band})
             intervals = masks.intersect(row['intervals_s'] for row in by_band)
-            usable[action.name] = intervals
             exposure = masks.duration(intervals)
-            fraction = min(1., exposure / goal.duration_s)
-            if not goal.parameters.get("partial_science_allowed", False) and fraction < 1:
-                fraction = 0.
+            yield action, goal, by_band, programs.completion(goal, exposure), intervals, exposure, calibration, calibration_ok
+
+    def generate(self, twin, seed=42):
+        """Сводка экспозиций без оценки SNR и физической точности."""
+        goals = program.observation_goals(twin.schedule.goals.get_items())
+        scheduled = {a.goal_id for a in twin.schedule.actions}
+        records, usable = [], {}
+        for action, goal, by_band, fraction, intervals, exposure, calibration, calibration_ok in self._exposures(twin):
+            usable[action.name] = intervals
+            flags = ["exposure_proxy", "source_instrument_model_unavailable"]
             if not calibration_ok:
                 flags.append("calibration_data_unavailable")
                 if calibration is None:
@@ -113,29 +117,27 @@ class SingleDishScienceEngine:
         records = {r["goal_id"]: r for r in dataset.records}
         goals = dataset.arrays["goals"]
         identifiers = [g['goal_id'] for g in goals]
-        if (len(set(identifiers)) != len(identifiers) or len(records) != len(dataset.records)
-                or set(records) - set(identifiers)):
+        if len(records) != len(dataset.records) or not records.keys() <= set(identifiers):
             raise PlannerError('SCIENCE_DATA_INVALID', 'Нужна не более чем одна запись для каждой известной цели')
-        for record in records.values():
-            fraction, exposure = record['science_completion'], record['exposure_s']
-            if (not finite_number(fraction) or not 0 <= fraction <= 1
-                    or not finite_number(exposure) or exposure < 0):
-                raise PlannerError('SCIENCE_DATA_INVALID', 'Нужны доля от 0 до 1 и конечная неотрицательная экспозиция')
-        fractions = {name: records.get(name, {}).get("science_completion", 0.) for name in identifiers}
+        if any(not finite_number(r['exposure_s']) or r['exposure_s'] < 0 for r in records.values()):
+            raise PlannerError('SCIENCE_DATA_INVALID', 'Нужна конечная неотрицательная экспозиция')
+        fractions = {name: records[name]['science_completion'] if name in records else 0. for name in identifiers}
+        report = programs.summarize(goals, fractions)
 
-        def component(key, *, completed=False):
+        def component(key):
             """Не подменять неизвестную научную ценность единицей или срочность нулём."""
             values = [goal.get(key) for goal in goals]
             if any(value is not None and (not finite_number(value) or value < 0) for value in values):
                 raise PlannerError('SCIENCE_VALUE_INVALID', 'Научные компоненты должны быть конечными и неотрицательными', component=key)
             if any(value is None for value in values):
-                return None
-            return sum(value * (fractions[goal['goal_id']] if completed else 1.)
-                       for goal, value in zip(goals, values))
-        weight = component('priority')
-        weighted = component('priority', completed=True)
+                return None, None
+            return sum(value * 1. for value in values), sum(value * fractions[g['goal_id']] for g, value in zip(goals, values))
+
+        weight, weighted = component('priority')
         if weight is None:
             raise PlannerError('SCIENCE_VALUE_INVALID', 'Priority должен быть задан для каждой цели', component='priority')
+        requested_science, science = component('scientific_value')
+        requested_urgency, urgency = component('urgency')
         by_class = {}
         for mode in sorted({g["mode"] for g in goals}):
             selected = [g for g in goals if g["mode"] == mode]
@@ -155,31 +157,23 @@ class SingleDishScienceEngine:
         components = {f"completion_by_class:{key}": value for key, value in by_class.items()}
         components.update({f"completion_by_survey:{key}": value['completion_fraction'] for key, value in surveys.items()})
         components['missed_mandatory_goals'] = sum(fractions[g['goal_id']] < 1 for g in mandatory)
-        result = ScienceEvaluation(name=f"completion-{dataset.name}", fidelity="proxy",
-                                 metric_units={**{key: '1' for key in components}, "science_completion": "1", "scientific_value": "1",
-                                               "requested_scientific_value": "1", "completed_urgency": "1", "requested_urgency": "1",
-                                               "completed_priority": "1", "requested_priority": "1", "observation_completion": "1",
-                                               "mandatory_completion_fraction": "1", "too_completion_fraction": "1",
-                                               "too_skipped_count": "1", "completed_goals": "1", "requested_goals": "1",
-                                               "predicted_snr": "1", "exposure_s": "s",
-                                               "completion_by_survey": "1", "completion_by_class": "1"},
-                                 metrics={**components, "science_completion": weighted / weight if weight else None,
-                                          "scientific_value": component('scientific_value', completed=True),
-                                          "requested_scientific_value": component('scientific_value'),
-                                          "completed_urgency": component('urgency', completed=True),
-                                          "requested_urgency": component('urgency'),
-                                          "completed_priority": weighted, "requested_priority": weight,
-                                          "observation_completion": fractions,
-                                          "mandatory_completion_fraction": sum(fractions[g["goal_id"]] for g in mandatory) / len(mandatory) if mandatory else None,
-                                          "too_completion_fraction": sum(fractions[g["goal_id"]] for g in too) / len(too) if too else None,
-                                          "too_skipped_count": sum(not g.get("scheduled", False) for g in too),
-                                          "completion_by_survey": surveys, "observation_status": statuses,
-                                          "completed_goals": sum(r["science_completion"] == 1 for r in records.values()),
-                                          "requested_goals": len(goals), "completion_by_class": by_class,
-                                          "exposure_s": sum(r["exposure_s"] for r in records.values()),
-                                          "predicted_snr": None, "fisher_information": None},
-                                 applicability=["vision_spacecraft §27: exposure completion proxy",
-                                                "Физическая source/instrument model не задана; SNR/Fisher не оценены"],
-                                 provenance={"engine": self.spec.clone(), "schedule_hash": dataset.schedule_hash})
-        programs.attach(result, {'goals': goals, 'fractions': result.metrics['observation_completion']})
+        metrics = {**components, "science_completion": weighted / weight if weight else None,
+            "scientific_value": science, "requested_scientific_value": requested_science,
+            "completed_urgency": urgency, "requested_urgency": requested_urgency,
+            "completed_priority": weighted, "requested_priority": weight, "observation_completion": fractions,
+            "mandatory_completion_fraction": sum(fractions[g["goal_id"]] for g in mandatory) / len(mandatory) if mandatory else None,
+            "too_completion_fraction": sum(fractions[g["goal_id"]] for g in too) / len(too) if too else None,
+            "too_skipped_count": sum(not g.get("scheduled", False) for g in too),
+            "completion_by_survey": surveys, "observation_status": statuses,
+            "completed_goals": sum(r["science_completion"] == 1 for r in records.values()),
+            "requested_goals": len(goals), "completion_by_class": by_class,
+            "exposure_s": sum(r["exposure_s"] for r in records.values()),
+            "predicted_snr": None, "fisher_information": None, **report['metrics']}
+        units = {key: 's' if key == 'exposure_s' else '1' for key in metrics
+                 if key not in ('observation_status', 'fisher_information')}
+        result = ScienceEvaluation(name=f"completion-{dataset.name}", fidelity="proxy", metrics=metrics, metric_units=units,
+            applicability=["vision_spacecraft §27: exposure completion proxy",
+                           "Физическая source/instrument model не задана; SNR/Fisher не оценены"],
+            provenance={"engine": self.spec.clone(), "schedule_hash": dataset.schedule_hash,
+                        "program_completion": report['provenance']})
         return declare(result, dataset, producer='single_dish.completion', kind='fast_estimate')

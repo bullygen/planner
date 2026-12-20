@@ -13,6 +13,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from soap_adapter.actions import SoapAction
+from soap_adapter.errors import SoapUnavailableError
 from soap_adapter.issues import parse_soap_issues
 from soap_adapter.outputs import inspect_artifacts
 from soap_adapter.outputs import parse_table
@@ -20,6 +21,20 @@ from soap_adapter.outputs import parse_timestamp
 from soap_adapter.payload import prepare_payload
 from soap_adapter.payload import with_actions
 from soap_adapter.runner import SoapRunner
+
+
+def _compare(actual, expected, code, units, *, atol, rtol=0.):
+    if not np.allclose(actual, expected, atol=atol, rtol=rtol):
+        deviation = np.max(np.abs(np.asarray(actual) - expected))
+        raise SoapUnavailableError(code, f"max deviation {deviation:g} {units}, atol={atol:g}, rtol={rtol:g}")
+
+
+def _check_propulsion_residuals(momentum, coarse_kg, refined_kg):
+    if not momentum < 1e-8:
+        raise RuntimeError(f"2269_SOAP_WHEEL_RESIDUAL: {momentum:g} N m s, expected < 1e-8")
+    difference = abs(coarse_kg - refined_kg)
+    if not difference < 1e-8:
+        raise RuntimeError(f"2237_SOAP_FUEL_STEP_DEPENDENCE: {difference:g} kg, expected < 1e-8")
 
 
 def certify_propulsion(executable, payload, source_dir, files_dir, directory):
@@ -31,6 +46,7 @@ def certify_propulsion(executable, payload, source_dir, files_dir, directory):
     directory = Path(directory)
     directory.mkdir()
     receipts = []
+    max_residual = 0.
     for name, step, turn, failure in [("one_second", 1., False, None), ("quarter_second", .25, False, None),
             ("coupled_axes", .25, True, None), ("missing_engines", .5, False, "missing"),
             ("thrust_limit", .5, False, "thrust"), ("empty_tanks", .5, False, "fuel"),
@@ -90,10 +106,10 @@ def certify_propulsion(executable, payload, source_dir, files_dir, directory):
         (directory / "receipt.json").write_text(json.dumps(receipts, indent=2))
         if failure:
             if success or not any(i.code == "THRUSTER_ALLOCATION" for i in issues):
-                raise RuntimeError("native propulsion: expected explicit refusal: " + name)
+                raise RuntimeError("2225_SOAP_CERTIFICATE_DIAGNOSTIC: native propulsion: expected explicit refusal: " + name)
             continue
         if not success:
-            raise RuntimeError("native propulsion failed: " + name + ": " + str(issues + report.issues))
+            raise RuntimeError("2226_SOAP_CERTIFICATE_RUN_FAILED: native propulsion failed: " + name + ": " + str(issues + report.issues))
         telemetry, ephemeris = parse_table(run / "telemetry.txt"), parse_table(run / "ephemeris.txt")
         epoch = parse_timestamp(prepared["simulation"]["start_time"])
         times = np.array([(t - epoch).total_seconds() for t in telemetry.timestamps])
@@ -102,23 +118,27 @@ def certify_propulsion(executable, payload, source_dir, files_dir, directory):
         per_engine = np.asarray([telemetry.column(f"thr_{i+1}") for i in range(len(engines))]).T
         burned = float(fuel[-1])
         if burned <= 0 or np.any(np.diff(fuel) < -1e-12) or not np.allclose(masses + fuel, masses[0], atol=1e-9, rtol=0):
-            raise RuntimeError("native propulsion mass conservation failed")
-        np.testing.assert_allclose(per_engine.sum(axis=1), np.diff(np.r_[0., fuel]), atol=1e-12, rtol=1e-9)
+            raise RuntimeError(f"2244_SOAP_MASS_BALANCE: {name}, burned={burned} kg, max deviation={np.max(abs(masses + fuel - masses[0]))} kg")
+        _compare(per_engine.sum(axis=1), np.diff(np.r_[0., fuel]), "2236_SOAP_FUEL_ALLOCATION", "kg", atol=1e-12, rtol=1e-9)
         arm = np.array([np.cross(e["position"], e["effective_exhaust_velocity_body_m_s"]) for e in engines])
         positive_exhaust_angular_impulse = per_engine @ arm
         # At t=1 the initial hold is finished; body momentum remains zero.
-        before = int(np.flatnonzero(abs(times - 1.) < 1e-7)[0])
+        observed = np.flatnonzero(abs(times - 1.) < 1e-7)
+        if not len(observed):
+            raise RuntimeError(f"1230_SOAP_TRACE_INCOMPLETE: {name}, t=1 s absent")
+        before = int(observed[0])
         initial_h = np.array([telemetry.column("rw_" + a)[before] for a in "xyz"])
         final_h = np.array([telemetry.column("rw_" + a)[-1] for a in "xyz"])
         # Исходный запас H проверяется по входным скоростям, а не только по
         # телеметрии: ошибочная сборка инерции не должна себя подтверждать.
         axes = _wheel_axes(wheel)
-        np.testing.assert_allclose(initial_h, axes @ (np.asarray(wheel["initial_speed"]) * wheel["inertia"][2]), atol=1e-8, rtol=0)
-        np.testing.assert_allclose(positive_exhaust_angular_impulse.sum(axis=0), initial_h - final_h, atol=1e-8, rtol=0)
-        assert max(abs(telemetry.column(f"rw_{i+1}")[-1]) for i in range(4)) < 1e-8
+        _compare(initial_h, axes @ (np.asarray(wheel["initial_speed"]) * wheel["inertia"][2]), "2242_SOAP_INITIAL_MOMENTUM", "N m s", atol=1e-8, rtol=0)
+        _compare(positive_exhaust_angular_impulse.sum(axis=0), initial_h - final_h, "2219_SOAP_ANGULAR_IMPULSE", "N m s", atol=1e-8, rtol=0)
+        residual = max(abs(telemetry.column(f"rw_{i+1}")[-1]) for i in range(4))
+        max_residual = max(max_residual, residual)
         angular_rate = max(max(abs(np.asarray(telemetry.column("omega_" + a)))) for a in "xyz")
         if angular_rate > 1e-7:
-            raise RuntimeError("native propulsion did not preserve body hold")
+            raise RuntimeError(f"2221_SOAP_BODY_HOLD: {angular_rate} rad/s")
         ve = np.array([e["effective_exhaust_velocity_body_m_s"] for e in engines])
         impulse = -(per_engine @ ve)
         dm = per_engine.sum(axis=1)
@@ -132,15 +152,15 @@ def certify_propulsion(executable, payload, source_dir, files_dir, directory):
         recorded_dv = np.array([telemetry.column("delta_v_" + a + "_m_s")[-1] for a in "xyz"])
         actual_dv = np.array([ephemeris.column("vel_" + a)[-1] - prepared["spacecraft"]["state_vector"][i+3]
                               for i, a in enumerate("xyz")]) * 1000.
-        np.testing.assert_allclose(recorded_dv, expected_dv, atol=1e-9, rtol=0)
-        np.testing.assert_allclose(actual_dv, expected_dv, atol=1e-8, rtol=0)
+        _compare(recorded_dv, expected_dv, "2231_SOAP_DELTA_V", "m/s", atol=1e-9, rtol=0)
+        _compare(actual_dv, expected_dv, "2232_SOAP_EPHEMERIS_DELTA_V", "m/s", atol=1e-8, rtol=0)
         if name.startswith("prescribed_"):
-            np.testing.assert_allclose(recorded_dv, 0., atol=1e-12, rtol=0)
+            _compare(recorded_dv, 0., "2250_SOAP_PRESCRIBED_DELTA_V", "m/s", atol=1e-12, rtol=0)
         receipt.update(propellant_used_kg=burned, delta_v_icrf_m_s=recorded_dv.tolist(),
                        max_angular_rate_rad_s=float(angular_rate), final_wheel_momentum_nms=final_h.tolist())
         (directory / "receipt.json").write_text(json.dumps(receipts, indent=2))
     # Grid refinement must not invent step-dependent fuel for this held fixture.
-    assert abs(receipts[0]["propellant_used_kg"] - receipts[1]["propellant_used_kg"]) < 1e-8
+    _check_propulsion_residuals(max_residual, receipts[0]["propellant_used_kg"], receipts[1]["propellant_used_kg"])
     return receipts
 
 
@@ -191,13 +211,13 @@ def certify_wheel_inertia(executable, payload, source_dir, files_dir, directory)
         (run / "stderr.txt").write_text(outcome.stderr)
         issues = parse_soap_issues(outcome.stdout, outcome.stderr, exit_code=outcome.exit_code)
         if any(i.severity == "error" for i in issues) or not inspect_artifacts(run, prepared).complete:
-            raise RuntimeError("native wheel inertia certificate failed: " + str(issues))
+            raise RuntimeError("2226_SOAP_CERTIFICATE_RUN_FAILED: native wheel inertia certificate failed: " + str(issues))
         telemetry = parse_table(run / "telemetry.txt")
         momentum = np.array([telemetry.column("ang_" + a) for a in "xyz"]).T
         # До конца scan конечная скорость задана, переход к none не участвует.
         error = float(np.max(np.abs(momentum[:-1] - expected @ rate)))
         if error > 1e-9:
-            raise RuntimeError(f"native wheel inertia mismatch: {apex}: {error} N m s")
+            raise RuntimeError(f"2268_SOAP_WHEEL_MOMENTUM: native wheel inertia mismatch: {apex}: {error} N m s")
         receipts.append({"apex": apex, "expected_inertia_kg_m2": expected.tolist(), "max_momentum_error_nms": error})
     (directory / "receipt.json").write_text(json.dumps(receipts, indent=2))
     return receipts
@@ -231,7 +251,7 @@ frame. Допуски 1e-7 rad и 1e-8 rad/s — numerical regression limits э�
         (run_dir / "stderr.txt").write_text(outcome.stderr)
         report = inspect_artifacts(run_dir, prepared)
         if any(issue.severity == "error" for issue in issues) or not report.complete:
-            raise RuntimeError(f"native scan certificate failed: {name}: {issues + report.issues}")
+            raise RuntimeError(f"2226_SOAP_CERTIFICATE_RUN_FAILED: native scan certificate failed: {name}: {issues + report.issues}")
         ephemeris, telemetry = parse_table(run_dir / "ephemeris.txt"), parse_table(run_dir / "telemetry.txt")
         epoch = parse_timestamp(prepared["simulation"]["start_time"])
         times = np.array([(t - epoch).total_seconds() for t in ephemeris.timestamps])
@@ -243,22 +263,24 @@ frame. Допуски 1e-7 rad и 1e-8 rad/s — numerical regression limits э�
         if start != 0:
             positions = np.flatnonzero(abs(times - start) < 1e-9)
             if len(positions) != 1:
-                raise RuntimeError("native scan certificate: нет точного отсчёта начала скана")
+                raise RuntimeError("1230_SOAP_TRACE_INCOMPLETE: native scan certificate: нет точного отсчёта начала скана")
             at_start = actual[int(positions[0])]
         selected = (times >= start) & (times <= start + 20.)
         velocity_times = np.array([(t - epoch).total_seconds() for t in telemetry.timestamps])
         velocities = np.array([telemetry.column(f"omega_{axis}") for axis in "xyz"]).T
         active = (velocity_times >= start + .5) & (velocity_times < start + 20.)
         if not np.any(active) or not np.any(selected):
-            raise RuntimeError("native scan certificate: не покрыт интервал наблюдения")
+            raise RuntimeError("1230_SOAP_TRACE_INCOMPLETE: native scan certificate: не покрыт интервал наблюдения")
         expected = origin * Rotation.from_rotvec(np.outer(times[selected] - start, rate))
         pointing_error = float(np.max((expected.inv() * actual[selected]).magnitude()))
         rate_error = float(np.max(abs(velocities[active] - np.asarray(rate))))
-        if pointing_error > 1e-7 or rate_error > 1e-8:
-            raise RuntimeError(f"native scan certificate: {name}: pointing={pointing_error}, velocity={rate_error}")
+        if pointing_error > 1e-7:
+            raise RuntimeError(f"2256_SOAP_SCAN_POINTING: {name}: {pointing_error} rad")
+        if rate_error > 1e-8:
+            raise RuntimeError(f"2257_SOAP_SCAN_RATE: {name}: {rate_error} rad/s")
         stop_rate = float(np.max(abs(velocities[-1]))) if after else None
         if after and stop_rate > 1e-7:
-            raise RuntimeError("native scan certificate: stop не уменьшил скорость после scan")
+            raise RuntimeError(f"2264_SOAP_STOP_RATE: {stop_rate} rad/s")
         receipts.append({"case": name, "commanded_body_velocity_rad_s": rate, "max_pointing_error_rad": pointing_error,
                          "max_velocity_error_rad_s": rate_error, "final_stop_velocity_rad_s": stop_rate,
                          "preparation_rotation_rad": float((origin.inv() * at_start).magnitude()),
@@ -296,7 +318,7 @@ def certify_slew_boundary(executable, payload, source_dir, files_dir, directory)
         report = inspect_artifacts(run_dir, prepared)
         successful = not any(i.severity == "error" for i in issues) and report.complete
         if successful != required_success or not required_success and not any(i.code == "9" for i in issues):
-            raise RuntimeError(f"native slew certificate: {duration}s: unexpected acceptance: {issues + report.issues}")
+            raise RuntimeError(f"2225_SOAP_CERTIFICATE_DIAGNOSTIC: native slew certificate: {duration}s: unexpected acceptance: {issues + report.issues}")
         error = rate = None
         if required_success:
             ephemeris, telemetry = parse_table(run_dir / "ephemeris.txt"), parse_table(run_dir / "telemetry.txt")
@@ -304,12 +326,14 @@ def certify_slew_boundary(executable, payload, source_dir, files_dir, directory)
             times = np.array([(t - epoch).total_seconds() for t in ephemeris.timestamps])
             positions = np.flatnonzero(abs(times - (10. + duration)) < 1e-9)
             if len(positions) != 1:
-                raise RuntimeError("native slew certificate: нет точного конечного отсчёта")
+                raise RuntimeError("1230_SOAP_TRACE_INCOMPLETE: native slew certificate: нет точного конечного отсчёта")
             actual = Rotation.from_quat([ephemeris.column(f"quat_{axis}")[int(positions[0])] for axis in "wxyz"], scalar_first=True)
             error = float((target.inv() * actual).magnitude())
             rate = max(abs(telemetry.column(f"omega_{axis}")[-1]) for axis in "xyz")
-            if error > 1e-6 or rate > 1e-7:
-                raise RuntimeError(f"native slew certificate: target not attained: error={error}, final velocity={rate}")
+            if error > 1e-6:
+                raise RuntimeError(f"2260_SOAP_SLEW_POINTING: {error} rad")
+            if rate > 1e-7:
+                raise RuntimeError(f"2259_SOAP_SLEW_FINAL_RATE: {rate} rad/s")
         receipts.append({"duration_s": duration, "success": successful, "pointing_error_rad": error,
                          "final_velocity_rad_s": rate, "native_issues": [i.to_dict() for i in issues]})
     (directory / "receipt.json").write_text(json.dumps(receipts, indent=2) + "\n")
@@ -367,21 +391,24 @@ def certify_orbit_grid(executable, payload, source_dir, files_dir, directory):
         if variant != 'valid':
             expected = 'ORBIT_GRID' if variant == 'missing' else 'ORBIT_FORMAT'
             if not any(issue.code == expected for issue in errors):
-                raise RuntimeError(f'native orbit certificate: missing expected {expected}: {errors}')
+                raise RuntimeError(f'2225_SOAP_CERTIFICATE_DIAGNOSTIC: native orbit certificate: missing expected {expected}: {errors}')
             receipts.append({'case': name, 'expected_failure': expected, 'observed_failure': True})
             continue
         report = inspect_artifacts(run, prepared)
         if errors or not report.complete:
-            raise RuntimeError(f'native orbit certificate failed: {name}: {errors + list(report.issues)}')
+            raise RuntimeError(f'2226_SOAP_CERTIFICATE_RUN_FAILED: native orbit certificate failed: {name}: {errors + list(report.issues)}')
         table = parse_table(run / 'ephemeris.txt')
         actual_times = np.array([(t - epoch).total_seconds() for t in table.timestamps])
         actual = np.array([table.column('coord_' + axis) for axis in 'xyz']).T
         speeds = np.array([table.column('vel_' + axis) for axis in 'xyz']).T
         position_error = float(np.max(abs(actual - (initial + actual_times[:, None] * velocity))))
         velocity_error = float(np.max(abs(speeds - velocity)))
-        if (len(actual_times) != len(offsets) or np.max(abs(actual_times - offsets)) > 2e-6
-                or position_error > 1e-6 or velocity_error > 1e-10):
-            raise RuntimeError(f'native orbit certificate: {name}: position={position_error}, velocity={velocity_error}')
+        if len(actual_times) != len(offsets) or np.max(abs(actual_times - offsets)) > 2e-6:
+            raise RuntimeError(f"1835_SOAP_REGRESSION_TIME: {name}, OEM times differ by more than 2e-6 s or row count differs")
+        if position_error > 1e-6:
+            raise RuntimeError(f"2245_SOAP_ORBIT_POSITION: {name}: {position_error} km")
+        if velocity_error > 1e-10:
+            raise RuntimeError(f"2246_SOAP_ORBIT_VELOCITY: {name}: {velocity_error} km/s")
         receipts.append({'case': name, 'rows': len(actual_times), 'max_position_error_km': position_error,
                          'max_velocity_error_km_s': velocity_error, 'position_tolerance_km': 1e-6})
     (directory / 'receipt.json').write_text(json.dumps(receipts, indent=2))

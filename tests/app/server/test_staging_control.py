@@ -12,7 +12,7 @@ from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import supervise_job
 
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -23,8 +23,7 @@ def make_attempt(database, tmp_path):
     project = store.create('staging')
     reference = store.put_artifact(project.name, b'x' * (2 * 1024**2), media_type='application/octet-stream')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7}, artifacts={'data': reference}))
-    project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    project.add_item(PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
     store.save(project.name, project)
     manager = JobManager(store, queue_store=SQLQueueStore(database, lease_seconds=1.))
     manager.queue.resources.configure_pool('local', capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})

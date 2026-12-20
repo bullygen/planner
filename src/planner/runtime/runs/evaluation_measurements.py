@@ -37,7 +37,7 @@ def _utc():
 
 def _reject_nonfinite(value):
     """NaN/Infinity не входят в wire JSON, даже внутри необязательной диагностики."""
-    raise ValueError('Неконечная JSON константа: ' + value)
+    raise PlannerError('REPORT_MEASUREMENT_INVALID', 'Неконечная JSON константа: ' + value)
 
 
 class EvaluationMeasurements:
@@ -61,7 +61,7 @@ class EvaluationMeasurements:
             if engine is not None:
                 spec = engine.spec
                 engines[kind] = {key: getattr(spec, key) for key in
-                    ('plugin_id', 'plugin_version', 'implementation_digest', 'contract_version')}
+                    ('name', 'plugin_version', 'implementation_digest', 'contract_version')}
         started_at, started = _utc(), perf_counter()
         response, result, error_type = None, None, None
         with measure_engine_calls() as calls, ExitStack() as stack:

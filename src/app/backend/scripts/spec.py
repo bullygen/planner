@@ -29,7 +29,7 @@ def file_tree(paths):
 def reference(value):
     try:
         ref = ArtifactRef.from_dict(value)
-        if ref.to_dict() != value or ref.relative_path != f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}':
+        if ref.to_dict() != value:
             raise ValueError('nonportable reference')
         return ref
     except (TypeError, ValueError, KeyError) as error:

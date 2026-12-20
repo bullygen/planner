@@ -105,7 +105,7 @@ def test_public_task_builds_new_intent_without_changing_template_or_running_engi
     assert intent.decisions == {} and not intent.blocks
     assert intent.snapshot.config['catalogue_ref'] == catalogue_identity(catalogue)['reference']
     assert 'create_catalogue_intent' not in planner.describe_operations()
-    assert planner.get_catalogue()['tasks']['create_catalogue_intent']['execution_kind'] == 'worker'
+    assert planner.get_catalogue()['public_operations']['create_catalogue_intent']['execution_kind'] == 'worker'
 
 
 @pytest.mark.parametrize('attributes', [{}, {'template_name': False},

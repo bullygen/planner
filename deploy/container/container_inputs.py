@@ -25,7 +25,7 @@ def copy_input(stream, output, limit):
     while chunk := stream.read(1024**2):
         remaining -= len(chunk)
         if remaining < 0:
-            raise ValueError('превышен размер файла')
+            raise ValueError('2361_INSTALL_INPUT_TOO_LARGE: превышен размер файла')
         output.write(chunk)
 
 
@@ -35,7 +35,7 @@ def gravity_table(stream, output):
         copy_input(stream, raw, 80_000_000)
         with ZipFile(raw) as archive:
             if archive.getinfo('EGM2008.gfc').file_size > 252_140_870:
-                raise ValueError('превышен размер таблицы EGM2008')
+                raise ValueError('2358_INSTALL_EGM_TOO_LARGE: превышен размер таблицы EGM2008')
             with archive.open('EGM2008.gfc') as rows:
                 separator = b''
                 for line in rows:
@@ -49,7 +49,7 @@ def verify(path, expected):
         with path.open('rb') as stream:
             if hashlib.file_digest(stream, 'sha256').hexdigest() == expected['sha256']:
                 return
-    raise ValueError('размер или SHA-256 отличается от входа штатного сценария')
+    raise ValueError('2360_INSTALL_INPUT_MISMATCH: размер или SHA-256 отличается от входа штатного сценария')
 
 
 def ensure(target, expected, checkout):
@@ -71,7 +71,7 @@ def ensure(target, expected, checkout):
             verify(Path(stage.name), expected)
             os.link(stage.name, target)
     except (OSError, ValueError, HTTPException, BadZipFile, KeyError) as exc:
-        raise RuntimeError(f'Не удалось подготовить {target} из {source or checkout}. Причина: {exc}. '
+        raise RuntimeError(f'2362_INSTALL_INPUT_UNAVAILABLE: Не удалось подготовить {target} из {source or checkout}. Причина: {exc}. '
                            'Существующие файлы сохранены. Проверьте доступ к источнику или положите '
                            'эталонный файл по указанному пути и повторите установку.') from exc
 
@@ -98,7 +98,7 @@ def install_inputs(data):
             signature = (expected['size_bytes'], expected['sha256'])
             if path in checked:
                 if checked[path] != signature:
-                    raise RuntimeError(f'{key} требует другую версию файла {path.name}. Проверьте комплект сценариев.')
+                    raise RuntimeError(f'2359_INSTALL_INPUT_CONFLICT: {key} требует другую версию файла {path.name}. Проверьте комплект сценариев.')
                 continue
             verify(path, expected)
             checked[path] = signature

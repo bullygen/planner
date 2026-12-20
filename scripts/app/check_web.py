@@ -25,7 +25,7 @@ def schema_sources():
 def verify_schemas():
     receipt = json.loads((WEB / 'generated/receipt.json').read_text())
     if receipt['sources'] != schema_sources() or receipt['schemas_sha256'] != checksum(WEB / 'generated/schemas.json'):
-        raise RuntimeError('Form validators are stale: run check_web.py schemas --planner-python ...')
+        raise RuntimeError('2478_CHECK_FORM_SCHEMAS: Form validators are stale: run check_web.py schemas --planner-python ...')
 
 
 def checksum(path):
@@ -44,10 +44,10 @@ def verify_assets():
     verify_schemas()
     manifest = json.loads((ASSETS / 'build-manifest.json').read_text())
     if manifest['sources'] != source_hashes():
-        raise RuntimeError('Web assets are stale: run scripts/app/check_web.py build before packaging app')
+        raise RuntimeError('2525_CHECK_WEB_ASSETS: Web assets are stale: run scripts/app/check_web.py build before packaging app')
     for name, expected in manifest['assets'].items():
         if checksum(ASSETS / name) != expected:
-            raise RuntimeError('Web asset hash mismatch: ' + name)
+            raise RuntimeError('2526_CHECK_WEB_ASSET_HASH: Web asset hash mismatch: ' + name)
 
 
 def notices():
@@ -65,7 +65,7 @@ def notices():
                             '(MIT OR Apache-2.0)': 'MIT', '(Apache-2.0 OR MIT)': 'MIT'}.get(license_id, license_id)
         if (selected_license not in {'MIT', 'ISC', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD', 'Python-2.0', 'OFL-1.1', '(MIT AND Zlib)'}
                 and not (selected_license == 'MPL-2.0' and (metadata.get('dev') or package['name'] == 'pyodide'))):
-            raise RuntimeError(f'License needs review: {relative}: {license_id}')
+            raise RuntimeError(f'2485_CHECK_LICENSE: License needs review: {relative}: {license_id}')
         found = [path for path in directory.iterdir() if path.is_file() and path.name.lower().startswith(('license', 'licence', 'copying'))]
         row = {'name': package['name'], 'version': package['version'], 'license': license_id,
             'selected_license': selected_license,
@@ -88,14 +88,14 @@ def build_browser_python():
     numpy = json.loads((source / 'pyodide-lock.json').read_text())['packages']['numpy']
     expected = json.loads((WEB / 'toolchain.json').read_text())['numpy']
     if any(numpy[key] != value for key, value in expected.items()):
-        raise RuntimeError('Check the NumPy version and checksum after changing Pyodide')
+        raise RuntimeError('2495_CHECK_PYODIDE_LOCK: Check the NumPy version and checksum after changing Pyodide')
     wheel = source / numpy['file_name']
     if not wheel.exists() or checksum(wheel) != numpy['sha256']:
         url = f"https://cdn.jsdelivr.net/pyodide/v{version}/full/{wheel.name}"
         with urlopen(url, timeout=30) as response:
             data = response.read(16 * 1024**2)
         if hashlib.sha256(data).hexdigest() != numpy['sha256']:
-            raise RuntimeError('NumPy wheel does not match the Pyodide package lock')
+            raise RuntimeError('2489_CHECK_NUMPY_WHEEL: NumPy wheel does not match the Pyodide package lock')
         wheel.write_bytes(data)
     shutil.copyfile(wheel, target / 'numpy.whl')
     return {
@@ -112,7 +112,7 @@ def main():
     parser.add_argument('--planner-python', type=Path, help='Installed planner interpreter for form metadata')
     args = parser.parse_args()
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
-        raise SystemExit('Run through python3 scripts/local_check.py -- ...')
+        raise SystemExit('2480_CHECK_GUARD_REQUIRED: Run through python3 scripts/local_check.py -- ...')
     run_action(args.action, planner_python=args.planner_python)
 
 
@@ -127,7 +127,7 @@ def run_action(action, *, planner_python=None):
             with urlopen(toolchain['url'], timeout=20) as source, archive.open('wb') as target:
                 shutil.copyfileobj(source, target, length=1024**2)
         if checksum(archive) != toolchain['sha256']:
-            raise RuntimeError('Node archive checksum mismatch')
+            raise RuntimeError('2443_BUILD_ARTIFACT_HASH: Node archive checksum mismatch')
         if not node_root.exists():
             with tarfile.open(archive) as bundle:
                 bundle.extractall(archive.parent, filter='data')
@@ -136,10 +136,10 @@ def run_action(action, *, planner_python=None):
         NODE_OPTIONS='--max-old-space-size=512', GOMAXPROCS='1', RAYON_NUM_THREADS='1')
     observed = subprocess.check_output([node_root / 'bin/node', '--version'], text=True).strip()
     if observed != toolchain['version']:
-        raise RuntimeError('Unexpected Node runtime')
+        raise RuntimeError('2488_CHECK_NODE_RUNTIME: Unexpected Node runtime')
     if action == 'schemas':
         if not planner_python:
-            raise ValueError('schemas requires an installed planner wheel interpreter')
+            raise ValueError('2456_BUILD_PLANNER_WHEEL_REQUIRED: schemas requires an installed planner wheel interpreter')
         if (WEB / 'generated').exists():
             shutil.rmtree(WEB / 'generated')
         subprocess.run([planner_python.absolute(), '-I', ROOT / 'scripts/app/export_form_schemas.py',

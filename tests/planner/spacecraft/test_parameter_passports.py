@@ -184,6 +184,7 @@ def test_attach_keeps_physical_configuration_and_rejects_conflicting_value():
     binding = config.pop("parameter_registry_binding"); config.pop("parameter_registry")
     assert config == original.snapshot.config
     assert attached.snapshot.config["soap_payload"]["spacecraft"]["mass"] == 4321.
+    assert "rows" not in binding
     assert binding["demonstration"] and binding["registry_hash"] == read_registry(product).content_hash
     original.snapshot.config["solar_array"] = "unrelated-data"
     original.snapshot.config["resources"]["solar_array"]["area_m2"] = 9.
@@ -236,16 +237,16 @@ def test_l3_rechecks_changed_values_before_resource_or_native_execution(consumer
 
 
 def test_changed_passport_hash_and_missing_binding_are_not_accepted():
-    from planner.plugins.twin.spacecraft.telemetry.passport import validate_attached_passport
+    from planner.plugins.twin.spacecraft.telemetry.passport import checked_passport
     current = attach_passport(intent(), registry_product(device_registry()))
-    assert validate_attached_passport(current.snapshot) == current.snapshot.config["parameter_registry_binding"]["rows"]
+    assert checked_passport(current.snapshot) == device_registry()
     current.snapshot.config["parameter_registry"]["revision"] += 1
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):
-        validate_attached_passport(current.snapshot)
+        checked_passport(current.snapshot)
     current.snapshot.config.pop("parameter_registry_binding")
     with pytest.raises(PlannerError, match="PARAMETER_REGISTRY_CHANGED"):
-        validate_attached_passport(current.snapshot)
-    assert validate_attached_passport(intent().snapshot) is None
+        checked_passport(current.snapshot)
+    assert checked_passport(intent().snapshot) is None
 
 
 
@@ -271,9 +272,9 @@ def test_real_registered_tasks_store_branch_reopen_and_read_without_simulator(tm
     assert any(row["value_status"] == "unknown" and row["value"] is None for row in report["rows"])
     assert reopened.project.get_item(original.name).fingerprint() == original_hash
     assert reopened.project.get_item(attached.name).snapshot.config["custom"] == {"retained": [1, 2, 3]}
-    tasks = reopened.registry.describe_tasks()
+    tasks = reopened.get_catalogue()['public_operations']
     assert tasks["parameter_passport"]["execution_kind"] == "worker"
-    assert tasks["parameter_passport_view"]["read_only"]
+    assert tasks["parameter_passport_view"]['side_effect_class'] == 'read'
 
 
 def test_named_preset_cannot_supply_hidden_hardware_inputs():

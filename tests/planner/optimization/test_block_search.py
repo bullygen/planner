@@ -82,7 +82,7 @@ def test_placement_rejection_is_infeasible_without_native_search(start, code):
     value=fixture(); value.decisions['block_starts_s']={'B': start}
     solver = GdsScheduler(physical_checks=False)
     with pytest.raises(PlannerError, match=code):
-        solver.compile(value, _execution_order=True)
+        solver.compile(value)
     result = solver.plan(value)
     assert result.status == 'INFEASIBLE' and result.checked_hash is None
     assert result.violations[0].code == code
@@ -109,8 +109,8 @@ def test_moved_block_drops_old_configuration_revalidation():
 
 @pytest.mark.parametrize('spec,code', [
     (variable(placement_id='missing'), '0154_BLOCK_NOT_FOUND'),
-    (variable(bounds=[4.1,4.2]), '0260_DECISION_INVALID'),
-    (variable(type='int'), '0260_DECISION_INVALID'), (variable(goal_id='B:scan-0'), '0260_DECISION_INVALID')])
+    (variable(bounds=[4.1,4.2]), 'BLOCK_START_GRID_EMPTY'),
+    (variable(type='int'), 'BLOCK_VARIABLE_INVALID'), (variable(goal_id='B:scan-0'), 'BLOCK_VARIABLE_INVALID')])
 def test_bad_block_variable_rejected_before_search(spec,code):
     with pytest.raises(PlannerError, match=code):
         DecisionCodec(fixture(), [spec])
@@ -126,7 +126,7 @@ def test_past_free_conflicting_and_tampered_blocks_are_not_mutated():
     value=fixture()
     with pytest.raises(PlannerError, match='DECISION_CONFLICT'):
         DecisionCodec(value, [variable(), {'kind':'duration','goal_id':'B:scan-0','bounds':[1.,3.]}])
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='BLOCK_VARIABLE_INVALID'):
         DecisionCodec(value, [variable(), variable()])
     value.decisions['block_starts_s']={'B':8.}
     value.snapshot.config['locked_actions'][0]['duration_s']=4.

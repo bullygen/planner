@@ -84,7 +84,9 @@ def test_analysis_step_variant_and_external_samples(rig):
     point = dict(schedule=plan.name, objectives={'duration':20.}, objective_units={'duration':'s'})
     front = OptimizationResult(name='search', mode='pareto', results={'front':[dict(schedule='lost'), point]})
     output = DataProduct(name='series', format_id=FORMAT, data={'steps':{
-        'fit':{'status':'COMPLETE', 'output':{'value':front.to_dict()}}, 'late':{'status':'RUNNING'}}})
+        'fit':{'status':'COMPLETE', 'output':{'value':front.to_dict()}}, 'late':{'status':'RUNNING'},
+        'sample': {'status':'COMPLETE', 'output':{'value':{'type':'SyntheticDataset'}}},
+        'analysis': {'status':'COMPLETE', 'output':{'value':{'type':'ScienceEvaluation'}}}}})
     for item in (plan, output):
         snapshot.add_item(item)
         record_publication(snapshot, item)
@@ -92,7 +94,9 @@ def test_analysis_step_variant_and_external_samples(rig):
     from aps_app.scripts.results import choices, freeze_result
     args = snapshot, index, output, 'run_pipeline'
     options = list(choices(*args))
-    assert [(row['step'],row['variant']) for row in options] == [('fit',None),('fit','/front/1')]
+    assert [(row['step'],row['variant']) for row in options] == [
+        ('fit', None), ('fit', '/front/1'), ('sample', None), ('analysis', None)]
+    assert [row['description'] for row in options[2:]] == ['Синтетические измерения', 'Научная оценка L4']
     assert options[0]['description'] == 'Фронт Парето L1'
     assert '20' in options[1]['description'] and 's' in options[1]['description']
     with pytest.raises(PlannerError, match='CALENDAR_VARIANT_UNAVAILABLE'):

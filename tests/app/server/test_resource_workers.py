@@ -11,7 +11,7 @@ from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.jobs.worker import recover_orphans, run_worker, supervise_job
 from sqlalchemy import update
 
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, atomic_json
 
@@ -22,8 +22,7 @@ def context(database, tmp_path, monkeypatch):
     store = ProjectStore(tmp_path / 'data')
     project = store.create('capacity')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7}))
-    project.add_item(PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
+    project.add_item(PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}))
     store.save(project.name, project)
     jobs = JobManager(store, queue_store=SQLQueueStore(database))
     jobs.queue.resources.configure_pool('local', capacity={'cpu_count': 1, 'rss_bytes': 512 * 1024**2, 'max_jobs': 1})

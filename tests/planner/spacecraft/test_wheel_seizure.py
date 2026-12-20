@@ -97,5 +97,5 @@ def test_invalid_physical_state_is_rejected(defect):
     elif defect == 'bool': parameters['wheel_index'] = True
     elif defect == 'mixed_bool': parameters['relative_momenta_nms'][0] = True
     else: parameters['relative_momenta_nms'][0] = float('nan')
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1630_WHEEL_INERTIA_INVALID' if defect == 'singular' else '1633_WHEEL_STATE_INVALID'):
         seize_balanced_wheel(**parameters)

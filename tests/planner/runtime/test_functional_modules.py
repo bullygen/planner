@@ -18,7 +18,7 @@ def test_one_function_gets_plan_check_repair_and_selected_twin():
     before = intent.to_dict()
     plan = planner.schedule(intent)
     assert plan.status == 'FEASIBLE'
-    assert plan.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
+    assert plan.diagnostics['dynamic_twin']['name'] == 'antenna'
     assert planner.check(plan).checked_hash == plan.checked_hash
     assert planner.repair(plan).status == 'FEASIBLE'
     assert intent.to_dict() == before
@@ -51,7 +51,7 @@ def test_oracle_and_final_check_use_the_selected_twin(selected):
     planner, intent = planner_for(modules)
     result = planner.evaluate(intent)
     assert result.feasible and result.twin.success
-    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == selected
+    assert result.schedule.diagnostics['dynamic_twin']['name'] == selected
     counters = result.schedule.diagnostics['module']
     assert counters['oracle_calls'] == counters['oracle_model_calls'] == 1
 
@@ -96,7 +96,7 @@ def test_two_l4_functions_use_shared_output_builders_and_validation():
     planner, intent = planner_for([observer, science])
     result = planner.evaluate(intent)
     assert result.feasible and result.science.metrics == {'exposure': 25.}
-    assert result.science.provenance['l4_call']['engine']['plugin_id'] == science.name
+    assert result.science.provenance['l4_call']['engine']['name'] == science.name
 
 
 def optimize(intent, context):

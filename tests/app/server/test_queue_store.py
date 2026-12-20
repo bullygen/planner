@@ -21,10 +21,10 @@ def queue(database):
 def submit(queue, *, project='project', kind='worker', number=0):
     identifier = uuid.uuid4().hex
     from planner.runtime.compute_budget import DEFAULT_LIMITS
-    queue.insert_job({'job_id': identifier, 'project_id': project, 'operation': 'run_pipeline',
+    queue.insert_job({'name': identifier, 'project_id': project, 'operation': 'run_pipeline',
         'object_name': 'workflow', 'attributes': {'value': 7, 'compute_budget': DEFAULT_LIMITS},
         'owner': 'operator', 'execution_kind': kind, 'project_fingerprint': 'immutable-input',
-        'engine_digest': 'a'*64, 'idempotency_key': 'b'*64})
+        'engine_digest': 'a'*64}, 'b'*64)
     return identifier
 
 
@@ -159,14 +159,14 @@ def test_job_manager_and_separate_worker_share_selected_backend(queue, tmp_path,
     from aps_app.jobs.job_manager import JobManager
     from aps_app.jobs.worker import run_worker
 
-    from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+    from planner.domain import DataProduct, PipelineDefinition
     from planner.storage.local_project_store import ProjectStore
     backend, _ = queue
     monkeypatch.setenv('APS_DATABASE_URL', backend.database.engine.url.render_as_string(hide_password=False))
     store = ProjectStore(tmp_path / 'projects')
     project = store.create('bounded')
     project.add_item(DataProduct(name='input', format_id='fixture', data={'value': 7}))
-    workflow = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    workflow = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
     project.add_item(workflow)
     store.save(project.name, project)

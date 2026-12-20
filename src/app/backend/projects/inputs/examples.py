@@ -46,7 +46,7 @@ def load(key):
 def variant(key):
     """Optional instrument collections are separate from the nine executable projects."""
     if key not in VARIANTS:
-        raise PlannerError('INPUT_INVALID', 'Выберите коллекцию приборов')
+        raise PlannerError('INPUT_COLLECTION_UNKNOWN', 'Выберите коллекцию приборов')
     raw = VARIANTS[key].read_bytes()
     return json.loads(gzip.decompress(raw))
 
@@ -64,11 +64,11 @@ def input_files(root, snapshot):
     inputs = []
     if snapshot['files']:
         if installed_files(snapshot['files']) != snapshot['files']:
-            raise PlannerError('INPUT_INVALID', 'Загрузите дополнительные таблицы во входные файлы проекта')
+            raise PlannerError('INPUT_UPLOAD_REQUIRED', 'Загрузите дополнительные таблицы во входные файлы проекта')
         try:
             import ariadna_data
         except ImportError as error:
-            raise PlannerError('INPUT_INVALID', 'Для опыта нужна полная установка APS с ARIADNA') from error
+            raise PlannerError('ARIADNA_INSTALLATION_REQUIRED', 'Для опыта нужна полная установка APS с ARIADNA') from error
         catalogues = ariadna_data.catalogue_directory()
         for key, value in snapshot['files'].items():
             ref = ArtifactRef.from_dict(value)
@@ -77,7 +77,7 @@ def input_files(root, snapshot):
             else:
                 source = catalogues / ('EOPC04_14_IAU2000_62-now.cat' if key == 'eop' else key)
             if not source.is_file():
-                raise PlannerError('INPUT_INVALID', 'Для опыта нужен установленный файл ARIADNA', file=source.name)
+                raise PlannerError('ARIADNA_INPUT_MISSING', 'Для опыта нужен установленный файл ARIADNA', file=source.name)
             inputs.append((source, ref))
     return inputs
 

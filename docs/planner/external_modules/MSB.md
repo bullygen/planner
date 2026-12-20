@@ -327,12 +327,12 @@ assert original.history() == entries
 эфемерид, данные атмосферы или двоичные модули. Полный перенос выполняется
 с помощью [хранилища проекта и его архива](../architecture/STORAGE.md).
 
-## Сведения об установленном API: `get_catalogue`
+## Сведения об установленном API через `get_catalogue`
 
 `planner.get_catalogue()` возвращает описание существующей модели,
 операций, полей, задач и вычислителей. Это данные для редакторов и
 инструментов Python. Они не требуют HTML-справки и не заменяют пояснения
-физического смысла функций.
+физического смысла функций. В `public_operations` отберите записи с `role="task"`, чтобы получить задачи вместе с типами входов и результатов.
 
 <!-- example: runnable msb_available_operations -->
 ```python
@@ -341,7 +341,8 @@ from planner.domain import MissionProject
 
 planner = MissionPlanner(MissionProject(name='api-catalogue'), plugins=())
 catalogue = planner.get_catalogue()
-assert {'model', 'operations', 'fields', 'field_descriptions', 'tasks'} <= catalogue.keys()
+assert {'model', 'operations', 'fields', 'field_descriptions', 'public_operations'} <= catalogue.keys()
+tasks = {key: op for key, op in catalogue['public_operations'].items() if op['role'] == 'task'}
 assert 'TimeWindow' in catalogue['fields']
 assert 'start_s' in catalogue['fields']['TimeWindow']
 assert 'schedule' in planner.get_supported_operations()
@@ -353,84 +354,55 @@ print(catalogue['fields']['TimeWindow']['start_s'])
 что выбранный без плагинов планировщик располагает физическим движком
 конкретного прибора.
 
-## Добавление предметного шага: `ProjectTask`
+## Свой расчёт через project_task
 
-Шаг регистрируют через `ApplicationPlugin(tasks=(...,))` и вызывают через
-`planner.run_task`. В проекте хранится имя установленного шага. Код предоставляет
-доверенный пакет. Для обычного шага с одним обработчиком достаточно функции.
-
-Например, для чтения окна импортируйте `project_task` из `planner.ports.tasks`.
-У функции `duration(context, obj, attributes)` укажите декоратор
-`@project_task('example_window_duration', ('timewindow',), (dict,), read_only=True)`.
-Первый кортеж перечисляет имена допустимых типов входа в нижнем регистре,
-второй задаёт типы результата. В теле функции верните
-`{'duration': obj.end_s - obj.start_s, 'unit': 's'}`.
-В `tasks` передайте `(duration,)`. Вызовите
-`planner.run_task(window, task='example_window_duration')`. Параметры передаются
-в `attributes`, текущий планировщик доступен как `context.planner`.
-Для шага с публикацией используйте `context.keep(entity)`.
-[Примеры с привязками моделей](../../../src/planner/plugins/experiment/system_tasks.py)
-показывают ограничения на формат входа и публикацию результата.
-
-Если разным входам нужны разные обработчики, свои проверки допуска или бюджет,
-объявите класс `ProjectTask` с именем `TASK` и методами
-`run_<имя_типа_в_нижнем_регистре>(self, obj, attributes)`.
-Ниже приведено то же чтение окна через класс. Выберите один вариант регистрации
-для данного имени.
+Функция получает контекст, входной объект и параметры. Декоратор указывает
+имя шага, классы входов и результатов. Импортируйте их из Python.
+Для окна наблюдения от 20 до 35 секунд шаг вернёт длительность 15 секунд.
 
 <!-- example: runnable msb_registered_project_task -->
 ```python
-from planner.runtime.extensions import ApplicationPlugin
 from planner import MissionPlanner
 from planner.domain import MissionProject, TimeWindow
-from planner.ports.tasks import ProjectTask
-from planner.ports.operation import object_schema
+from planner.integration import ApplicationPlugin, object_schema, project_task
 
-class WindowDuration(ProjectTask):
-    """Прочитать длительность заданного пользователем окна в секундах."""
-    TASK = 'example_window_duration'
-    READ_ONLY = True
-    PARAMETERS_SCHEMA = object_schema()
-    RESULT_TYPES = (dict,)
-    RESULT_SCHEMA = object_schema({'duration': {'type': 'number'}, 'unit': {'const': 's'}},
-                                  required=('duration', 'unit'))
-
-    def run_timewindow(self, obj, attributes):
-        return {'duration': obj.end_s - obj.start_s, 'unit': 's'}
+@project_task('example_window_duration', (TimeWindow,), (dict,), read_only=True,
+              result_schema=object_schema({'duration': {'type': 'number'}, 'unit': {'const': 's'}},
+                                          required=('duration', 'unit')))
+def duration(context, window, attributes):
+    return {'duration': window.end_s - window.start_s, 'unit': 's'}
 
 project = MissionProject(name='local-extension')
 window = TimeWindow(name='window', start_s=20, end_s=35)
 project.add_item(window)
-plugin = ApplicationPlugin(name='window-example', tasks=(WindowDuration,))
-planner = MissionPlanner(project, plugins=(plugin,))
-result = planner.run_task(window, task='example_window_duration')
-assert result == {'duration': 15, 'unit': 's'}
-assert len(project.get_items()) == 1
-assert planner.history()[-1]['operation'] == 'run_task'
-print(result)
+plugin = ApplicationPlugin(name='window-example', tasks=(duration,))
+with MissionPlanner(project, plugins=(plugin,)) as planner:
+    result = planner.run_task(window, task='example_window_duration')
+    assert result == {'duration': 15, 'unit': 's'}
+    assert len(project.get_items()) == 1
+    assert planner.history()[-1]['operation'] == 'run_task'
+    print(result)
 ```
 
-`READ_ONLY=True` означает, что шаг возвращает представление существующих
-данных. Его `keep` не может сохранить новый результат. Для вычислительного
-шага `self.keep(entity)` использует общую границу сохранения, а
-`self.engine(kind, snapshot)` выбирает модель из профиля сценария.
+При `read_only=True` шаг только читает сохранённые результаты. Для публикации
+новой сущности уберите этот параметр и верните `context.keep(entity)`.
+Модель из профиля выбирается через `context.planner.registry.resolve(kind, snapshot)`.
 
-`INPUT_FORMATS` может ограничивать допустимые `format_id` входного типа.
-Методы `submission_budget` и `execution_requirements` описывают требования
-к постановке шага в очередь, если они нужны. Возвращаемый ими бюджет
-проверяется приложением; сам прямой вызов из блокнота не создаёт отдельный
-процесс с такими ограничениями.
+Один шаг можно применить к нескольким типам входов. Укажите их в первом
+кортеже и выберите нужное вычисление через `isinstance`. Формат входного
+продукта можно ограничить параметром
+`input_format_variants={'DataProduct': ('readings-1.0',)}`.
+Параметры опишите в `parameters_schema`, разные схемы для входов укажите
+в `parameter_variants` по имени класса. Для проверки связанных значений
+передайте функцию `request_validator(obj, attributes, context)`.
+[Примеры с привязками моделей](../../../src/planner/plugins/experiment/system_tasks.py)
+показывают ограничения формата и публикацию результата.
 
-Обе формы попадают в единый каталог и выполняются через MSB. Перед вызовом
-перехватчик проверяет тип, допустимый формат и закрытую схему параметров.
-Для класса эти ограничения задают `INPUT_FORMATS` и `PARAMETERS_SCHEMA`,
-для функции — `input_formats` и `parameters_schema` в декораторе.
-В сведения о происхождении входят файлы обработчика и общего контекста.
-Шаг получает проверенные переносимые значения. Например, кортеж путей превращается в список строк,
-как при отправке через очередь. Объекты MSB, например обученная модель,
-сохраняют свой тип. Лишнее поле для `WindowDuration` будет отклонено
-до вызова `run_timewindow`. Для связи между полями используйте
-`validate_parameters`. Измерения, единицы и допустимость физической модели проверяет поставщик.
+Бюджет можно закрепить через `limits`. Функция принимает входной объект и параметры,
+возвращает два словаря с бюджетом и требованиями к процессу. APS проверяет их
+при постановке в очередь. Прямой вызов в Python выполняется в процессе автора.
+Каталог `planner.get_catalogue()['public_operations']` показывает шаги с
+`role='task'` и глаголы MSB. Журнал и повтор используют один вызов `run_task`.
 
 При изменении `DataProduct` инвариант MSB заново проверяет данные. Допускается
 повторно использовать результат проверки **самой схемы**, если совпадает её содержимое.
@@ -457,5 +429,5 @@ print(result)
 Связующий код: [MissionPlanner и DurableJournal](../../../src/planner/runtime/runs/manipulator.py),
 [сохранение результата](../../../src/planner/runtime/runs/results.py),
 [общие операции](../../../src/planner/operations/workflow.py),
-[ProjectTask](../../../src/planner/ports/tasks.py).
+[project_task](../../../src/planner/ports/tasks.py).
 [Навигация по примерам](../TUTORIALS.md), [Форматы данных](../architecture/DATA.md).

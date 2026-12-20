@@ -114,7 +114,7 @@ def validate_pipeline(planner, definition, *, bindings=None, execution_kind='wor
         if not graph[name] <= known:
             raise PlannerError('PIPELINE_REFERENCE', 'Ссылка указывает на отсутствующий шаг', step=name)
         literals = {key: value for key, value in parameters.items()
-                    if key != 'compute_budget' and not (descriptor.task is not None and key == 'task')}
+                    if key != 'compute_budget' and not (descriptor.role == 'task' and key == 'task')}
         deferred = {key for key in literals if links[key]}
         descriptor.validate_literals(literals, deferred=deferred)
         if 'compute_budget' in parameters:

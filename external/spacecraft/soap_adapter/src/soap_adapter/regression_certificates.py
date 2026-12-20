@@ -89,9 +89,7 @@ class _StagedLifecycle:
     def status(self):
         return deepcopy(self.state)
 
-    def ensure_ready(self, *, check_updates=False):
-        if check_updates:
-            raise RuntimeError('Сертификация не обновляет сборку')
+    def ensure_ready(self):
         return self.status()
 
 
@@ -120,7 +118,7 @@ fixtures сопоставляет проверенным примерам нат
             raise ValueError('1826_SOAP_REFERENCE_CHANGED: staged test.json отличается от exact commit')
         binary_hash = content_hash(executable)
         report['executable_sha256'] = binary_hash
-        simulator = SoapSimulator(root=source.parent, data_root=directory / 'adapter', auto_update=False,
+        simulator = SoapSimulator(root=source.parent, data_root=directory / 'adapter',
                                   lifecycle=_StagedLifecycle(executable, reference))
         adapter = SoapAdapter(simulator)
         payload, source_dir = load_payload(original)

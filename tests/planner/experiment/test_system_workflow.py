@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from tests.fixtures.observing_system import observing_system
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.runtime.system.workflow import validate_workflow
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import system_product
@@ -13,7 +13,7 @@ from planner.plugins.science_channels import read_channel_result
 
 
 def attach_workflow(planner, system):
-    definition = PipelineDefinition(name='nominal-processing', profile=EngineProfile(name='steps'), steps={
+    definition = PipelineDefinition(name='nominal-processing', steps={
         'analysis': {'operation':'run_task', 'obj':'@execution', 'task':'analyze_execution_channels',
             'channels':[{'channel_id':'nominal', 'observation':'ariadna_nominal', 'science':'workflow_science'}]},
     })
@@ -57,7 +57,7 @@ def test_bound_workflow_is_immutable_even_if_project_definition_is_changed():
 ])
 def test_bad_workflow_rejected_before_any_physical_call(steps, code):
     planner, _, _ = observing_system()
-    definition = PipelineDefinition(name='bad', profile=EngineProfile(name='steps'), steps=steps)
+    definition = PipelineDefinition(name='bad', steps=steps)
     with pytest.raises(PlannerError, match=code):
         validate_workflow(planner, definition)
 
@@ -103,7 +103,7 @@ def test_nested_msb_arguments_and_after_string_remain_supported():
 
 def test_training_queue_cannot_be_hidden_in_nested_workflow_arguments():
     planner, _, _ = observing_system()
-    definition = PipelineDefinition(name='trainer', profile=EngineProfile(name='steps'), steps={
+    definition = PipelineDefinition(name='trainer', steps={
         'training':{'operation':'run_task','obj':'@execution','attributes':{'task':'run_training_experiment_case'}}})
     with pytest.raises(PlannerError, match='SYSTEM_WORKFLOW_QUEUE'):
         validate_workflow(planner, definition)
@@ -123,7 +123,11 @@ def test_selected_design_restores_the_workflow_used_by_the_search(tmp_path):
     evaluated = search(DecisionCodec(search.intent, search.decisions).decode([20.]))
     point = {'schedule':evaluated.schedule.name, 'objectives':evaluated.objectives,
              'objective_units':evaluated.objective_units}
-    _, _, sha = search.candidate(point)
+    import json
+    path, saved, sha = search.candidate(point)
+    assert 'evaluation' not in json.loads(path.read_bytes())
+    assert saved['evaluation']['provenance']['system_workflow']['status'] == 'COMPLETE'
+    assert saved['evaluation']['provenance']['system_design'] == evaluated.provenance['system_design']
     result = OptimizationResult(name='one-computed-point',mode='pareto',
         results={'front':[{**point,'candidate_sha256':sha}]},provenance={'system_design':{'directory':key}})
     definition.steps = {'changed':{'operation':'unknown','obj':'@execution'}}

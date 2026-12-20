@@ -33,7 +33,7 @@ def test_text_data_is_preserved_as_data_and_only_invalidates_its_declared_genera
 @pytest.mark.parametrize('files', ['x.csv', ['../x.csv'], ['x.py'], ['/catalogue.json'], ['x.csv', 'x.csv'], [None]])
 def test_data_paths_do_not_hide_code_or_escape_the_workspace(files):
     description, _ = source(); description['generators']['left']['data_files'] = files
-    with pytest.raises(PlannerError): manifest(description)
+    with pytest.raises(PlannerError, match='1266_SOURCE_GENERATOR_INVALID|1656_WORKSPACE_PATH_INVALID'): manifest(description)
 
 
 @pytest.mark.parametrize('change', [
@@ -41,7 +41,8 @@ def test_data_paths_do_not_hide_code_or_escape_the_workspace(files):
     {'inputs': {'catalog': {'sha256': 'a' * 64}}}, {'runtime_digest': 'latest'}, {'argv': 'python arbitrary.py'},
 ])
 def test_execution_uses_the_existing_script_input_contract(change):
-    with pytest.raises(PlannerError): validate(execution() | change)
+    code = '1185_SCRIPT_POLICY_INVALID|1174_SCRIPT_ENVIRONMENT_INVALID|1177_SCRIPT_INPUT_INVALID|1263_SOURCE_GENERATOR_EXECUTION_INVALID|1169_SCRIPT_ARGUMENTS_INVALID'
+    with pytest.raises(PlannerError, match=code): validate(execution() | change)
 
 
 def test_script_parameters_must_match_the_declaration_before_dispatch(tmp_path):

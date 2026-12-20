@@ -46,11 +46,12 @@ def test_explicit_prototype_and_draws_survive_public_save(input_factory, monkeyp
     assert len(records) == 2
     for record in records:
         draws = record['sampled_parameters']
-        assert len(record['goals']) == len(template.goals.get_items())
-        assert record['graph']['goal_ids'] == [goal['name'] for goal in record['goals']]
-        assert record['initial_state']['temperature_k'] == draws[1]['value']
+        assert 'target' not in draws[0]
+        assert record['graph']['goal_ids'] == list(template.goals.get_all())
+        config_row = record['intent']['snapshot']['config']
+        assert config_row['initial_temperature_k'] == draws[1]['value']
         assert 10 <= draws[1]['value'] < 20 and draws[1]['distribution'] == 'uniform_design_range'
-        assert record['resources']['capacity']['samples'] == draws[0]['value']
+        assert config_row['capacity']['samples'] == draws[0]['value']
         assert type(draws[0]['value']) is int and 4 <= draws[0]['value'] <= 5
     assert source.to_dict() == before and template.to_dict() == original_template
     repeated = planner.generate_training_instances(source)
@@ -101,7 +102,7 @@ def test_draws_are_one_scalar_per_parameter_and_integer_bounds_are_inclusive():
     draws = draw_parameters(family, ScalarRng())
     assert [row['value'] for row in draws] == [5, 12.5]
     assert family == original
-    assert apply_parameters(family['intent']['snapshot']['config'], draws, 'config') == {
+    assert apply_parameters(family['intent']['snapshot']['config'], draws) == {
         'capacity': {'samples': 5}, 'initial_temperature_k': 12.5}
 
 
@@ -156,12 +157,12 @@ def test_bad_range_in_last_family_fails_before_any_factory_or_artifact(input_fac
 
 def test_paths_through_lists_are_explicit_and_never_create_fields():
     source = {'detectors': [{'capacity': 5}]}
-    draw = {'target': 'config', 'path': ['detectors', 0, 'capacity'], 'value': 7}
-    assert apply_parameters(source, [draw], 'config') == {'detectors': [{'capacity': 7}]}
+    draw = {'path': ['detectors', 0, 'capacity'], 'value': 7}
+    assert apply_parameters(source, [draw]) == {'detectors': [{'capacity': 7}]}
     assert source == {'detectors': [{'capacity': 5}]}
     for path in (['detectors', '0', 'capacity'], ['detectors', 1, 'capacity'], ['missing']):
         with pytest.raises(PlannerError, match='TRAINING_GENERATOR_INVALID'):
-            apply_parameters(source, [{**draw, 'path': path}], 'config')
+            apply_parameters(source, [{**draw, 'path': path}])
 
 
 def test_owned_instance_does_not_copy_unrelated_payload():
@@ -169,6 +170,6 @@ def test_owned_instance_does_not_copy_unrelated_payload():
         def __deepcopy__(self, memo):
             pytest.fail('An owned instance must not duplicate unrelated payload')
     source = {'capacity': 5, 'unrelated': NoCopy()}
-    draw = {'target': 'config', 'path': ['capacity'], 'value': 7}
-    assert apply_parameters(source, [draw], 'config', copy_inputs=False) is source
+    draw = {'path': ['capacity'], 'value': 7}
+    assert apply_parameters(source, [draw], copy_inputs=False) is source
     assert source['capacity'] == 7

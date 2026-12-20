@@ -35,7 +35,7 @@ def test_signed_identity_is_stable_for_retries_and_plan_has_fixed_boundaries(req
     {'expires_at': 1000}, {'expires_at': 1200}, {'issued_at': 1010, 'expires_at': 1020},
 ])
 def test_malformed_signed_requests_are_rejected(request_payload, change):
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0614_LAUNCH_REQUEST_EXPIRED' if 'expires_at' in change else '0615_LAUNCH_REQUEST_INVALID'):
         verify_request(sign_request(request_payload | change, KEY), KEY, now=1001)
 
 

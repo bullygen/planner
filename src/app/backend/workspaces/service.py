@@ -121,9 +121,9 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     def create(self, project, branch, actor, *, revision, graph_name, prepared_object=None):
         if any(not isinstance(value, str) or not value for value in (branch, revision)) or not isinstance(graph_name, str):
-            raise PlannerError('INPUT_INVALID', 'Нужны ветвь, ревизия и имя принятого графа')
+            raise PlannerError('WORKSPACE_GRAPH_REQUIRED', 'Нужны ветвь, ревизия и имя принятого графа')
         if prepared_object is not None and (not isinstance(prepared_object, str) or not prepared_object or graph_name):
-            raise PlannerError('INPUT_INVALID', 'Выберите либо граф, либо исходник подготовленного объекта')
+            raise PlannerError('WORKSPACE_SOURCE_CONFLICT', 'Выберите либо граф, либо исходник подготовленного объекта')
         with self.database.transaction() as connection:
             self._access(connection, project, actor)
         with self.projects.store.lock(project), self.database.transaction(write=True) as connection:
@@ -240,7 +240,7 @@ class Workspaces(SourceMerges, PreparedInputs):
             except PlannerError:
                 raise
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
-                raise PlannerError('WORLD_SOURCE_INVALID','Проверьте мир и граф перед передачей эскиза') from error
+                raise PlannerError('BOARD_SKETCH_INVALID','Проверьте мир и граф перед передачей эскиза') from error
         payload = {'kind':'sketch','version':version,'revision':revision,'drawing':drawing}
         return self._save_files(project,actor,workspace,version,request_key,payload,prepare,'Эскиз с доски')
 
@@ -259,7 +259,7 @@ class Workspaces(SourceMerges, PreparedInputs):
                 snapshot = self.projects._snapshot(project,self.projects._revision(connection,project,revision))
                 return {**read_files(files, physical_sources.draft_inputs(snapshot)), 'version': row['version']}
             except (KeyError,IndexError,TypeError,SyntaxError,ValueError) as error:
-                raise PlannerError('WORLD_SOURCE_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
+                raise PlannerError('BOARD_SKETCH_INVALID','Проверьте Python-файлы эскиза в рабочей области') from error
 
     def selection(self, project, actor, workspace):
         with self.database.transaction() as connection:
@@ -302,11 +302,11 @@ class Workspaces(SourceMerges, PreparedInputs):
 
     def _request(self, project, actor, workspace, key, payload, *, capability='edit', prepare=None):
         if not isinstance(key, str) or not re.fullmatch('[A-Za-z0-9_.:-]{1,80}', key):
-            raise PlannerError('INPUT_INVALID', 'Нужен Idempotency-Key рабочей области')
+            raise PlannerError('REQUEST_KEY_INVALID', 'Нужен Idempotency-Key рабочей области')
         try:
             content = json_bytes(payload)
         except (TypeError, ValueError, UnicodeError) as error:
-            raise PlannerError('INPUT_INVALID', 'Нужен конечный JSON с корректным UTF-8 текстом') from error
+            raise PlannerError('JSON_INVALID', 'Нужен конечный JSON с корректным UTF-8 текстом') from error
         if len(content) > 2 * 1024**2:
             raise PlannerError('WORKSPACE_REQUEST_LIMIT', 'Правка превышает 2 MiB')
         request_hash = digest(content)
@@ -371,7 +371,7 @@ class Workspaces(SourceMerges, PreparedInputs):
     def copy_tutorial(self, project, actor, workspace, *, book, identifier, snapshot, directory, version, request_key):
         """Install the verified project as one versioned edit, without replacing personal changes."""
         if not isinstance(identifier, str) or not isinstance(snapshot, str) or not isinstance(directory, str):
-            raise PlannerError('INPUT_INVALID', 'Укажите проект из справки, снимок и каталог назначения')
+            raise PlannerError('WORKSPACE_EXAMPLE_TARGET', 'Укажите проект из справки, снимок и каталог назначения')
         prefix = file_path(directory) + '/' if directory else ''
         payload = {'kind':'copy_tutorial', 'version':version, 'identifier':identifier,
                    'snapshot':snapshot, 'directory':directory}

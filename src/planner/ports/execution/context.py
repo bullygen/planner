@@ -62,13 +62,6 @@ class EngineContext:
         if callable(callback):
             callback(value)
 
-    def __getattr__(self, name):
-        # Compatibility for established adapter helpers: only declared public operations,
-        # not arbitrary attributes or internal methods of MissionPlanner.
-        if name in self.__dict__.get('_operations', ()):
-            return lambda obj, **attributes: self.invoke(name, obj, **attributes)
-        raise AttributeError(name)
-
     def materialize(self, entity):
         self.check()
         if self.artifact_store is None:
@@ -99,16 +92,6 @@ class EngineContext:
             self.registry.close()
 
 
-def engine_context(value):
-    """Accept an already scoped context, or obtain the public context of an old caller."""
-    if isinstance(value, EngineContext):
-        return value
-    context = getattr(value, 'engine_context', None)
-    if not isinstance(context, EngineContext):
-        raise PlannerError('ENGINE_CONTEXT_REQUIRED', 'Нужен контекст проекта/запуска')
-    return context
-
-
 @dataclass(frozen=True)
 class EngineFactory:
     """Trusted installed declaration. Each context receives a newly constructed adapter."""
@@ -133,7 +116,7 @@ class EngineFactory:
         claim_engine(engine, context)
         from planner.domain.models import EngineSpec
         spec = getattr(engine, 'spec', None)
-        if not isinstance(spec, EngineSpec) or (spec.kind, spec.plugin_id) != (self.kind, self.plugin_id):
+        if not isinstance(spec, EngineSpec) or (spec.kind, spec.name) != (self.kind, self.plugin_id):
             closer = getattr(engine, 'close', None)
             if callable(closer):
                 closer()
@@ -178,7 +161,7 @@ def claim_engine(engine, context):
 
 
 def copy_engine(engine, memo):
-    """Legacy explicit instances are copied, never silently shared between projects."""
+    """Keep project-local measurements private when reusing an explicitly configured engine."""
     try:
         result = deepcopy(engine, memo)
     except Exception as error:

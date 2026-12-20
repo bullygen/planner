@@ -6,7 +6,7 @@ import re
 
 
 _SOAP = 'external/spacecraft/soap_adapter/src'
-_PYTHON = ('src/planner', 'src/app/backend', _SOAP, 'external/learning/decision_transformer', 'tutorials')
+_PYTHON = ('src/planner', 'src/app/backend', _SOAP, 'external/learning/decision_transformer', 'tutorials', 'scripts', 'deploy')
 _CODES = {'code', 'error_code', 'reason_code', 'error'}
 _NUMBERED = r'[0-9]{4}_[A-Z][A-Z0-9_]*'
 _TOKEN = re.compile(rf'({_NUMBERED}(?=$|:\s|:$)|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?=:\s|:$))')
@@ -16,7 +16,7 @@ _SYMBOL = re.compile(r'(?:[0-9]+_)?[A-Z][A-Z0-9_]*')
 _VALUES = {
     "report['status']": ('NOT_DELIVERED', 'UNKNOWN', 'LATE'),
     'name.upper()': ('ENERGY', 'STORAGE'),
-    'result.status.value': ('INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'),
+    'result.status': ('INPUT_INVALID', 'INFEASIBLE', 'FAILED', 'TIMEOUT', 'CANCELLED', 'UNKNOWN'),
 }
 
 
@@ -37,7 +37,11 @@ def _names(node, *, part=False):
             yield node.lineno, value
 
 
-def _numbered_message(message):
+def _numbered_message(message, tree, seen=()):
+    if isinstance(message, ast.BinOp) and isinstance(message.op, ast.Add):
+        return _numbered_message(message.left, tree, seen)
+    if isinstance(message, ast.IfExp):
+        return _numbered_message(message.body, tree, seen) and _numbered_message(message.orelse, tree, seen)
     # Keep argparse exit status and the native RuntimeError and OSError types.
     if isinstance(message, ast.JoinedStr) and message.values:
         message = message.values[0]
@@ -47,6 +51,17 @@ def _numbered_message(message):
         return bool(re.match(_NUMBERED + r':\s', message.value))
     if isinstance(message, ast.Call) and getattr(message.func, 'id', '') == 'str' and message.args:
         message = message.args[0]
+        if isinstance(message, ast.Name) and any(
+                isinstance(block, ast.ExceptHandler) and block.name == message.id
+                and block.lineno < message.lineno <= block.end_lineno for block in ast.walk(tree)):
+            return True  # Forwarding the caught error verbatim, e.g. parser.error(str(error)).
+    if isinstance(message, ast.BoolOp) and isinstance(message.op, ast.Or):
+        return all(_numbered_message(v, tree, seen) for v in message.values)
+    if isinstance(message, ast.Name) and message.id not in seen:
+        values = [n.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and n.lineno < message.lineno
+                  and any(isinstance(t, ast.Name) and t.id == message.id for t in n.targets)
+                  and not (isinstance(n.value, ast.Constant) and n.value.value is None)]
+        return bool(values) and all(_numbered_message(v, tree, (*seen, message.id)) for v in values)
     return (isinstance(message, ast.Call) and getattr(message.func, 'id', '') in {'PlannerError', 'error_code'}
             and bool(message.args) and isinstance(message.args[0], ast.Constant))
 
@@ -62,19 +77,25 @@ def _public_messages(tree):
     for node in ast.walk(tree):
         if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call) and node not in caught:
             call = node.exc
-            if getattr(call.func, 'id', '') not in {'ValueError', 'RuntimeError', 'FileNotFoundError', 'FileExistsError',
-                                                        'TimeoutError', 'KeyError', 'ImportError', 'TypeError'}:
+            kind = getattr(call.func, 'id', '')
+            if kind == 'SystemExit':
+                if not call.args or not isinstance(call.args[0], (ast.Constant, ast.JoinedStr, ast.BinOp)):
+                    continue  # main() and process exit codes do not define messages.
+                if isinstance(call.args[0], ast.Constant) and not isinstance(call.args[0].value, str):
+                    continue
+            elif kind not in {'ValueError', 'RuntimeError', 'FileNotFoundError', 'FileExistsError',
+                              'TimeoutError', 'KeyError', 'ImportError', 'TypeError', 'PermissionError'}:
                 continue
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'error' and (
                 isinstance(node.func.value, ast.Name) and node.func.value.id == 'parser'):
             call = node
         else:
             continue
-        if not call.args or not _numbered_message(call.args[0]):
+        if not call.args or not _numbered_message(call.args[0], tree):
             yield node.lineno
 
 
-def _python(path, *, public=False):
+def _python(path, *, public=True):
     tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
     if public:
         for line in _public_messages(tree):
@@ -117,6 +138,20 @@ def _soap(path):
             yield line, match[1], False
 
 
+def _shell(path):
+    for line, text in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+        for token in re.finditer(r"""['"](""" + _NUMBERED + r""")(?=['"]|:\s)""", text):
+            yield line, token[1], True
+        if text.strip().startswith('fail()'):
+            continue  # The function writes its argument, checked below at every call.
+        for output in re.finditer(r"""\bfail\s+['"]([^'"\n]*)""", text):
+            if not re.match(_NUMBERED + r':\s', output[1]):
+                yield line, None, True
+        for output in re.finditer(r"""\b(?:echo|printf)\s+['"]([^'"\n]*)['"][^;]*?>&2""", text):
+            if not re.match(_NUMBERED + r':\s', output[1]):
+                yield line, None, True
+
+
 def _client(path):
     # APS receipts only. Node's error.code and the job status use different namespaces.
     text = path.read_text(encoding='utf-8')
@@ -153,9 +188,10 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
     for directory in _PYTHON:
         for path in (root / directory).rglob('*.py'):
             if 'build' not in path.relative_to(root).parts:
-                public = directory == 'tutorials' or directory == 'src/planner' and (
-                    path.parent == root / directory or 'client' in path.relative_to(root).parts)
-                check(path, _python(path, public=public))
+                check(path, _python(path))
+    for path in (root / 'deploy').rglob('*.sh*'):
+        if path.name.endswith(('.sh', '.sh.in')):
+            check(path, _shell(path))
     soap = root / _SOAP / 'soap_adapter/STATUS_CODES.md'
     if soap.is_file():
         check(soap, _soap(soap))
@@ -164,7 +200,7 @@ def check_sources(root: Path, catalogue: list[str]) -> None:
             if path.suffix in {'.cjs', '.ts', '.tsx', '.js'} and 'node_modules' not in path.parts:
                 check(path, _client(path))
     if missing:
-        raise ValueError('\n'.join(f'{path}:{line}: {message}' for path, line, message in sorted(missing)))
+        raise ValueError('2292_CHECK_DIAGNOSTIC_SOURCE_INVALID: ' + '\n'.join(f'{path}:{line}: {message}' for path, line, message in sorted(missing)))
 
     if unused := numbered - used:
-        raise ValueError('Нет источников диагностики: ' + ', '.join(sorted(unused)))
+        raise ValueError('2293_CHECK_DIAGNOSTIC_UNUSED: Нет источников диагностики: ' + ', '.join(sorted(unused)))

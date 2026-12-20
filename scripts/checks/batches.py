@@ -13,7 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from scripts.checks.coverage import identity as junit_id
+from scripts.checks.coverage import collection, identity as junit_id
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,11 +33,10 @@ def main(owner):
     plan = root / 'batches.json'
     if args.mode == 'prepare':
         if plan.exists():
-            raise SystemExit('Refusing to overwrite a test plan')
-        nodes = [line.strip() for line in args.collection.read_text().splitlines()
-                 if line.startswith('tests/') and '::' in line]
-        assert nodes and len(nodes) == len(set(nodes))
-        assert all(node.startswith('tests/' + owner + '/') for node in nodes), 'The collection must belong to this suite'
+            raise SystemExit('2492_CHECK_PLAN_OCCUPIED: Refusing to overwrite a test plan')
+        nodes = list(collection(args.collection).values())
+        if not all(node.startswith('tests/' + owner + '/') for node in nodes):
+            parser.error('2515_CHECK_TEST_OWNER: The collection must belong to this suite')
         durations = {}
         for source in args.timings:
             paths = source.glob('*.xml') if source.is_dir() else [source]
@@ -71,12 +70,13 @@ def main(owner):
         print(json.dumps({'tests': len(nodes), 'batches': len(batches)}))
         return
     record = json.loads(plan.read_text())
-    assert record['suite'] == owner
+    if record['suite'] != owner:
+        parser.error('2515_CHECK_TEST_OWNER: The plan belongs to another suite')
     if args.mode == 'run':
         nodes = record['batches'][args.index]
         prefix = root / f'batch-{args.index:03d}'
         if prefix.with_suffix('.json').exists():
-            raise SystemExit('Refusing to overwrite a completed batch')
+            raise SystemExit('2496_CHECK_RECEIPT_OCCUPIED: Refusing to overwrite a completed batch')
         started = time.monotonic()
         result = subprocess.run([record['python'], '-I', str(ROOT / 'scripts' / owner / 'check_tests.py'),
             '--mode', record['mode'], '--', '-q', *nodes, '--junitxml=' + str(prefix.with_suffix('.xml'))],

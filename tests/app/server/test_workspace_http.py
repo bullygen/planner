@@ -3,7 +3,7 @@
 from aps_app.adapters.web.api import create_app
 from fastapi.testclient import TestClient
 
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 
 
 def test_scoped_workspace_transport_revocation_and_source_drafts(tmp_path):
@@ -18,8 +18,7 @@ def test_scoped_workspace_transport_revocation_and_source_drafts(tmp_path):
         project, revision = created['project_id'], created['revision']
         root = '/api/v1/projects/' + project
         owner.post(root + '/branches', json={'revision': revision, 'branch_id': 'work'})
-        graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-            steps={'read': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
+        graph = PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': None, 'get': 'name'}}).to_dict()
         saved = owner.post(root + '/branches/work/configure', json={'base_revision': revision, 'entity': graph}).json()
         result = owner.post(root + '/workspaces', json={'branch_id': 'work', 'revision': saved['revision'], 'graph_name': 'graph'})
         assert result.status_code == 200, result.text

@@ -62,7 +62,7 @@ def window(plan, source, *, start_s=None, end_s=None, offset=0, limit=100, world
     capabilities = engine.get('capabilities', {}) if isinstance(engine, dict) else {}
     if isinstance(engine, dict):
         diagnostics['solver_methods'] = capabilities.get('solver_methods',[])
-        diagnostics['engine'] = {k:engine[k] for k in ('name','plugin_id','plugin_version','implementation_digest') if k in engine}
+        diagnostics['engine'] = {k:engine[k] for k in ('name','plugin_version','implementation_digest') if k in engine}
     clock = clock_ticks(plan.snapshot.epoch_utc,start,end)
     instants = utc_labels(plan.snapshot.epoch_utc, clock + [row['start_s'] for row in rows])
     for row, instant in zip(rows, instants[len(clock):], strict=True):
@@ -136,7 +136,7 @@ def selection(service, project_id, job_id, actor, branch, step, variant, *, incl
     """Keep the original world pinned to the run. Resolve newly selected blocks in the editing branch."""
     if not isinstance(job_id, str) or not isinstance(branch, str) or any(
             v is not None and not isinstance(v, str) for v in (step, variant, revision)):
-        raise PlannerError('INPUT_INVALID', 'Выберите расчёт и действие')
+        raise PlannerError('CALENDAR_ACTION_REQUIRED', 'Выберите расчёт и действие')
     plan, source = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
     stamp = plan.snapshot.provenance.get('system_program')
     if stamp:
@@ -167,7 +167,7 @@ def slots(service, project_id, job_id, actor, branch, step, variant):
 def download(service, project_id, job_id, actor, *, branch, step, changes, movable=None, variant=None, readable=False):
     from planner.authoring import export_schedule
     if not isinstance(changes, list):
-        raise PlannerError('INPUT_INVALID', 'Укажите список правок')
+        raise PlannerError('CALENDAR_EDITS_REQUIRED', 'Укажите список правок')
     plan, source, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
                                                include_blocks=_uses_blocks(changes))
     data = export_schedule(plan, program=program, blocks=blocks, source=source, changes=changes, movable=movable)
@@ -179,7 +179,7 @@ def download(service, project_id, job_id, actor, *, branch, step, changes, movab
 def preview(service, project_id, job_id, actor, *, branch, step, action_id, changes, variant=None, forecast=False):
     from planner.authoring import preview_reschedule
     if not isinstance(action_id, str) or not isinstance(changes, list):
-        raise PlannerError('INPUT_INVALID', 'Выберите действие')
+        raise PlannerError('CALENDAR_ACTION_REQUIRED', 'Выберите действие')
     plan, _, program, blocks = selection(service, project_id, job_id, actor, branch, step, variant,
                                                include_blocks=_uses_blocks(changes))
     result = preview_reschedule(plan, program=program, blocks=blocks, action_id=action_id, changes=changes)
@@ -200,7 +200,7 @@ def imported_draft(plan, program, content, blocks):
     try:
         imported = import_schedule(plan, content.encode('utf-8'), program=program, blocks=blocks)
     except UnicodeError as error:
-        raise PlannerError('INPUT_INVALID', 'Нужен файл расписания в UTF-8') from error
+        raise PlannerError('SCHEDULE_ENCODING_INVALID', 'Нужен файл расписания в UTF-8') from error
     # The editor may only have one page. Give it complete intervals even for a lock-only change.
     by_id = {a.name:a for a in plan.actions}
     for row in imported['changes']:

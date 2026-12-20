@@ -319,14 +319,14 @@ def test_measured_dynamic_feedback_reaches_external_repair_before_final_validati
     from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = policy_fixture
     planner = data.planner
-    planner.registry.register(LearnedScheduler(planner))
+    planner.registry.register(LearnedScheduler(planner.engine_context))
     data.intent.snapshot.profile.scheduler = 'learned'
     data.intent.snapshot.profile.observation = 'fixture-observation'
     data.intent.snapshot.profile.science = 'fixture-science'
     data.intent.snapshot.config['learned_scheduler'] = {'model_entry': data.entry.name,
         'search': {**GUIDED, **(TEACHER if mode == 'teacher_assist' else {}), 'mode': mode}}
     feedback = DynamicConstraintFeedback(name='measured-feedback', realized_durations={'z': 2.5},
-        resource_profiles=[{'time_s': 1., 'literal_resource': 3.}], suggested_cuts=[{'kind': 'literal-cut', 'goal_id': 'z'}],
+        resource_profiles=[{'time_s': 1., 'literal_resource': 3.}],
         violations=[Violation(name='measured', code='MEASURED_DURATION', message='literal fixture')])
     calls = []
     original = data.solver.repair

@@ -32,7 +32,7 @@ def install_data_root(state, explicit):
         previous = json.loads((state / 'active/installation.json').read_text())
         saved = previous['data_root']
         if not saved or not Path(saved).is_absolute():
-            raise RuntimeError('Некорректный data_root в паспорте активной установки')
+            raise RuntimeError('2295_CONTAINER_DATA_ROOT_INVALID: Некорректный data_root в паспорте активной установки')
         return Path(saved)
     default = REPOSITORY / 'build/aps'
     if not default.exists() and (REPOSITORY / 'data/projects').is_dir():
@@ -87,14 +87,14 @@ def install(state, data, *, soap=True, build_jobs=2, science=True):
     run(python, 'scripts/planner/dependencies.py', 'wheel')
     gds_receipts = json.loads((REPOSITORY / 'build/wheels/receipts.json').read_text())
     if not gds_receipts:
-        raise RuntimeError('Нет receipt сборки GDS')
+        raise RuntimeError('2287_BUILD_GDS_RECEIPT_MISSING: Нет receipt сборки GDS')
     def copy_built_wheel(item, prefix):
         filename = item['file']
         if Path(filename).name != filename or not filename.startswith(prefix + '-') or not filename.endswith('.whl'):
-            raise RuntimeError(f'Некорректное имя wheel в receipt {prefix}')
+            raise RuntimeError(f'2291_BUILD_WHEEL_NAME_INVALID: Некорректное имя wheel в receipt {prefix}')
         path = REPOSITORY / 'build/wheels' / filename
         if hashlib.sha256(path.read_bytes()).hexdigest() != item['sha256']:
-            raise RuntimeError(f'SHA256 wheel {prefix} не соответствует receipt')
+            raise RuntimeError(f'2290_BUILD_WHEEL_HASH_MISMATCH: SHA256 wheel {prefix} не соответствует receipt')
         return shutil.copy2(path, wheels / path.name)
 
     for item in gds_receipts:
@@ -119,13 +119,13 @@ def install(state, data, *, soap=True, build_jobs=2, science=True):
         'bdist_wheel', '--bdist-dir', release / 'package-stage', '--dist-dir', wheels)
     packages = list(wheels.glob('asc_mission_planner-*.whl'))
     if len(packages) != 1:
-        raise RuntimeError('Сборка должна создать ровно один APS wheel')
+        raise RuntimeError('2289_BUILD_WHEEL_COUNT: Сборка должна создать ровно один APS wheel')
     run(python, '-m', 'pip', 'install', '--no-deps', packages[0])
     run(python, 'scripts/app/build_image_web.py')
     run(python, 'scripts/app/build_consumer.py', 'wheel', '--output', release)
     app_packages = list(wheels.glob('aps_app-*.whl'))
     if len(app_packages) != 1:
-        raise RuntimeError('Сборка должна создать ровно один wheel приложения APS')
+        raise RuntimeError('2289_BUILD_WHEEL_COUNT: Сборка должна создать ровно один wheel приложения APS')
     run(python, '-m', 'pip', 'install', '--no-deps', app_packages[0])
     if science:
         run(python, 'scripts/planner/dependencies.py', 'ariadna-wheel')
@@ -148,7 +148,7 @@ def install(state, data, *, soap=True, build_jobs=2, science=True):
     check_revision = ['--expected-planner-revision', revision] if science else []
     runtime = json.loads(run(python, '-I', 'scripts/app/check_runtime.py', *check_revision, capture=True))
     if runtime.get('status') != 'passed' or runtime.get('scientific_jobs_started') != 0:
-        raise RuntimeError('Установленный runtime не прошёл проверку')
+        raise RuntimeError('2308_CONTAINER_RUNTIME_CHECK_FAILED: Установленный runtime не прошёл проверку')
     (release / 'installed-python.lock').write_text(run(python, '-m', 'pip', 'freeze', capture=True))
     (release / 'installed-os.lock').write_text(run('dpkg-query', '-W', capture=True))
     soap_status = None
@@ -160,7 +160,7 @@ def install(state, data, *, soap=True, build_jobs=2, science=True):
                                      '--data-root', data, capture=True))
         if science and (soap_status.get('state') != 'READY' or
                         (soap_status.get('active') or {}).get('certified') is not True):
-            raise RuntimeError('SOAP не прошёл сертификацию с данными проекта')
+            raise RuntimeError('2310_CONTAINER_SOAP_CERTIFICATION_FAILED: SOAP не прошёл сертификацию с данными проекта')
     receipt = {'schema': 'aps-container-install-1.0', 'python': PYTHON_VERSION,
                'documentation': {'format': 'markdown', 'path': str(release / 'docs')},
                'data_root': str(data), 'soap': soap, 'soap_status': soap_status, 'runtime': runtime,
@@ -187,7 +187,7 @@ def finalize_soap(state):
     receipt_path = active / 'installation.json'
     receipt = json.loads(receipt_path.read_text())
     if not receipt.get('soap'):
-        raise RuntimeError('Эта установка создана с --without-soap; сначала выполните обычную установку')
+        raise RuntimeError('2311_CONTAINER_SOAP_DISABLED: Эта установка создана с --without-soap; сначала выполните обычную установку')
     env = {key: value for key, value in os.environ.items()
            if key not in {'PYTHONPATH', 'PYTHONHOME', 'MISSION_PLANNER_SOAP_ROOT'}}
     python = active / 'venv/bin/python'
@@ -224,12 +224,12 @@ def main():
             raise OSError('wrong lock')
         fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        raise SystemExit('Запускайте bash deploy/container-install.sh') from None
+        raise SystemExit('2302_CONTAINER_INSTALL_ENTRYPOINT: Запускайте bash deploy/container-install.sh') from None
     if args.finalize_soap:
         try:
             finalize_soap(state)
         except subprocess.CalledProcessError as exc:
-            raise SystemExit(f'Проверка SOAP не завершена (код {exc.returncode}); причина указана выше. '
+            raise SystemExit(f'2310_CONTAINER_SOAP_CERTIFICATION_FAILED: Проверка SOAP не завершена (код {exc.returncode}); причина указана выше. '
                              'После исправления входов повторите --finalize-soap.') from None
     else:
         install(state, os.environ.get('APS_DATA_ROOT'), soap=not args.without_soap,

@@ -24,11 +24,13 @@ def validate_calendar(intent, windows):
     if intent.snapshot.domain != "spacecraft" or intent.initial_schedule is not None:
         raise PlannerError("MISSION_INPUT_INVALID", "Нужен spacecraft intent; начальные старты задайте в decisions")
     snapshot = intent.snapshot
-    validate_reserved_windows(snapshot.config, horizon_s=snapshot.horizon_s)
-    sessions = snapshot.config.get("reserved_windows", [])
+    sessions = validate_reserved_windows(snapshot.config, horizon_s=snapshot.horizon_s)
     ids, previous_end = set(), 0.
-    for window in sorted(windows, key=lambda w: w["start_s"]):
-        try:
+    try:
+        result = sorted(deepcopy(windows), key=lambda w: w["start_s"])
+        if not result:
+            raise ValueError("empty calendar")
+        for window in result:
             start, end, quantum = (window[k] for k in ("start_s", "end_s", "quantum_s"))
             if (not all(math.isfinite(x) for x in (start, end, quantum))
                     or not previous_end <= start < end <= snapshot.horizon_s
@@ -41,15 +43,15 @@ def validate_calendar(intent, windows):
             if any(start < s["end_s"] and s["start_s"] < end for s in sessions):
                 raise PlannerError("MISSION_CALENDAR_OVERLAP", "Окно наблюдений пересекает зарезервированный интервал", window_id=window["window_id"])
             ids.add(window["window_id"]); previous_end = end
-        except (KeyError, TypeError, ValueError) as exc:
-            raise PlannerError("MISSION_CALENDAR_INVALID", "Нужны непересекающиеся окна с годом, кампанией, режимами и шагом сетки") from exc
-    if not windows:
-        raise PlannerError("MISSION_CALENDAR_INVALID", "Задайте хотя бы одно окно кампании")
-    result = sorted(deepcopy(windows), key=lambda w: w["start_s"])
+    except PlannerError:
+        raise
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise PlannerError("MISSION_CALENDAR_INVALID", "Нужны непересекающиеся окна с годом, кампанией, режимами и шагом сетки") from exc
     from astropy.time import TimeDelta
     from planner.physics.astrometry.time import utc_time
     epoch = utc_time(snapshot.epoch_utc)
     for window in result:
+        window["goal_ids"] = []
         for boundary in ("start", "end"):
             window[f"{boundary}_utc"] = (epoch + TimeDelta(window[f"{boundary}_s"], format="sec")).utc.isot + "Z"
     return result
@@ -57,26 +59,26 @@ def validate_calendar(intent, windows):
 
 def _tasks(intent, groups):
     """Группы неделимы при назначении; сохранённые блоки исключены из переменных."""
-    goals = {g.name: g for g in intent.goals.get_items()}
+    goals = intent.goals.get_all()
     fixed = {p.goal_map[a.goal_id] for p in intent.blocks for a in flatten_node(p.node)}
     if fixed - goals.keys():
         raise PlannerError("MISSION_FIXED_GOAL_MISSING", "Цели сохранённых блоков должны присутствовать в программе")
     used, ids, tasks = set(fixed), set(), []
     for group in groups:
-        members = group["goal_ids"]
+        members = set(group["goal_ids"])
         span = group["minimum_span_s"]
-        if (not group["group_id"] or group["group_id"] in ids or not members or len(set(members)) != len(members)
-                or set(members) - goals.keys() or set(members) & used or not 0 <= span < math.inf):
+        if (not group["group_id"] or group["group_id"] in ids or not members or len(members) != len(group["goal_ids"])
+                or not members <= goals.keys() or members & used or not 0 <= span < math.inf):
             raise PlannerError("MISSION_GROUP_INVALID", "Группы требуют уникальные ID, непересекающиеся цели и конечный minimum_span_s")
-        rows = [goals[g] for g in members]
+        rows = [goals[g] for g in group["goal_ids"]]
         if "maximum_span_s" in group and not span <= group["maximum_span_s"] < math.inf:
             raise PlannerError("MISSION_GROUP_INVALID", "maximum_span_s должен быть конечным и не меньше minimum_span_s")
-        tasks.append((group["group_id"], rows, max(span, sum(g.duration_s for g in rows))))
+        tasks.append((rows, max(span, sum(g.duration_s for g in rows)), group.get("maximum_span_s", math.inf)))
         used.update(members); ids.add(group["group_id"])
-    tasks.extend((g.name, [g], g.duration_s) for g in goals.values() if g.name not in used)
-    if len({t[0] for t in tasks}) != len(tasks):
+    if (ids & goals.keys()) - used:
         raise PlannerError("MISSION_GROUP_INVALID", "ID группы конфликтует с ID самостоятельной цели")
-    if any("spacecraft" not in g.resources for _, rows, _ in tasks for g in rows):
+    tasks.extend(([g], g.duration_s, math.inf) for g in goals.values() if g.name not in used)
+    if any("spacecraft" not in g.resources for rows, _, _ in tasks for g in rows):
         raise PlannerError("MISSION_RESOURCE_CONTRACT", "Этот календарь распределяет последовательные действия с ресурсом spacecraft")
     return tasks, fixed
 
@@ -104,7 +106,7 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
 никогда не складываются с неявными весами. None/NaN у запрошенной метрики — ошибка.
 """
     windows = validate_calendar(intent, windows)
-    groups = deepcopy(list(groups))
+    groups = [] if groups is None else deepcopy(list(groups))
     tasks, fixed = _tasks(intent, groups)
     if (objective not in {"feasibility", "scientific_value", "priority", "urgency"}
             or not 0 < time_limit_s <= 3600 or type(node_limit) is not int or not 1 <= node_limit <= 10_000_000
@@ -113,17 +115,16 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
     pairs, costs, occupancy = [], [], []
     by_task = [[] for _ in tasks]
     by_window = [[] for _ in windows]
-    maximum_spans = {g["group_id"]: g.get("maximum_span_s", math.inf) for g in groups}
-    for i, (_, goals, minimum_span) in enumerate(tasks):
+    for i, (goals, minimum_span, maximum_span) in enumerate(tasks):
         value = 0.
         if objective != "feasibility":
             values = [g.priority if objective == "priority" else g.parameters.get(objective) for g in goals]
             if any(type(v) not in (float, int) or not 0 <= v < math.inf for v in values):
                 raise PlannerError("OBJECTIVE_UNAVAILABLE", "Цель не задаёт выбранную компоненту назначения", objective=objective)
             value = sum(values)
+        if minimum_span > maximum_span:
+            continue
         for j, window in enumerate(windows):
-            if minimum_span > maximum_spans.get(tasks[i][0], math.inf):
-                continue
             if not _compatible(goals, minimum_span, window, intent.snapshot.horizon_s):
                 continue
             if len(pairs) >= max_assignment_pairs:
@@ -139,11 +140,11 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
         for column, coefficient in entries:
             row_ids.append(index); col_ids.append(column); coefficients.append(coefficient)
 
-    for i, (_, goals, _) in enumerate(tasks):
+    for i, (goals, _, _) in enumerate(tasks):
         row([(k, 1.) for k in by_task[i]], 0. if all(g.optional for g in goals) else 1., 1.)
     for j, window in enumerate(windows):
         row([(k, occupancy[k]) for k in by_window[j]], 0., round((window["end_s"] - window["start_s"]) / window["quantum_s"]))
-    task_for = {g.name: i for i, (_, goals, _) in enumerate(tasks) for g in goals}
+    task_for = {g.name: i for i, (goals, _, _) in enumerate(tasks) for g in goals}
     for constraint in intent.snapshot.config.get("constraints", []):
         rule = constraint.get("expression", {})
         if constraint.get("kind") == "soft" or rule.get("kind") != "precedence":
@@ -160,9 +161,9 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
     configuration = {"objective": objective, "time_limit_s": time_limit_s, "node_limit": node_limit,
                      "max_assignment_pairs": max_assignment_pairs}
     result = MissionAllocation(name="mission-allocation", intent=intent.clone(), windows=windows,
-        groups=deepcopy(list(groups)), configuration=configuration,
+        groups=groups, configuration=configuration,
         summary={"model": "binary_assignment_capacity_relaxation", "physical_validation": False,
-                 "task_count": len(tasks), "goal_count": len(intent.goals.get_items()), "fixed_goal_count": len(fixed),
+                 "task_count": len(tasks), "goal_count": len(task_for) + len(fixed), "fixed_goal_count": len(fixed),
                  "assignment_pairs": len(pairs), "constraints": len(lower), "nonzeros": len(coefficients),
                  "full_gds_grid_cells_avoided": math.floor(intent.snapshot.horizon_s / intent.snapshot.time_quantum_s) * len(tasks)})
     assignment = None
@@ -180,24 +181,23 @@ objective: feasibility, scientific_value, priority или urgency. Компон�
             if (np.max(np.abs(solved.x - binary)) > 1e-6 or np.any(binary < 0) or np.any(binary > 1)
                     or np.any(lhs < np.asarray(lower) - 1e-7) or np.any(lhs > np.asarray(upper) + 1e-7)):
                 raise PlannerError("MISSION_SOLVER_RESULT_INVALID", "Независимая проверка назначения не прошла")
-            assignment = [pairs[k] for k in np.flatnonzero(binary)]
+            assignment = np.flatnonzero(binary)
         result.status = "ALLOCATED" if assignment is not None else "INFEASIBLE_RELAXATION" if solved.status == 2 else "SEARCH_LIMIT"
         result.summary["optimal_for_relaxation"] = bool(solved.status == 0 and assignment is not None)
     else:
-        impossible = any(not g.optional for _, goals, _ in tasks for g in goals)
+        impossible = any(lower[:len(tasks)])
         result.status = "INFEASIBLE_RELAXATION" if impossible else "ALLOCATED"
         assignment = None if impossible else []
         result.summary["optimal_for_relaxation"] = not impossible
     if assignment is not None:
-        result.assignments = {w["window_id"]: [] for w in windows}
-        selected = set()
-        for i, j in assignment:
-            members = [g.name for g in tasks[i][1]]
-            result.assignments[windows[j]["window_id"]].extend(members); selected.update(members)
-        result.omitted_goal_ids = sorted({g.name for _, goals, _ in tasks for g in goals} - selected)
-        result.summary["assigned_goal_count"] = len(selected)
-        chosen_pairs = set(assignment)
-        result.summary["selected_objective_value"] = (-sum(costs[k] for k, p in enumerate(pairs) if p in chosen_pairs)
-                                                      if objective != "feasibility" else None)
+        omitted = set(task_for)
+        for k in assignment:
+            i, j = pairs[k]
+            members = [g.name for g in tasks[i][0]]
+            result.windows[j]["goal_ids"].extend(members)
+            omitted.difference_update(members)
+        result.omitted_goal_ids = sorted(omitted)
+        result.summary["assigned_goal_count"] = len(task_for) - len(omitted)
+        result.summary["selected_objective_value"] = None if objective == "feasibility" else -sum(costs[k] for k in assignment)
     result.summary["allocation_hash"] = allocation_hash(result)
     return result

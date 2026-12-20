@@ -110,8 +110,9 @@ def _decode_world(files, stem, current, models, additional):
     result = read_world_source(files[stem + '.py'], current, models, templates=files, include_inputs=True)
     inputs = result['physical_inputs']
     shared = inputs.get("project_inputs", {})
-    if not isinstance(shared, dict) or additional.keys() & shared.keys():
-        raise ValueError("Invalid or duplicate project input")
+    if (not isinstance(shared, dict) or additional.keys() & shared.keys()
+            or any(result["world"].get(key) != value for key, value in inputs.get("world_metadata", {}).items())):
+        raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Сверьте дополнительные входы и метаданные мира")
     additional.update(shared)
     return result, inputs
 
@@ -164,31 +165,30 @@ def source_inputs(parsed):
             world = result["world"]
             if world["name"] != name or name in entities or name in result["models"]:
                 raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Сверьте имена миров и вызовы project.get_item")
-            if any(world.get(key) != value for key, value in physical.get("world_metadata", {}).items()):
-                raise ValueError("metadata")
             for key, model in result["models"].items():
                 if key in entities and entities[key] != model:
-                    raise PlannerError("WORLD_SOURCE_INVALID", "Два мира определяют разные модели с одним именем")
+                    raise PlannerError("WORLD_SHARED_MODEL_CONFLICT", "Два мира определяют разные модели с одним именем")
                 entities[key] = model
             entities[name] = world
         if extra.keys() & entities.keys() or "metadata" in (entities.keys() | extra.keys()):
-            raise ValueError("duplicate project input")
+            raise PlannerError("WORLD_OBJECT_DUPLICATE", "Имена входов заняты объектами проекта")
         entities.update(extra)
-        if any(value["name"] != key for key, value in entities.items()):
-            raise ValueError("inconsistent name")
-        if project_inputs(parsed.bindings, worlds, entities.get) != extra:
-            raise ValueError("unbound project input")
+        if (any(value["name"] != key for key, value in entities.items())
+                or project_inputs(parsed.bindings, worlds, entities.get) != extra):
+            raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Проверьте имена и привязки входов проекта")
         # These worlds were built above. Compare MSB's native reconstruction directly.
         for alias in worlds:
             model_rows(entities[parsed.bindings[alias]], entities.__getitem__)
         project = MissionProject.from_dict({"type": "MissionProject", "name": "experiment", "items": entities})
         if project.to_dict()["items"] != entities:
-            raise ValueError("inconsistent project inputs")
+            raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Проверьте состав входных объектов MSB")
         required = {ref.sha256 for ref in artifact_references(entities)}
         selected = {name: ref for name, ref in choices.items() if ref["sha256"] in required}
         return entities, selected
+    except PlannerError:
+        raise
     except WORLD_INPUT_ERRORS as error:
-        raise PlannerError("WORLD_SOURCE_INVALID", "Проверьте входные объекты и привязки мира") from error
+        raise PlannerError("SOURCE_BINDINGS_MISMATCH", "Проверьте входные объекты и привязки мира") from error
 
 
 def updates(parsed, project):
@@ -420,17 +420,14 @@ def verify_worlds(description, files, bindings, snapshot):
     try:
         for alias, stem in worlds.items():
             current = get(bindings[alias])
-            decoded, inputs = _decode_world(files, stem, current, model_rows(current, get), additional)
-            metadata = inputs.get("world_metadata")
-            if metadata is not None and any(current.get(key)!=value for key,value in metadata.items()):
-                raise ValueError("metadata")
+            decoded, _ = _decode_world(files, stem, current, model_rows(current, get), additional)
             if decoded["models"]:
                 raise PlannerError("SOURCE_PREPARATION_STALE", "Физический файл отличается от модели проекта",
                                    object_name=next(iter(decoded["models"])))
             if decoded["world"] != current:
-                raise ValueError("world")
+                raise PlannerError("SOURCE_PREPARATION_STALE", "Примените изменения мира к проекту")
         if additional != project_inputs(bindings, worlds, get):
-            raise ValueError("project inputs")
+            raise PlannerError("SOURCE_PREPARATION_STALE", "Примените изменения входов к проекту")
     except PlannerError:
         raise
     except WORLD_INPUT_ERRORS as error:
@@ -560,9 +557,8 @@ def _name_experiment(desc, files):
     """Emit the same callable that will run in an independent Python process."""
     program = desc['sections']['program']
     options = [repr(program['graph_name'])]
-    for key in ('profile', 'graph_metadata'):
-        if key in program:
-            options.append(f"{key}={program[key]!r}")
+    if 'graph_metadata' in program:
+        options.append(f"graph_metadata={program['graph_metadata']!r}")
     if desc.get('dependencies'):
         options.append(f"dependencies={desc['dependencies']!r}")
     worlds = desc.get('physical_worlds', {})

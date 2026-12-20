@@ -45,13 +45,10 @@ def benchmark_summaries(planner, contract, benchmarks):
     return results
 
 
-def checked_benchmarks(planner, entry, attributes):
-    """Перед допуском требуются актуальные версии и все критерии выбранной роли."""
-    if 'benchmarks' in attributes and 'benchmark' in attributes:
-        raise PlannerError('BENCHMARK_REQUIRED', 'Используйте одно из полей benchmark/benchmarks')
-    values = attributes.get('benchmarks', [attributes.get('benchmark')])
+def checked_benchmarks(planner, entry, values):
+    """Для допуска предъявите по одному сравнению на каждую выбранную роль."""
     if not isinstance(values, list) or not values:
-        raise PlannerError('BENCHMARK_REQUIRED', 'Укажите benchmark либо benchmarks')
+        raise PlannerError('BENCHMARK_REQUIRED', 'Укажите непустой список benchmarks')
     roles = {}
     for role, result in benchmark_summaries(planner, entry.contract, values).items():
         if not result['versions_current']:

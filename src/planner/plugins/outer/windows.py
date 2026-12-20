@@ -19,25 +19,40 @@ def containing_window(windows, start, end):
     return None
 
 
-def assign_window(window, snapshot, previous, assignments, remaining):
+def assigned_windows(intent, windows, *, contiguous=False):
     """Каждое окно получает уникальное имя, каждая свободная цель расходуется один раз."""
-    start, end, step = window["start_s"], window["end_s"], window["quantum_s"]
-    wid, ids = window["window_id"], window["goal_ids"]
-    if (any(not finite_number(v) for v in (start, end, step))
-            or not previous <= start < end <= snapshot.horizon_s or step < snapshot.time_quantum_s
-            or any(abs(x - round(x)) > 1e-8 for x in (start / step, end / step, step / snapshot.time_quantum_s))
-            or not isinstance(wid, str) or not wid or wid in assignments or not isinstance(ids, list)):
-        raise ValueError("window")
-    for goal in ids:
-        remaining.remove(goal)
-    assignments[wid] = list(ids)
-    return end
+    snapshot = intent.snapshot
+    quantum = snapshot.time_quantum_s
+    fixed = {goal for placement in intent.blocks for goal in placement.goal_map.values()}
+    goals = intent.goals.get_all().keys()
+    window_ids, remaining, previous = set(), goals - fixed, 0.
+    for window in windows:
+        row = window if isinstance(window, dict) else {}
+        start, end, step, wid, ids = map(row.get, ("start_s", "end_s", "quantum_s", "window_id", "goal_ids"))
+        if (any(not finite_number(v) for v in (start, end, step))
+                or not previous <= start < end <= snapshot.horizon_s or step < quantum
+                or any(abs(x - round(x)) > 1e-8 for x in (start / step, end / step, step / quantum))
+                or not isinstance(wid, str) or not wid or wid in window_ids or not isinstance(ids, list)
+                or any(not isinstance(key, str) or key not in remaining for key in ids) or len(set(ids)) != len(ids)
+                or contiguous and (start != previous or any(abs(x / quantum - round(x / quantum)) >= 1e-8
+                                                            for x in (start, end, step)))):
+            if contiguous:
+                raise PlannerError("ANTENNA_WINDOWS_INVALID", "Покройте горизонт по порядку, без повторов целей, на сетке")
+            raise PlannerError("WINDOW_ALLOCATION_INVALID", "Проверьте сетку, пересечения окон, уникальность ID и целей")
+        remaining.difference_update(ids)
+        window_ids.add(wid)
+        previous = end
+        yield window
+    if previous != snapshot.horizon_s or remaining or not fixed <= goals:
+        if contiguous:
+            raise PlannerError("ANTENNA_WINDOWS_INVALID", "Нужно назначить все цели и покрыть конец горизонта")
+        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Назначьте все цели и проверьте конец горизонта последним окном")
 
 
-def window_allocation(intent, windows, assignments, *, name, configuration):
+def window_allocation(intent, windows, *, name, configuration):
     """Закрепить назначение вместе с исходной программой и настройками L1."""
-    allocation = MissionAllocation(name=name, intent=intent.clone(), windows=[deepcopy(w) for w in windows],
-        assignments=assignments, status="ALLOCATED", configuration=configuration,
+    allocation = MissionAllocation(name=name, intent=intent.clone(), windows=deepcopy(windows),
+        status="ALLOCATED", configuration=configuration,
         summary={'domain': intent.snapshot.domain, "window_count": len(windows),
                  "full_horizon_s": intent.snapshot.horizon_s, "physical_execution_confirmed": False})
     allocation.summary["allocation_hash"] = allocation_hash(allocation)
@@ -53,28 +68,15 @@ def allocate_windows(intent, windows):
     """
     if intent.initial_schedule is not None:
         raise PlannerError("WINDOW_ALLOCATION_INVALID", "Начальные старты задайте в decisions")
-    snapshot = intent.snapshot
-    if not isinstance(windows, list) or not windows:
-        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Задайте непустой список окон")
-    if any(not isinstance(w, dict) or not finite_number(w.get("start_s")) for w in windows):
-        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Каждое окно должно содержать конечный start_s")
-    goals = {g.name for g in intent.goals.get_items()}
-    fixed = {goal for placement in intent.blocks for goal in placement.goal_map.values()}
-    remaining = goals - fixed
-    ordered = sorted(windows, key=lambda w: w["start_s"])
-    assignments, previous = {}, 0.
-    try:
-        for window in ordered:
-            previous = assign_window(window, snapshot, previous, assignments, remaining)
-    except (KeyError, TypeError, ValueError) as error:
-        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Окнам нужны уникальные ID/цели, непересекающиеся интервалы и совместимая сетка") from error
-    if previous != snapshot.horizon_s or remaining or not fixed <= goals:
-        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Назначьте все цели и проверьте конец горизонта последним окном")
+    if (not isinstance(windows, list) or not windows
+            or any(not isinstance(w, dict) or not finite_number(w.get("start_s")) for w in windows)):
+        raise PlannerError("WINDOW_ALLOCATION_INVALID", "Задайте непустой список окон с конечным start_s")
+    ordered = list(assigned_windows(intent, sorted(windows, key=itemgetter("start_s"))))
     for placement in intent.blocks:
         actions = flatten_node(placement.node)
         end = placement.start_s + max(a.get_end_s() for a in actions)
         window = containing_window(ordered, placement.start_s, end)
         if window is None or placement.node.mode not in {"FROZEN", "REFERENCE"}:
             raise PlannerError("WINDOW_ALLOCATION_INVALID", "Входной frozen блок должен целиком помещаться в одно окно")
-    return window_allocation(intent, ordered, assignments, name=f"session-{intent.name}",
+    return window_allocation(intent, ordered, name=f"session-{intent.name}",
         configuration={"allocator": "explicit_windows", "objective": "user_supplied_assignment"})

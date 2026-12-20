@@ -28,7 +28,6 @@ from planner.plugins.training.graph_transformer.data.instance_contract import bu
 from planner.plugins.training.graph_transformer.environment.adapters import (
     AntennaTrainingDomain,
     SpacecraftTrainingDomain,
-    binding,
 )
 from planner.plugins.training.graph_transformer.model.graph import (
     EDGE_FEATURES,
@@ -54,9 +53,6 @@ class FixtureTrainingDomain:
     def check_plan(self, planner, schedule):
         from planner.plugins.scheduler.checker import check_schedule
         return check_schedule(schedule)
-
-    def input_bindings(self, intent):
-        return []
 
     def build_graph(self, intent):
         ids = [goal.name for goal in intent.goals.get_items()]
@@ -89,7 +85,7 @@ def fixture_registry(version='1.0'):
     registry = EngineRegistry(plugins=(ApplicationPlugin(name='fixture', version='1.0', training_domains={'laboratory': FixtureTrainingDomain()},
         operations=training_operations(provider_id='fixture', provider_version='1.0')),))
     for kind in ('scheduler', 'twin', 'observation', 'science'):
-        registry.register(NS(spec=EngineSpec(name=kind, kind=kind, plugin_id='fixture-' + kind, plugin_version=version,
+        registry.register(NS(spec=EngineSpec(name='fixture-' + kind, kind=kind, plugin_version=version,
             implementation_digest=digest([kind, version]), domains=['laboratory']),
             plan=metadata_only, check=metadata_only, repair=metadata_only, generate=metadata_only, infer=metadata_only))
     return registry
@@ -147,17 +143,9 @@ def manifest_factory(tmp_path, monkeypatch):
     return planner, make
 
 
-class LaboratoryDomain(FixtureTrainingDomain):
-    """Тестовый прибор использует только собственные явные физические поля."""
-
-    def input_bindings(self, intent):
-        return [binding('initial_state', ['temperature_k'], ['snapshot', 'config', 'initial_temperature_k']),
-                binding('resources', ['capacity'], ['snapshot', 'config', 'capacity'])]
-
-
 def make_input(planner, snapshot='laboratory', config=None, adapter=None):
     if adapter is None:
-        adapter = {'laboratory': LaboratoryDomain(), 'antennaarray': AntennaTrainingDomain(),
+        adapter = {'laboratory': FixtureTrainingDomain(), 'antennaarray': AntennaTrainingDomain(),
                    'spacecraft': SpacecraftTrainingDomain(), 'svlbi': SpacecraftTrainingDomain()}[snapshot]
     planner.registry.plugins = (replace(planner.registry.plugins[0], training_domains={snapshot: adapter}),)
     for engine in planner.registry.engines.values():

@@ -8,6 +8,7 @@
 from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
+from copy import copy
 from functools import wraps
 
 import gds
@@ -105,6 +106,21 @@ def measured_search(method):
     return call
 
 
+def with_solver_method(self, method):
+    if method not in self.spec.capabilities['solver_methods']:
+        raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод не поддерживает выдачу одного расписания', method=method)
+    bound = copy(self)
+    bound.solver_method = method
+    return bound
+
+
+def with_twin(self, twin):
+    """Связать модель с отдельным запросом, сохранив реестр и другие проекты."""
+    bound = copy(self)
+    bound.twin = twin
+    return bound
+
+
 def solver_options(seed, settings):
     options = gds.SolverOptions()
     options.detailed_traces = False
@@ -155,29 +171,26 @@ class ProblemAudit:
         return assignment_for_schedule(self.compiled, goals, intent.initial_schedule, quantum, origin)
 
     def search(self, method, options, initial=None):
-        """Передать исходные назначения в позиции, объявленной соответствующим методом GDS."""
-        if method == 'greedy':
-            return self.solve(method, gds.greedy, self.compiled, options)
-        if method == 'min_conflicts':
-            return self.solve(method, gds.min_conflicts, self.compiled, initial, options)
-        if initial:
-            return self.solve(method, lambda c, o: gds.solve_gds(c, o, initial), self.compiled, options)
-        return self.solve(method, gds.solve_gds, self.compiled, options)
-
-    def solve(self, name, function, *arguments):
-        self.calls.append(name)
+        """Считать одну попытку вызова любого из трёх методов GDS."""
+        self.calls.append(method)
         count_gds(native_solver_invocations=1)
-        options = arguments[-1]
         previous_diagnostics = options.diagnostics
         diagnostics = options.diagnostics = gds.RunDiagnostics()
-        required = set(NATIVE_FIELDS) if name == "solve_gds" else {"min_conflicts_calls", "repair_steps"}
-        if name == "solve_gds":
+        required = set(NATIVE_FIELDS) if method == "solve_gds" else {"min_conflicts_calls", "repair_steps"}
+        if method == "solve_gds":
             for counters in _ACTIVE.get():
                 counters.restart_limits[str(options.restarts)] += 1
         try:
-            result = function(*arguments)
+            if method == 'greedy':
+                result = gds.greedy(self.compiled, options)
+            elif method == 'min_conflicts':
+                result = gds.min_conflicts(self.compiled, initial, options)
+            elif initial:
+                result = gds.solve_gds(self.compiled, options, initial)
+            else:
+                result = gds.solve_gds(self.compiled, options)
             statistics = getattr(result, "search_statistics", None)
-            if name == 'greedy' and not statistics:
+            if method == 'greedy' and not statistics:
                 unavailable('native_search_statistics')
                 unavailable('greedy_search_statistics')
                 return result

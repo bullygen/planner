@@ -5,40 +5,42 @@ the resource ledger; they are not fabricated as complete scientific products.
 Logical identities depend on acquisition, not the downlink/recovery schedule.
 """
 
-from copy import deepcopy
-
 from planner.runtime.engines.implementation import engine_spec
+from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.data_transport.delivery_metrics import delivery_dataset
 from planner.plugins.science.data_transport.delivery_metrics import validate_delivery_data
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
-from planner.plugins.science.spacecraft.coverage.delivery import delivered_intervals
-from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
-from planner.plugins.science.spacecraft.coverage.delivery import receiver_history_complete
+from planner.plugins.science.spacecraft.coverage.delivery import packet_delivery, receiver_history_complete, recording_streams
 from planner.plugins.science.spacecraft.coverage.masks import assessment
 from planner.plugins.science.spacecraft.coverage.masks import intersect
-from planner.plugins.science.spacecraft.coverage.masks import union
+from planner.plugins.science.spacecraft.coverage.masks import complete_intervals
 from planner.ports.execution.measurements import measured_engine_method
 from planner.storage.local_project_store import digest
 
 
 def packet_configuration(snapshot):
+    return _packet_inputs(snapshot)[0]
+
+
+def _packet_inputs(snapshot):
     config = snapshot.config.get('science', {}).get('delivery')
     if (not isinstance(config, dict) or set(config) != {'asset_id', 'receiver_id', 'streams', 'generation_timestamp', 'product_granularity'}
             or any(not isinstance(config.get(key), str) or not config[key].strip() for key in ('asset_id', 'receiver_id'))
             or config['generation_timestamp'] != 'acquisition_end' or config['product_granularity'] != 'action_band'
             or not isinstance(config['streams'], list) or not config['streams']):
         raise PlannerError('DELIVERY_PROFILE_INVALID', 'Нужны asset/receiver, streams, acquisition_end и action_band granularity')
-    validate_delivery_data({'schema_version': 'delivery-observations-1.0', 'receiver_id': config['receiver_id'],
+    context = {'schema_version': 'delivery-observations-1.0', 'receiver_id': config['receiver_id'],
         'start_s': 0., 'end_s': snapshot.horizon_s, 'streams': config['streams'], 'products': [],
-        'units': {'time': 's', 'volume': 'byte'}, 'receipt_history_complete': False}, [])
-    return config
+        'units': {'time': 's', 'volume': 'byte'}, 'receipt_history_complete': False}
+    validate_delivery_data(context, [])
+    return config, context
 
 
 class PacketDeliveryObservationEngine(SingleDishObservationEngine):
     """Продукты создаются из исполненных наблюдений; поступление — из часов FIFO."""
 
-    IMPLEMENTATION_FILES = SingleDishObservationEngine.IMPLEMENTATION_FILES | {
+    IMPLEMENTATION_FILES = {
         'delivery_schema': '../data_transport/schemas/delivery-observations-1.0.json', 'delivery_metrics': '../data_transport/delivery_metrics.py',
         'delivery_time': 'coverage/delivery.py', 'resource_rates': '../../twin/spacecraft/spacecraft_resources.py',
         'fifo': '../../twin/spacecraft/spacecraft_storage.py', 'fluid_clock': '../../../physics/data_transport/fluid_fifo.py',
@@ -54,23 +56,20 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
     def generate(self, execution, seed=42):
         from planner.plugins.twin.spacecraft.spacecraft_resources import recording_rates
         scene = execution.schedule.snapshot
-        config = packet_configuration(scene)
-        exposure = super().generate(execution, seed=seed)
-        actions = {action.name: action for action in execution.executed_actions}
-        products, receipts, unavailable, delivered = [], [], [], {}
+        config, context = _packet_inputs(scene)
+        plan_hash = schedule_hash(execution.schedule)
+        receipts, unavailable, delivered = [], [], {}
         known_streams = {row['stream_id'] for row in config['streams']}
         resource = execution.final_state.get('resources', {})
         history_complete = execution.success and receiver_history_complete(resource, config['receiver_id'])
-        reference = 'execution:' + execution.name + ':' + exposure.schedule_hash
-        for record in exposure.records:
-            action = actions[record['observation_id']]
+        reference = 'execution:' + execution.name + ':' + plan_hash
+        for action, _, by_band, completion, *_ in self._exposures(execution):
             stream_map = action.parameters.get('information_streams', {})
             intervals_by_band = []
-            for band_record in record['bands']:
+            for band_record in by_band:
                 band = band_record['band']
                 stream_id = stream_map.get(band)
-                streams = [row for row in action.parameters.get('recording_streams', []) if row.get('band',
-                    action.parameters.get('bands', [None])[0] if len(action.parameters.get('bands', [])) == 1 else None) == band]
+                streams = recording_streams(action, band)
                 if stream_id not in known_streams or not streams:
                     unavailable.append({'action_id': action.name, 'band': band, 'reason': 'stream_identity_or_recording_model_missing'})
                     history_complete = False; intervals_by_band.append([]); continue
@@ -85,25 +84,21 @@ class PacketDeliveryObservationEngine(SingleDishObservationEngine):
                 identity = {'asset_id': config['asset_id'], 'epoch_utc': scene.epoch_utc, 'goal_id': action.goal_id,
                             'band': band, 'start_s': action.start_s, 'end_s': action.get_end_s()}
                 product_id = 'acquisition-' + digest(identity)
-                products.append({'product_id': product_id, 'stream_id': stream_id, 'generated_at_s': action.get_end_s(),
+                context['products'].append({'product_id': product_id, 'stream_id': stream_id, 'generated_at_s': action.get_end_s(),
                     'size_bytes': float(sum(rates)) * action.duration_s,
                     'deadline_s': action.parameters.get('delivery_deadline_s'), 'source_ref': reference + ':' + action.name})
-                receipt = delivery_receipt(execution, action, band, receiver_id=config['receiver_id'])
-                usable = (union(band_record['intervals_s']) == [[action.start_s, action.get_end_s()]]
-                          and record['science_completion'] > 0)
+                usable = complete_intervals(action, band_record['intervals_s']) and completion > 0
+                receipt, intervals = packet_delivery(execution, action, band, config['receiver_id'], streams, usable)
                 if receipt['status'] == 'DELIVERED':
                     receipts.append({'product_id': product_id, 'received_at_s': receipt['received_at_s'],
                                      'usable': usable, 'source_ref': reference + ':FIFO-clock'})
                 elif receipt['status'] == 'UNKNOWN':
                     history_complete = False
                     unavailable.append({'action_id': action.name, 'band': band, 'reason': receipt['reason']})
-                intervals = delivered_intervals(execution, action, band, receiver_id=config['receiver_id']) if usable else []
                 intervals_by_band.append(intervals or [])
             delivered[action.name] = intersect(intervals_by_band)
-        context = {'schema_version': 'delivery-observations-1.0', 'receiver_id': config['receiver_id'],
-            'start_s': 0., 'end_s': scene.horizon_s, 'streams': deepcopy(config['streams']), 'products': products,
-            'units': {'time': 's', 'volume': 'byte'}, 'receipt_history_complete': history_complete}
-        dataset = delivery_dataset(scene, context=context, receipts=receipts, schedule_hash=exposure.schedule_hash,
+        context['receipt_history_complete'] = history_complete
+        dataset = delivery_dataset(scene, context=context, receipts=receipts, schedule_hash=plan_hash,
             source_ref=reference, source_kind='synthetic')
         dataset.name = 'packet-data-' + execution.name
         assessed = assessment(execution.schedule, self.exposure_actions(execution.schedule), delivered)

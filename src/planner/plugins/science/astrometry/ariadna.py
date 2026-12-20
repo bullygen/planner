@@ -186,7 +186,7 @@ def calculate_program(cfx_text, configuration, paths, *, eop_rows=None, write_or
         options = {key: configuration[key] for key in ('block_s', 'degree', 'sample_s', 'tropo') if key in configuration}
         result = compute_polynomials(cfx_path=cfx, ephemeris_path=paths['ephemeris'],
                                      eop_path=eop, orbit_path=orbit, **options)
-        inputs = {key: dict(value) for key, value in result.provenance['inputs'].items()}
+        inputs = result.provenance['inputs']
         inputs['cfx']['path'] = 'generated:execution.cfx'
         if orbit is not None:
             inputs['orbit']['path'] = 'generated:execution.scf'
@@ -198,4 +198,4 @@ def calculate_program(cfx_text, configuration, paths, *, eop_rows=None, write_or
             if inputs[name]['sha256'] != ref['sha256']:
                 raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'Внешний расчёт использовал другой вход', input=name)
             inputs[name]['path'] = 'sha256:' + ref['sha256']
-        return result, inputs
+        return result

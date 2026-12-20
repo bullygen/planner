@@ -72,5 +72,6 @@ def test_incomplete_execution_or_units_do_not_create_an_assumed_orbit(failure):
         value.provenance.pop("soap_result")
     else:
         value.telemetry.pop(1)
-    with pytest.raises(PlannerError):
+    code = '1569_TRAJECTORY_EXECUTION_REQUIRED|1573_TRAJECTORY_TELEMETRY_INVALID|1571_TRAJECTORY_INVALID'
+    with pytest.raises(PlannerError, match=code):
         trajectory_from_execution(value, max_gap_s=1.0)

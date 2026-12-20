@@ -31,19 +31,20 @@ def metric_units(snapshot):
                     for i in range(len(snapshot.config["wheel_momentum_limits_nms"]))}
 
 
-def normalization(snapshot):
+def normalization(snapshot, *, units=None):
     """Положительные масштабы задаёт проект; нет весов по умолчанию."""
     specification = snapshot.config.get("resource_margin_normalization")
     if specification is None:
         return {}
-    allowed = MARGINS | {key: unit for key, unit in metric_units(snapshot).items() if key.startswith("minimum_wheel_")}
-    if not isinstance(specification, dict) or not specification or set(specification) - allowed.keys():
+    units = metric_units(snapshot) if units is None else units
+    allowed = MARGINS.keys() | {key for key in units if key.startswith("minimum_wheel_")}
+    if not isinstance(specification, dict) or not specification or set(specification) - allowed:
         raise PlannerError("MARGIN_NORMALIZATION_INVALID", "Задайте непустое отображение измеряемых запасов в масштабы")
     result = {}
     for key, spec in specification.items():
         if not isinstance(spec, dict) or set(spec) != {"value", "unit"}:
             raise PlannerError("MARGIN_NORMALIZATION_INVALID", "Масштаб требует value и unit", metric=key)
-        scale = convert_value(spec["value"], spec["unit"], allowed[key], field=key)
+        scale = convert_value(spec["value"], spec["unit"], units[key], field=key)
         if scale <= 0:
             raise PlannerError("MARGIN_NORMALIZATION_INVALID", "Масштаб должен быть положительным", metric=key)
         result[key] = scale
@@ -63,8 +64,8 @@ def wheel_statistics(execution):
     if len(previous) != len(snapshot.config["wheel_momentum_limits_nms"]):
         raise PlannerError("PHYSICAL_INPUT_INVALID", "Начальные моменты и пределы маховиков не согласованы")
     maxima = previous.copy()
-    converters = [metric_converter(execution.telemetry_units.get(f"rw_{i+1}"), "N m s", field=f"rw_{i+1}")
-                  for i in range(len(previous))]
+    fields = (f"rw_{i+1}" for i in range(len(previous)))
+    converters = {field: metric_converter(execution.telemetry_units.get(field), "N m s", field=field) for field in fields}
     step = payload["simulation"]["output_step"]
     last, growth = None, 0.
     for row in execution.telemetry:
@@ -74,10 +75,10 @@ def wheel_statistics(execution):
         if (not 0 <= time <= snapshot.horizon_s or last is not None and time <= last
                 or time - (last or 0.) > step + 1e-7):
             return None, None
-        for i, convert in enumerate(converters):
-            if f"rw_{i+1}" not in row:
+        for i, (field, convert) in enumerate(converters.items()):
+            if field not in row:
                 return None, None
-            value = abs(convert(row[f"rw_{i+1}"]))
+            value = abs(convert(row[field]))
             maxima[i] = max(maxima[i], value)
             growth += max(0., value - previous[i])
             previous[i] = value
@@ -91,8 +92,9 @@ def _duration(actions):
     """Мера объединения интервалов: одновременные команды не удваивают время."""
     total, end = 0., 0.
     for action in sorted(actions, key=lambda action: (action.start_s, action.name)):
-        total += max(0., action.get_end_s() - max(end, action.start_s))
-        end = max(end, action.get_end_s())
+        finish = action.get_end_s()
+        total += max(0., finish - max(end, action.start_s))
+        end = max(end, finish)
     return total
 
 
@@ -101,9 +103,9 @@ def summarize(execution):
     snapshot = execution.schedule.snapshot
     if snapshot.domain not in {"spacecraft", "svlbi"}:
         raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', "Сводка ресурсов КА требует spacecraft/svlbi")
-    scales = normalization(snapshot)
     units = metric_units(snapshot)
-    values = {key: None for key in units}
+    scales = normalization(snapshot, units=units)
+    values = dict.fromkeys(units)
     report = {"metrics": values, "metric_units": units,
               "provenance": {"scope": "complete_successful_L3", "normalization_scales": scales,
                              "normalization_units": {key: units[key] for key in scales}}}

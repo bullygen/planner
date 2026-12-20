@@ -1,8 +1,8 @@
 """КРСДБ §21: geometry-only из сохранённого TwinRunResult через общие MSB операции.
 
-Передайте сохранённый TwinRunResult и явно выберите источник. Сетка карты
-задана ниже в коде; её можно заменить в блокноте. Используется полная ARIADNA
-с явно настроенными входами; SOAP, GDS и сеть не вызываются.
+Укажите папку проекта с одним результатом L3 и выберите источник.
+Сетку карты можно заменить в блокноте. ARIADNA читает входы из проекта.
+SOAP, GDS и сеть не вызываются.
 Размер сохранённого исполнения и выбранной сетки определяет стоимость L4.
 """
 
@@ -12,7 +12,7 @@ def geometry_from_execution(planner, execution, *, geometry):
 
     geometry содержит source_id, sample_interval_s, max_samples,
     beam_weighting и beam_grid. Частоты берутся из science.bands сохранённого
-    сценария. Исходное исполнение остаётся прежним; оба результата сохраняет MSB.
+    проекта. Начальные данные L3 сохраняются без изменений.
     """
     from copy import deepcopy
 
@@ -28,17 +28,14 @@ if __name__ == '__main__':
     import argparse
     import json
     from pathlib import Path
-    from planner import MissionPlanner
-    from planner.domain import MissionProject, TwinRunResult
+    from planner.client.study import open_run
+    from planner.domain import TwinRunResult
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--execution', type=Path, required=True, help='Полный сохранённый TwinRunResult в JSON')
+    parser.add_argument('--project', type=Path, required=True, help='Каталог готового опыта в projects, например study/projects/svlbi-image')
     parser.add_argument('--source-id', required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    execution = TwinRunResult.from_dict(json.loads(args.execution.read_text()))
-    project = MissionProject(name='geometry')
-    project.add_item(execution)
     geometry = {
         'source_id': args.source_id,
         'sample_interval_s': 2.,  # Интервал выборки исполненной траектории, s.
@@ -47,8 +44,13 @@ if __name__ == '__main__':
         # Шаг направляющих косинусов безразмерен; вблизи центра равен углу rad.
         'beam_grid': {'shape': [5, 5], 'pixel_direction_cosine': 1e-8, 'max_pixels': 25},
     }
-    dataset, beam = geometry_from_execution(MissionPlanner(project), execution, geometry=geometry)
-    assert dataset.records and beam.metrics
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(project.to_dict(), ensure_ascii=False, indent=2))
-    print(beam.metrics)
+    folder = args.project.resolve(strict=True)
+    with open_run(folder.name, folder.parent.parent) as planner:
+        items = [obj for obj in planner.project.get_items() if isinstance(obj, TwinRunResult)]
+        if len(items) != 1:
+            parser.error("2680_GEOMETRY_EXECUTION_COUNT: Укажите проект с одним исполнением L3")
+        dataset, beam = geometry_from_execution(planner, planner.materialize(items[0]), geometry=geometry)
+        assert dataset.records and beam.metrics
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps({'geometry': dataset.to_dict(), 'beam': beam.to_dict()}, ensure_ascii=False))
+        print(beam.metrics)

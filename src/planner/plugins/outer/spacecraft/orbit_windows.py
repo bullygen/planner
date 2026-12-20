@@ -25,6 +25,12 @@ def _orbit_path(store, project_id, reference):
     return path
 
 
+def _epoch_utc(orbit, window):
+    epoch = orbit.epoch + TimeDelta(window["start_offset_s"], format="sec")
+    epoch.precision = 9
+    return epoch.utc.isot + "Z"
+
+
 def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, search_end_utc,
                    max_mean_projection_m, search_step_s, max_gap_s, max_search_samples=1_000_000, source_id=None):
     """Зафиксировать OEM из files проекта и найти окна длиной intent.horizon_s.
@@ -60,9 +66,7 @@ def search_windows(intent, store, project_id, *, orbit_path, search_start_utc, s
         max_mean_projected_baseline_m=max_mean_projection_m, step_s=search_step_s,
         start_offset_s=left, end_offset_s=right)
     for index, window in enumerate(candidates):
-        epoch = orbit.epoch + TimeDelta(window["start_offset_s"], format="sec")
-        epoch.precision = 9
-        window.update(candidate_index=index, epoch_utc=epoch.utc.isot + "Z")
+        window.update(candidate_index=index, epoch_utc=_epoch_utc(orbit, window))
     return CandidateSearchResult(name="orbit-search", intent=intent.clone(), format_id="orbit-windows-1.0", artifacts={"orbit": reference}, parameters=parameters,
         context=deepcopy(sources[0]), candidates=candidates,
         provenance={"parent_hash": digest(intent.to_dict()), "orbit": orbit.provenance,
@@ -84,9 +88,7 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
         raise PlannerError("ORBIT_FIXED_BLOCKS", "Выбирайте эпоху до вставки фиксированных блоков")
     candidate = search.candidates[candidate_index]
     orbit = OrbitTable(_orbit_path(store, project_id, search.artifacts["orbit"]), max_gap_s=search.parameters["max_gap_s"])
-    epoch = orbit.epoch + TimeDelta(candidate["start_offset_s"], format="sec")
-    epoch.precision = 9
-    epoch_utc = epoch.utc.isot + "Z"
+    epoch_utc = _epoch_utc(orbit, candidate)
     temporary_root = project_tmp(store.project_path(project_id))
     with tempfile.TemporaryDirectory(prefix="orbit-", dir=temporary_root) as directory:
         from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import prepare_orbit_file
@@ -96,7 +98,7 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     result = search.intent.clone()
     result.initial_schedule = None
     result.snapshot.epoch_utc = epoch_utc
-    config = deepcopy(result.snapshot.config)
+    config = result.snapshot.config
     payload = config["soap_payload"]
     payload["simulation"].update(start_time=epoch_utc.removesuffix("Z"), interval=result.snapshot.horizon_s,
                                  step=soap_step_s)
@@ -106,12 +108,11 @@ def materialize_window(search, store, project_id, *, candidate_index, soap_step_
     payload["forces"].update(gravity_force=False, outer_gravity=False, solar_pressure_force=False)
     config["prepared_orbit"] = {"artifact": artifact.to_dict(), "provenance": prepared["provenance"],
                                 "initial_state_vector": prepared["initial_state_vector"]}
-    result.snapshot.config = config
-    result.provenance = deepcopy(result.provenance) | {
+    result.provenance.update({
         "orbit_window_search": search.name, "orbit_window_search_hash": digest(search.to_dict()),
         "candidate_index": candidate_index, "candidate": deepcopy(candidate),
         "time_context": "relative session template; absolute evidence dates preserved",
         "requires_scheduling": True,
-    }
+    })
     result.name = "orbit-intent-" + digest(result.to_dict())[:20]
     return result

@@ -111,7 +111,7 @@ class ProjectReviews:
     def propose(self, project, actor, *, branch, revision, title, request_key):
         if (not isinstance(title, str) or not title.strip() or len(title) > 256 or not isinstance(request_key, str)
                 or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', request_key)):
-            raise PlannerError('INPUT_INVALID', 'Нужны название предложения и ключ запроса')
+            raise PlannerError('REVIEW_REQUEST_INVALID', 'Нужны название предложения и ключ запроса')
         identity = digest([project, actor, request_key])[:32]
         with self.database.transaction(write=True) as connection:
             _, access = self._access(connection, project, actor, lock=True)
@@ -154,7 +154,7 @@ class ProjectReviews:
 
     def decide_review(self, project, actor, identity, *, action, expected_target, note=''):
         if action not in ('accept', 'return') or not isinstance(note, str) or len(note) > 2000 or not isinstance(expected_target, str):
-            raise PlannerError('INPUT_INVALID', 'Нужны решение, ожидаемая ревизия main и пояснение до 2000 символов')
+            raise PlannerError('REVIEW_DECISION_INVALID', 'Нужны решение, ожидаемая ревизия main и пояснение до 2000 символов')
         decision = digest([action, expected_target, note])
         with self.store.lock(project), self.database.transaction(write=True) as connection:
             record, _ = self._access(connection, project, actor, lock=True)

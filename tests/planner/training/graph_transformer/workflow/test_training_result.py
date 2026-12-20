@@ -90,8 +90,8 @@ def test_report_task_is_msb_data_product_and_survives_project_transfer(result_fi
     assert run.to_dict() == original
     assert planner.run_task(run, task='training_result', benchmarks=names).to_dict() == result.to_dict()
     catalogue = planner.get_catalogue()
-    assert catalogue['tasks']['training_result']['inputs'] == ['trainingrun']
-    assert catalogue['tasks']['training_result']['read_only'] is False
+    assert catalogue['public_operations']['training_result']['input_types'] == ['TrainingRun']
+    assert catalogue['public_operations']['training_result']['side_effect_class'] == 'publish'
     assert 'training_result' not in catalogue['operations']
     store = planner.artifact_store
     store.save(planner.project.name, planner.project)

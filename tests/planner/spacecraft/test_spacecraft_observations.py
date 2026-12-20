@@ -185,7 +185,7 @@ def test_view_uses_generic_read_only_task_and_does_not_hydrate_trace():
     assert result['total']==2 and result['observations'][0]['id']=='g1'
     assert project.to_dict()==before and planner.registry.engines=={}
     assert 'spacecraft_observations' not in planner.describe_operations()
-    assert planner.get_catalogue()['tasks']['spacecraft_observations']['read_only']
+    assert planner.get_catalogue()['public_operations']['spacecraft_observations']['side_effect_class'] == 'read'
 
 
 @pytest.mark.parametrize('mutation',[

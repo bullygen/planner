@@ -17,23 +17,23 @@ def host_name(value):
     Launcher использует этот же формат, оставаясь отдельным stdlib-скриптом.
     """
     if not isinstance(value, str) or not value or '%' in value:
-        raise ValueError('allowed_hosts: нужны конкретные имена/IP')
+        raise PlannerError('HOST_CONFIGURATION_INVALID', 'allowed_hosts: нужны конкретные имена/IP')
     if ':' in value:
         address = value[1:-1] if value.startswith('[') and value.endswith(']') else value
         return f'[{ipaddress.IPv6Address(address)}]'
     if len(value) > 253 or not re.fullmatch(r'[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_.])?', value):
-        raise ValueError('allowed_hosts: нужно ASCII имя/IP без порта и wildcard')
+        raise PlannerError('HOST_CONFIGURATION_INVALID', 'allowed_hosts: нужно ASCII имя/IP без порта и wildcard')
     normalized = value.lower().removesuffix('.')
     if any(not part or len(part) > 63 or part.startswith('-') or part.endswith('-')
            for part in normalized.split('.')):
-        raise ValueError('allowed_hosts: некорректное имя')
+        raise PlannerError('HOST_CONFIGURATION_INVALID', 'allowed_hosts: некорректное имя')
     return normalized
 
 
 def allowed_host_names(values):
     """Пустой/неверный список — ошибка настройки, а не разрешение всех hosts."""
     if not isinstance(values, (list, tuple)) or not values:
-        raise ValueError('allowed_hosts должен быть непустым списком имён/IP')
+        raise PlannerError('HOST_CONFIGURATION_INVALID', 'allowed_hosts должен быть непустым списком имён/IP')
     return frozenset(host_name(value) for value in values)
 
 
@@ -56,7 +56,7 @@ def request_host(value):
     """Отделить необязательный порт, не разрезая IPv6 по первому двоеточию."""
     match = re.fullmatch(r'(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_.-]+)(?::([0-9]{1,5}))?', value)
     if not match or match[2] is not None and not 1 <= int(match[2]) <= 65535:
-        raise ValueError('Неверный HTTP Host')
+        raise PlannerError('HOST_FORBIDDEN', 'Неверный HTTP Host')
     return host_name(match[1])
 
 

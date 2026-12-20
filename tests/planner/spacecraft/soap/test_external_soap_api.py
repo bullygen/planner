@@ -50,8 +50,8 @@ def test_planner_counts_and_can_refuse_each_native_launch(tmp_path, monkeypatch)
     monkeypatch.setattr(boundary, 'consume_simulator_call', refused)
     rejected = api.propagate(payload(), timeout_seconds=3)
     assert not rejected.ok
-    assert 'native budget exhausted' in Path(rejected.artifacts['stderr']).read_text()
-    assert not (rejected.run_directory / 'ephemeris.txt').exists()
+    assert 'native budget exhausted' in Path(rejected.native_artifacts['stderr']).read_text()
+    assert not (Path(rejected.native_artifacts['run_directory']) / 'ephemeris.txt').exists()
 
 
 def test_standalone_source_has_no_application_imports():

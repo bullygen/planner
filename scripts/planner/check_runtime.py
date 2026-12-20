@@ -12,7 +12,7 @@ from scripts.checks.installed import installed_files
 
 def check(*, models=False, expected_revision=None):
     if not sys.flags.isolated:
-        raise RuntimeError('Use python -I with an installed planner wheel')
+        raise RuntimeError('2484_CHECK_ISOLATION_REQUIRED: Use python -I with an installed planner wheel')
     version, files = installed_files('asc-mission-planner')
     import planner
     from planner import MissionPlanner
@@ -20,14 +20,14 @@ def check(*, models=False, expected_revision=None):
     from planner.runtime.source_version import source_version
     package = Path(planner.__file__).resolve().parent
     if Path(planner.__file__).resolve() not in files:
-        raise RuntimeError('planner imported outside its installed wheel')
+        raise RuntimeError('2483_CHECK_IMPORT_SOURCE: planner imported outside its installed wheel')
     if list((package / 'plugins/experiment').rglob('*-plan-result-*.schema.json')):
-        raise RuntimeError('Experiment-specific result schema in planner')
+        raise RuntimeError('2512_CHECK_RESULT_SCHEMA: Experiment-specific result schema in planner')
     source = source_version()
     if package / 'build-source.json' not in files:
-        raise RuntimeError('Missing library build provenance')
+        raise RuntimeError('2493_CHECK_PROVENANCE_MISSING: Missing library build provenance')
     if expected_revision is not None and source['git_commit'] != expected_revision:
-        raise RuntimeError('planner revision differs from the requested library revision')
+        raise RuntimeError('2491_CHECK_PLANNER_REVISION: planner revision differs from the requested library revision')
     providers = {}
     if models:
         from importlib.metadata import requires
@@ -43,7 +43,7 @@ def check(*, models=False, expected_revision=None):
         for name, actual in (('asc-gds', gds_version), ('asc-soap-adapter', soap_version)):
             expected = models_required[name]
             if actual not in expected:
-                raise RuntimeError(f'planner requires {name}{expected}, found {actual}')
+                raise RuntimeError(f'2476_CHECK_DEPENDENCY_VERSION: planner requires {name}{expected}, found {actual}')
         assert Path(gds._core.__file__).resolve() in gds_files
         assert Path(soap_adapter.__file__).resolve() in soap_files
         required = {'search_statistics': 1, 'schedule_validator': 1, 'placement_suitability': 1,

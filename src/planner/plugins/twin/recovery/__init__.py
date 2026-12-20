@@ -97,7 +97,7 @@ def repair_case(schedule, registry, case):
     return result
 
 
-@project_task('recover_schedule', ('schedulecandidate',), (ScheduleCandidate,),
+@project_task('recover_schedule', (ScheduleCandidate,), (ScheduleCandidate,),
     parameters_schema=object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array', 'minItems': 2, 'maxItems': 2},
         'goal_ids': {'type': 'array', 'minItems': 1, 'uniqueItems': True, 'items': {'type': 'string', 'minLength': 1}}},
         required=('event', 'window_s', 'goal_ids'), error_code='0987_RECOVERY_CONFIGURATION_INVALID'))

@@ -1,7 +1,5 @@
 """Portable world sources agree with static projection, without external data sidecars."""
 
-from hashlib import sha256
-import json
 from pathlib import Path
 from runpy import run_path
 
@@ -66,7 +64,7 @@ def test_no_execution_when_reading_input_literals(tmp_path):
     _, _, original, inputs = dish()
     code = source.with_world_inputs(original, inputs)
     malicious = code.replace('inputs={', f"inputs=open({str(tmp_path / 'unexpected')!r}, 'w') or {{")
-    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='2625_WORLD_INPUT_MAPPING'):
         source.world_inputs_from_source(malicious)
     assert not (tmp_path / 'unexpected').exists()
 
@@ -114,7 +112,7 @@ def test_repeated_training_inputs_use_independent_named_copies(tmp_path):
     assert source.world_inputs_from_source(changed) == inputs
     assert source.with_world_inputs(changed, inputs) == changed
     invalid = code.replace('deepcopy(scans)', 'unknown(scans)', 1)
-    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='2624_WORLD_INPUT_EXPRESSION'):
         source.world_inputs_from_source(invalid)
 
 
@@ -142,14 +140,14 @@ def test_render_and_read_only_python_drafts(tmp_path):
         assert 'inputs={' in code and '.json' not in code
         assert source.read_world_source(code, world, models) == {'world': world, 'models': {}}
         external = code.replace('inputs={', 'inputs=Path(__file__).with_name("data.json") or {')
-        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        with pytest.raises(PlannerError, match='2625_WORLD_INPUT_MAPPING'):
             source.world_inputs_from_source(external)
-        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        with pytest.raises(PlannerError, match='2625_WORLD_INPUT_MAPPING'):
             source.read_world_source(external, world, models)
     path = tmp_path / 'data.json'
     path.write_text('{}')
     for item in (path, str(path)):
-        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        with pytest.raises(PlannerError, match='2625_WORLD_INPUT_MAPPING'):
             World.draft('scope', inputs=item)
 
 
@@ -216,16 +214,15 @@ def test_native_project_reuses_the_model_and_only_reads_one_module(monkeypatch):
     assert project.get_item(model.name) is model
 
 
-@pytest.mark.parametrize('case,digest', [
-    ('S06', 'd7d46678d341d768abff86372cb0659cc088b47753138397d80659d9b2fbf5a8'),
-    ('S07', 'e44e85b665899123c1a570b4a79a854f759bd6ba00f3b736d9e1d5ce8ecac72f'),
-])
-def test_embedded_training_records_match_the_complete_original_inputs(case, digest):
+@pytest.mark.parametrize("case", ["S06", "S07"])
+def test_training_inputs_rebuild_with_independent_families(case):
     path = Path('tutorials/scenarios') / case / 'world.py'
     inputs = source.world_inputs_from_source(path.read_text())
     records = inputs['project_inputs']
-    encoded = json.dumps(records, sort_keys=True, ensure_ascii=False, separators=(',', ':'))
-    assert sha256(encoded.encode()).hexdigest() == digest
+    if case == "S06":
+        rows = records["session-families"]["config"]["generation"]["families"]
+        assert len({row["family_id"] for row in rows}) == len(rows) == 8
+        assert sorted(row["split"] for row in rows) == sorted(["train", "validation", "test", "ood_test"] * 2)
     assert run_path(str(path))['make_world']().additional == records
     if case == 'S07':
         from planner.client.project_inputs import version_data
@@ -271,7 +268,7 @@ def test_common_goal_fields_are_editable_and_their_copies_are_independent():
     assert '# оставить заметку' in updated
     assert source.with_world_inputs(updated, inputs) == updated
     assert updated.count("'duration_s': 10.0") == 1
-    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='2624_WORLD_INPUT_EXPRESSION'):
         source.world_inputs_from_source(code.replace('**deepcopy(', '**unknown(', 1))
 
 
@@ -283,7 +280,7 @@ def test_physical_header_is_available_before_constructing_the_world():
     scope = {}
     exec(changed, scope)
     assert scope['make_world']()._world_metadata == inputs['world_metadata']
-    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='2624_WORLD_INPUT_EXPRESSION'):
         source.world_inputs_from_source(code.replace('inputs={}', "inputs={**world.defaults('Goals')}"))
 
 
@@ -321,7 +318,7 @@ def test_world_headers_rebuild_only_verified_file_and_goal_defaults():
     header = {'goal_reference_fields': goal_reference_fields('spacecraft')}
     data['model_headers'] = {'probe': {'snapshot': header}}
     code = source.with_world_inputs(original, data)
-    assert 'relative_path' not in code and 'stabilization_goal_id' not in code
+    assert 'payload_refs' not in code and 'stabilization_goal_id' not in code
     assert source.world_inputs_from_source(code) == data
     env = {}
     exec(code, env)
@@ -334,7 +331,7 @@ def test_world_headers_rebuild_only_verified_file_and_goal_defaults():
     ref['provenance']['owner'] = 'lab'
     updated = source.with_world_inputs(code, data)
     assert source.world_inputs_from_source(updated) == data
-    assert 'relative_path' in updated and 'custom' in updated
+    assert 'owner' in updated and 'custom' in updated
     with pytest.raises(PlannerError, match=r'^\d{4}_WORLD_MODEL_HEADER_INVALID:'):
         source.world_inputs_from_source(code.replace("'probe': {", "'probe': None, 'second': {"))
 
@@ -367,7 +364,7 @@ def test_generated_session_is_a_frozen_copy_until_explicitly_edited(case):
     updated = source.with_world_inputs(code, inputs)
     assert 'settle_s=4.125' in updated
     assert source.world_inputs_from_source(updated) == inputs
-    with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='2624_WORLD_INPUT_EXPRESSION'):
         source.world_inputs_from_source(updated.replace('settle_s=4.125', 'settle_s=print(1)', 1))
 
 

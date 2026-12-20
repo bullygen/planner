@@ -20,11 +20,11 @@ def main(owner):
     if options[:1] == ['--']:
         options = options[1:]
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
-        raise SystemExit('Run this local verification through python3 scripts/local_check.py -- ...')
+        raise SystemExit('2480_CHECK_GUARD_REQUIRED: Run this local verification through python3 scripts/local_check.py -- ...')
     suite = 'tests/' + owner
     selected = [option for option in options if option.startswith('tests/')]
     if any(not (value.split('::')[0] == suite or value.split('::')[0].startswith(suite + '/')) for value in selected):
-        parser.error('A suite routine cannot select tests owned by the other package')
+        parser.error('2515_CHECK_TEST_OWNER: A suite routine cannot select tests owned by the other package')
     dependency = None
     if owner == 'app' or args.mode == 'installed':
         probe = subprocess.run([sys.executable, '-I', '-c',
@@ -35,7 +35,7 @@ def main(owner):
              cwd=ROOT, check=True, capture_output=True, text=True)
         dependency = json.loads(probe.stdout)
         if Path(dependency['package']).resolve().is_relative_to(ROOT / 'src'):
-            raise SystemExit('Use an installed planner wheel, not checkout/editable planner')
+            raise SystemExit('2483_CHECK_IMPORT_SOURCE: Use an installed planner wheel, not checkout/editable planner')
     environment = dict(os.environ)
     environment.pop('PYTHONPATH', None)
     location = app_source() if owner == 'app' and args.mode == 'source' else nullcontext('src')

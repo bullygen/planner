@@ -11,11 +11,13 @@ from copy import deepcopy
 import numpy as np
 
 from planner.runtime.engines.implementation import engine_spec
+from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.ports.schema import packaged_validator, validate_science_data
 from planner.physics.instrumentation.temporal_measurement import piecewise_exposure_mean
 from planner.physics.instrumentation.temporal_measurement import white_noise_mean_sigma
 from planner.plugins.science.spacecraft.solar_events import solar_dataset
+from planner.plugins.science.spacecraft import measured_value
 from planner.plugins.science.spacecraft.solar_events import validate_solar_data
 from planner.plugins.science.spacecraft.spacecraft import SingleDishObservationEngine
 from planner.plugins.science.spacecraft.coverage.delivery import delivery_receipt
@@ -25,10 +27,6 @@ from planner.plugins.science.spacecraft.coverage.masks import union
 from planner.ports.execution.measurements import measured_engine_method
 from planner.ports.runtime_budget import memory_budget_bytes
 from planner.storage.local_project_store import digest
-
-
-def observer_schema():
-    return packaged_validator(__package__, 'solar-observer-1.0').schema
 
 
 def configuration(snapshot):
@@ -45,21 +43,11 @@ def configuration(snapshot):
     return config, registry
 
 
-def _value(registry, name, unit, unknown):
-    try:
-        return registry.get(name).require_value(unit)
-    except PlannerError as error:
-        if error.code not in ('0856_PARAMETER_NOT_FOUND', '0868_PARAMETER_VALUE_UNKNOWN', '0865_PARAMETER_SOURCE_UNKNOWN'):
-            raise
-        unknown.append({'parameter_id': name, 'reason': error.code})
-        return None
-
-
 class SolarObservationEngine(SingleDishObservationEngine):
     """Scalar calibrated-unit model with an explicit source, noise and receiver."""
 
-    IMPLEMENTATION_FILES = SingleDishObservationEngine.IMPLEMENTATION_FILES | {
-        'schema_validation': '../../../ports/schema.py',
+    IMPLEMENTATION_FILES = {
+        'schema_validation': '../../../ports/schema.py', 'measured_values': '__init__.py',
         'schema': 'schemas/solar-observer-1.0.json', 'data_schema': 'schemas/solar-event-observations-1.0.json',
         'solar_data': 'solar_events.py', 'mean': '../../../physics/instrumentation/temporal_measurement.py',
         'parameters': '../../parameters.py', 'parameter_schema': '../../parameter-registry-1.0.schema.json',
@@ -96,20 +84,18 @@ class SolarObservationEngine(SingleDishObservationEngine):
         if self.control_check is not None:
             self.control_check()
         unknown = []
-        segments = [(row['start_s'], row['end_s'], _value(registry, row['value_parameter'], context['measurement_unit'], unknown))
+        segments = [(row['start_s'], row['end_s'], measured_value(registry, row['value_parameter'], context['measurement_unit'], unknown))
                     for row in sorted(model['signal_segments'], key=lambda row: row['start_s'])]
         # Validate all source intervals, including those outside the sampled window.
         piecewise_exposure_mean([], segments, control_check=self.control_check)
         starts, ends = [row[0] for row in segments], [row[1] for row in segments]
-        sigma_ref = _value(registry, model['noise_sigma_parameter'], context['measurement_unit'], unknown)
-        reference = _value(registry, model['noise_reference_exposure_parameter'], 's', unknown)
+        sigma_ref = measured_value(registry, model['noise_sigma_parameter'], context['measurement_unit'], unknown)
+        reference = measured_value(registry, model['noise_reference_exposure_parameter'], 's', unknown)
         if sigma_ref is not None and sigma_ref < 0 or reference is not None and reference <= 0:
             raise PlannerError('SOLAR_OBSERVER_INVALID', 'Noise sigma неотрицательна, reference exposure положительна')
-        exposure = super().generate(execution, seed=seed)
-        actions = {action.name: action for action in execution.executed_actions}
-        goals = {goal.name: goal for goal in execution.schedule.goals.get_items()}
+        plan_hash = schedule_hash(execution.schedule)
         measurements, diagnostics, acquired = [], [], {}
-        source = 'execution:' + execution.name + ':' + exposure.schedule_hash
+        source = 'execution:' + execution.name + ':' + plan_hash
         eligible = set(self.exposure_actions(execution.schedule))
         selected = [action.name for action in execution.schedule.actions if action.name in eligible
                     and action.target_id == model['target_id'] and model['band'] in action.parameters.get('bands', [])]
@@ -119,17 +105,16 @@ class SolarObservationEngine(SingleDishObservationEngine):
             if model['disk_geometry']['instrument_id']!=context['instrument_id']:
                 raise PlannerError('SOLAR_MOUNT_REQUIRED','Геометрия должна принадлежать выбранному солнечному прибору')
             disk = SolarDiskTrace(execution,model['disk_geometry'])
-        for row in exposure.records:
+        for action, goal, by_band, *_ in self._exposures(execution):
             if self.control_check is not None:
                 self.control_check()
-            action = actions[row['observation_id']]
-            bands = [band for band in row['bands'] if band['band'] == model['band']]
+            bands = [band for band in by_band if band['band'] == model['band']]
             if action.target_id != model['target_id'] or not bands:
                 continue
             intervals = union(bands[0]['intervals_s'])
             seconds = duration(intervals)
-            usable = seconds > 0 and (goals[action.goal_id].parameters.get('partial_science_allowed', False)
-                                     or seconds >= goals[action.goal_id].duration_s)
+            usable = seconds > 0 and (goal.parameters.get('partial_science_allowed', False)
+                                     or seconds >= goal.duration_s)
             if disk is not None and context['instrument_id'] not in action.parameters.get('instrument_ids',[]):
                 raise PlannerError('SOLAR_MOUNT_REQUIRED','Экспозиция должна принадлежать заявленному датчику')
             geometry = disk.assessment(intervals) if disk is not None else None
@@ -166,7 +151,7 @@ class SolarObservationEngine(SingleDishObservationEngine):
         saved_context['observation_history_complete'] = (context['observation_history_complete'] and execution.success
             and all(row.get('disk_visibility',{}).get('status')!='UNKNOWN' for row in diagnostics))
         dataset = solar_dataset(scene, context=saved_context, measurements=measurements,
-            schedule_hash=exposure.schedule_hash, source_ref=model['source_ref'], source_kind='synthetic')
+            schedule_hash=plan_hash, source_ref=model['source_ref'], source_kind='synthetic')
         dataset.name = 'solar-data-' + execution.name
         dataset.fidelity = 'synthetic_scalar_lightcurve'
         usable = assessment(execution.schedule, selected, acquired)

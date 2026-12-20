@@ -30,7 +30,7 @@ def build_source_metadata(root, *, declared_commit=None):
     root = Path(root).resolve()
     declared = declared_commit if declared_commit is not None else os.environ.get('APS_BUILD_GIT_COMMIT', '')
     if declared and not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', declared):
-        raise ValueError('APS_BUILD_GIT_COMMIT должен содержать полный Git commit')
+        raise ValueError('2286_BUILD_COMMIT_INVALID: APS_BUILD_GIT_COMMIT должен содержать полный Git commit')
     tree_hash = source_tree_hash(root)
     value = {'schema': 'aps-build-source-1.0', 'origin': 'unversioned', 'git_commit': None,
              'git_dirty': None, 'source_tree_sha256': tree_hash}
@@ -41,9 +41,9 @@ def build_source_metadata(root, *, declared_commit=None):
                                            stderr=subprocess.PIPE, timeout=10).strip()
         commit = git('rev-parse', '--verify', 'HEAD')
         if not re.fullmatch(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', commit):
-            raise ValueError('Git вернул некорректный commit')
+            raise ValueError('2286_BUILD_COMMIT_INVALID: Git вернул некорректный commit')
         if declared and declared != commit:
-            raise ValueError('APS_BUILD_GIT_COMMIT не совпадает с checkout HEAD')
+            raise ValueError('2449_BUILD_COMMIT_MISMATCH: APS_BUILD_GIT_COMMIT не совпадает с checkout HEAD')
         value.update(origin='checkout', git_commit=commit,
                      git_dirty=bool(git('status', '--porcelain', '--untracked-files=normal')))
     elif declared:

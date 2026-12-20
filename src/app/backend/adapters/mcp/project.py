@@ -41,7 +41,7 @@ def register(app, tool, principal, invoke, check_paths):
         try:
             data = content.encode() if encoding == 'utf8' else base64.b64decode(content, validate=True)
         except (ValueError, binascii.Error):
-            raise PlannerError('INPUT_INVALID', 'Проверьте кодировку файла') from None
+            raise PlannerError('FILE_ENCODING_INVALID', 'Проверьте кодировку файла') from None
         upload = uploads.InputUpload(projects, who['project_id'], who['user_id'], None, len(data), media_type,
                                      filename, replace_sha256=replace_sha256)
         try:
@@ -90,7 +90,7 @@ def register(app, tool, principal, invoke, check_paths):
         values = data['catalogue'] if section in ('operations', 'types') else data
         group = values.get(section)
         if group is None or name is not None and (not isinstance(group, dict) or name not in group):
-            raise PlannerError('INPUT_INVALID', 'Проверьте раздел или имя в каталоге')
+            raise PlannerError('CATALOGUE_ENTRY_INVALID', 'Проверьте раздел или имя в каталоге')
         return paged(group if name is None else group[name], offset, limit)
 
     @tool()

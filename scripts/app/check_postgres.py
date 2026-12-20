@@ -28,7 +28,8 @@ def main():
     prefix = args.distribution.resolve()
     binary = prefix / 'usr/lib/postgresql/16/bin'
     group = Path('/proc/self/cgroup').read_text()
-    assert 'aps-local-check-' in group, 'Run through scripts/local_check.py'
+    if 'aps-local-check-' not in group:
+        raise SystemExit('2480_CHECK_GUARD_REQUIRED: Run through scripts/local_check.py')
     env = dict(os.environ, LD_LIBRARY_PATH=str(prefix / 'usr/lib/x86_64-linux-gnu'))
     with tempfile.TemporaryDirectory(prefix='aps-postgres-') as temporary:
         temporary = Path(temporary)
@@ -52,7 +53,8 @@ def main():
             subprocess.run([str(binary / 'pg_ctl'), '-D', str(data), '-l', str(output / 'postgres.log'),
                             '-w', '-t', '10', 'start'], env=env, check=True)
             pid = int((data / 'postmaster.pid').read_text().splitlines()[0])
-            assert Path(f'/proc/{pid}/cgroup').read_text() == group, 'PostgreSQL escaped the bounded check'
+            if Path(f'/proc/{pid}/cgroup').read_text() != group:
+                raise RuntimeError('2650_CHECK_POSTGRES_CGROUP: PostgreSQL escaped the bounded check')
             version = subprocess.check_output([str(binary / 'postgres'), '--version'], env=env, text=True).strip()
             env['APS_TEST_DATABASE_URL'] = 'postgresql+psycopg://' + getpass.getuser() + '@/postgres?' + urlencode({'host': str(socket)})
             print(version, flush=True)

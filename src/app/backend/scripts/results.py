@@ -36,7 +36,8 @@ def _description(value):
         status = value.get('status') if isinstance(value, dict) else value.status
         return {'INFEASIBLE': 'Расписание с нарушениями', 'FEASIBLE': 'Допустимое расписание',
                 'DRAFT': 'Черновик расписания'}.get(status, 'Расписание')
-    return {'TwinRunResult': 'Исполнение модели L3', 'PlanEvaluation': 'Оценка расписания'}.get(kind, 'Весь результат')
+    return {'TwinRunResult': 'Исполнение модели L3', 'PlanEvaluation': 'Оценка расписания',
+            'SyntheticDataset': 'Синтетические измерения', 'ScienceEvaluation': 'Научная оценка L4'}.get(kind, 'Весь результат')
 
 
 def choices(project, publications, result, operation):

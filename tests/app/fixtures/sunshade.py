@@ -14,7 +14,6 @@ def paired_project(projects, owner):
         assert accepted['status'] == 'accepted', accepted
         revision = accepted['revision']
     graph = {'type': 'PipelineDefinition', 'name': 'two-worlds',
-             'profile': {'type': 'EngineProfile', 'name': 'comparison'},
              'steps': {'program': {'operation': 'prepare', 'obj': '@world', 'attributes': {}, 'after': []},
                        'baseline': {'operation': 'prepare', 'obj': '@reference', 'attributes': {}, 'after': ['program']}}}
     accepted = projects.configure(identifier, 'work', owner, base_revision=revision, entity=graph,

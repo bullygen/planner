@@ -22,7 +22,7 @@ from planner.plugins.training.graph_transformer.data.batches.production import (
 )
 
 from planner.plugins.training.graph_transformer.environment.teachers import prepare_teacher
-from tests.fixtures.dataset import LaboratoryDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 
 class ReadyTeacher:
@@ -77,7 +77,7 @@ def test_msb_teacher_uses_plugin_and_keeps_all_restarts_without_l3(teacher_fixtu
     assert [row['seed'] for row in plans] == [42, 43, 44]
     assert len(data.engine.calls) == 3
     assert {row['generator_id'] for row in plans} == {'REFERENCE_SOLVER'}
-    assert all(row['generator']['plugin_id'] == 'fixture-scheduler' for row in plans)
+    assert all(row['generator']['name'] == 'fixture-scheduler' for row in plans)
     assert [row['generator_parameters']['restart'] for row in plans] == [0, 1, 2]
     assert all(row['label_scope'] == 'structural_only' for row in plans)
     assert all('gds' not in row['generator_parameters'] for row in plans)
@@ -98,14 +98,14 @@ def test_resume_reuses_only_same_teacher_and_immutable_input(teacher_fixture, mo
     assert len(data.engine.calls) == 2
     if change == 'engine_version': data.engine.spec.plugin_version = '2'
     elif change == 'engine_input': data.engine.variant = 'second'
-    elif change == 'adapter_version': monkeypatch.setattr(LaboratoryDomain, 'VERSION', '2')
-    elif change == 'adapter_input': monkeypatch.setattr(LaboratoryDomain, 'provenance_inputs', lambda self: {'setting': 2}, raising=False)
+    elif change == 'adapter_version': monkeypatch.setattr(FixtureTrainingDomain, 'VERSION', '2')
+    elif change == 'adapter_input': monkeypatch.setattr(FixtureTrainingDomain, 'provenance_inputs', lambda self: {'setting': 2}, raising=False)
     elif change == 'adapter_parameters':
-        original = LaboratoryDomain.teacher
+        original = FixtureTrainingDomain.teacher
         def changed(self, *args, **kwargs):
             item = original(self, *args, **kwargs)
             return replace(item, parameters={**item.parameters, 'custom_iterations': 19})
-        monkeypatch.setattr(LaboratoryDomain, 'teacher', changed)
+        monkeypatch.setattr(FixtureTrainingDomain, 'teacher', changed)
     else:
         altered = deepcopy(data.record)
         altered['sampled_parameters'] = [{'path': ['fixture'], 'value': 19}]
@@ -119,7 +119,7 @@ def test_resume_reuses_only_same_teacher_and_immutable_input(teacher_fixture, mo
 @pytest.mark.parametrize('damage', ['physical_input', 'seed', 'scope', 'generator', 'parameters', 'engine_kind', 'engine_snapshot'])
 def test_bad_adapter_contract_is_rejected_before_solver(teacher_fixture, monkeypatch, damage):
     data = teacher_fixture
-    original = LaboratoryDomain.teacher
+    original = FixtureTrainingDomain.teacher
     def bad(self, planner, intent, **kwargs):
         result = original(self, planner, intent, **kwargs)
         if damage == 'physical_input': result.intent.snapshot.config['initial_temperature_k'] += 1
@@ -130,7 +130,7 @@ def test_bad_adapter_contract_is_rejected_before_solver(teacher_fixture, monkeyp
         elif damage == 'engine_kind': result.engine.spec.kind = 'twin'
         else: result.engine.spec.domains = ['other']
         return result
-    monkeypatch.setattr(LaboratoryDomain, 'teacher', bad)
+    monkeypatch.setattr(FixtureTrainingDomain, 'teacher', bad)
     before = deepcopy(data.intent.to_dict())
     with pytest.raises(PlannerError, match='TEACHER_CONTRACT_INVALID'):
         solve_teacher(data.planner, data.instances(), restarts=2)
@@ -188,12 +188,12 @@ def test_builtin_teacher_owns_gds_seed_handling_and_passes_requested_mode(teache
 def test_custom_checker_handles_restore_and_perturbation_and_old_labels_are_dropped(teacher_fixture, monkeypatch):
     data = teacher_fixture
     teachers = solve_teacher(data.planner, data.instances(), restarts=2)
-    original_check = LaboratoryDomain.check_plan
+    original_check = FixtureTrainingDomain.check_plan
     seen = []
     def check(self, planner, schedule):
         seen.append(schedule.to_dict())
         return original_check(self, planner, schedule)
-    monkeypatch.setattr(LaboratoryDomain, 'check_plan', check)
+    monkeypatch.setattr(FixtureTrainingDomain, 'check_plan', check)
     rows = list(iter_records(data.planner, by_role(teachers, 'plans-index')))
     label = publish_json(data.planner, 'old-label', {'simulation_success': True})
     for row in rows:
@@ -238,7 +238,7 @@ def test_aggregation_uses_same_registered_teacher_and_preserves_metadata(teacher
     assert len(data.engine.calls) == 1 and len(plans) == (1 if ood else 2)
     record = plans[0]
     assert record['generator_id'] == 'REFERENCE_SOLVER'
-    assert record['generator']['plugin_id'] == 'fixture-scheduler'
+    assert record['generator']['name'] == 'fixture-scheduler'
     assert record['teacher_provenance']['engine_inputs'] == {'variant': 'first'}
     assert record['generator_parameters'] == {'physical_checks': False, 'restart': 0}
     if not ood:
@@ -259,7 +259,7 @@ def test_perturbations_of_physical_teacher_use_the_selected_twin(teacher_fixture
 
     def check(schedule, *, twin, revalidate_block_configuration=False):
         checks.append(twin)
-        return LaboratoryDomain().check_plan(data.planner, schedule)
+        return FixtureTrainingDomain().check_plan(data.planner, schedule)
 
     monkeypatch.setattr(data.engine, 'check', check)
     changed = perturb_plans(data.planner, teachers, per_plan=1, seed=2, move_slots=1)

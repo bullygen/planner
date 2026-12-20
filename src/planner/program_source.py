@@ -3,15 +3,13 @@
 from planner.errors import PlannerError
 
 
-def program_section(name, inputs, *, region=None, profile=None, graph_metadata=None):
+def program_section(name, inputs, *, region=None, graph_metadata=None):
     """Describe the executable function independently of project preparation."""
     names = {'world': inputs} if isinstance(inputs, str) else inputs
     bindings = {alias: {'entity': target} for alias, target in names.items()}
     program = {'symbol': 'main.py:run_experiment', 'projection': 'regions',
                'planner_parameter': 'planner', 'project_parameter': 'project',
                'graph_name': name, 'inputs': bindings}
-    if profile is not None:
-        program['profile'] = profile
     if graph_metadata is not None:
         program['graph_metadata'] = graph_metadata
     if region is not None:
@@ -21,7 +19,7 @@ def program_section(name, inputs, *, region=None, profile=None, graph_metadata=N
 
 def project_program(name, *, inputs, region=None, world=False, observations=None,
                     generator=None, parameters=None, analysis=None, worlds=None,
-                    dependencies=None, profile=None, graph_metadata=None):
+                    dependencies=None, graph_metadata=None):
     """Connect run_experiment(planner, project) to the board.
 
     A single world can be given by name. For multiple inputs, map each Python
@@ -30,7 +28,7 @@ def project_program(name, *, inputs, region=None, world=False, observations=None
     reads named results and returns a JSON report. Assign the result to PROJECT_CODE
     in main.py. Use worlds=True for world.py or map input aliases to module names.
     """
-    program = program_section(name, inputs, region=region, profile=profile, graph_metadata=graph_metadata)
+    program = program_section(name, inputs, region=region, graph_metadata=graph_metadata)
     sections = {'project': {'symbol': 'main.py:make_project', 'projection': 'snapshot',
                             'versions': 'INPUT_VERSIONS'}, 'program': program}
     if world:
@@ -69,7 +67,7 @@ def _invalid(message):
     raise PlannerError('PROJECT_MANIFEST_CONFLICT', message)
 
 
-def experiment_options(name='experiment', *, profile=None, graph_metadata=None, dependencies=None, worlds=None):
+def experiment_options(name='experiment', *, graph_metadata=None, dependencies=None, worlds=None):
     if not isinstance(name, str) or not name.strip():
         _invalid('Укажите имя вычисления в @experiment')
     if dependencies is not None and (not isinstance(dependencies, list) or not all(
@@ -80,7 +78,7 @@ def experiment_options(name='experiment', *, profile=None, graph_metadata=None, 
     if worlds is not None and (not isinstance(worlds, dict) or not all(
             isinstance(stem, str) and stem.isidentifier() and stem != 'main' for stem in worlds.values())):
         _invalid('Укажите имена модулей мира в worlds')
-    return dict(name=name, profile=profile, graph_metadata=graph_metadata, dependencies=dependencies, worlds=worlds)
+    return dict(name=name, graph_metadata=graph_metadata, dependencies=dependencies, worlds=worlds)
 
 
 def experiment(name='experiment', **options):

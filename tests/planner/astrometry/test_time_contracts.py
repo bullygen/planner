@@ -14,7 +14,7 @@ from planner.physics.astrometry.geometry import times
 from planner.physics.astrometry.geometry import times_array
 from planner.physics.spacecraft.orbits import OrbitTable
 from planner.physics.astrometry.time import utc_time
-from planner.ports.simulator import SimulationStatus
+from soap_adapter.contracts import SimulationStatus
 from planner.plugins.scheduler.antenna.antenna_events import antenna_event_offset
 from planner.physics.astrometry.time import datetime_compatible_offset
 

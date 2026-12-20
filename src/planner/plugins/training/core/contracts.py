@@ -77,10 +77,10 @@ def _validate_training(subject, attributes, context):
     engine = selected_trainer(context, subject, module)
     if subject.snapshot.domain not in engine.spec.domains:
         raise PlannerError('2208_ENGINE_DOMAIN_MISMATCH', 'Модуль не поддерживает эту задачу',
-                           kind='training', plugin_id=engine.spec.plugin_id, snapshot=subject.snapshot.domain)
+                           kind='training', plugin_id=engine.spec.name, snapshot=subject.snapshot.domain)
     schema = engine.spec.capabilities.get('parameters_schema')
     if schema is not None:
-        settings = module_settings(subject.snapshot, engine.spec.plugin_id, attributes.get('parameters') or {})
+        settings = module_settings(subject.snapshot, engine.spec.name, attributes.get('parameters') or {})
         _parameters(schema, settings)
 
 
@@ -109,14 +109,14 @@ def operation_contracts(*, provider_id='asc-mission-planner', provider_version=_
                 request_validator=_validate_training,
                 parameter_variants={'DatasetManifest': object_schema({'configuration': mapping}, required=('configuration',))}),
         declare('register_model', TrainingRun, ModelRegistryEntry,
-                {'benchmark': reference, 'benchmarks': array}),
+                {'benchmarks': array}),
         declare('propose', ExperimentIntent, (PlanEvaluation, OptimizationResult, ScheduleCandidate, DataProduct),
                 {'request': mapping, 'model_entry': reference, 'training_run': reference, 'configuration': mapping, 'sandbox': _BOOL}),
         declare('benchmark', (TrainingRun, ModelRegistryEntry), BenchmarkRun,
                 {'dataset': reference, 'configuration': mapping}, ('dataset', 'configuration')),
         declare('promote_model', ModelRegistryEntry, ModelRegistryEntry,
                 {'state': {'enum': ['VALIDATED', 'REJECTED', 'PRODUCTION', 'RETIRED']},
-                 'benchmark': reference, 'benchmarks': array}, ('state',)),
+                 'benchmarks': array}, ('state',)),
         declare('collect_model_plans', TrainingInstances, TeacherPlans,
                 {'models': array, 'configuration': mapping}, ('models', 'configuration')),
         declare('merge_datasets', DatasetManifest, DatasetManifest, {'delta': reference}, ('delta',)),

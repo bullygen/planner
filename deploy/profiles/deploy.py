@@ -67,46 +67,45 @@ def host_name(value):
     формата с HTTP adapter проверяется общими примерами в тестах поставки.
     """
     if not isinstance(value, str) or not value or '%' in value:
-        raise ValueError("Нужно конкретное имя/IP без URL, порта или wildcard")
+        raise ValueError("2332_DEPLOY_HOST_INVALID: Нужно конкретное имя/IP без URL, порта или wildcard")
     if ':' in value:
         address = value[1:-1] if value.startswith('[') and value.endswith(']') else value
         return f'[{ipaddress.IPv6Address(address)}]'
     if len(value) > 253 or not re.fullmatch(r'[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_.])?', value):
-        raise ValueError("Нужно конкретное ASCII имя/IP")
+        raise ValueError("2332_DEPLOY_HOST_INVALID: Нужно конкретное ASCII имя/IP")
     normalized = value.lower().removesuffix('.')
     if any(not part or len(part) > 63 or part.startswith('-') or part.endswith('-')
            for part in normalized.split('.')):
-        raise ValueError("Некорректное имя host")
+        raise ValueError("2332_DEPLOY_HOST_INVALID: Некорректное имя host")
     return normalized
 
 
 def validate_repository_url(value):
     """Две SSH формы Git; не принимать пустой host/path или остаток после URL."""
-    message = "repository_url: нужен SSH URL исходного репозитория без пароля"
-    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value):
-        raise ValueError(message)
     try:
+        if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in value):
+            raise ValueError
         if value.startswith('ssh://'):
             parsed = urlsplit(value)
             host_name(parsed.hostname)
             if (parsed.password is not None or parsed.query or parsed.fragment or parsed.netloc.endswith(':')
                     or parsed.port is not None and not 1 <= parsed.port <= 65535):
-                raise ValueError(message)
+                raise ValueError
             username, path = parsed.username, parsed.path
         else:
             if '://' in value:
-                raise ValueError(message)
+                raise ValueError
             match = re.fullmatch(r'(?:(?P<user>[A-Za-z0-9_.-]+)@)?(?P<host>\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9_.-]+):(?P<path>.+)', value)
             if not match:
-                raise ValueError(message)
+                raise ValueError
             host_name(match['host'])
             username, path = match['user'], match['path']
         if username is not None and not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*', username):
-            raise ValueError(message)
+            raise ValueError
         if not re.fullmatch(r'[A-Za-z0-9_./~+-]+', path) or not path.strip('/'):
-            raise ValueError(message)
+            raise ValueError
     except ValueError:
-        raise ValueError(message) from None
+        raise ValueError("2338_DEPLOY_REPOSITORY_URL: repository_url: нужен SSH URL исходного репозитория без пароля") from None
 
 
 def validate(config):
@@ -116,42 +115,42 @@ def validate(config):
     fields = {*required, *paths, "bind_address", "port", "allow_insecure_lan", "soap", "build_jobs", "job_limits"}
     fields.update(role + suffix for role in ("worker", "trainer", "web", "build") for suffix in ("_cpus", "_memory"))
     if not isinstance(config, dict) or any(not isinstance(key, str) for key in config):
-        raise ValueError("Конфигурация сервера должна быть JSON object")
+        raise ValueError("2327_DEPLOY_CONFIG_OBJECT: Конфигурация сервера должна быть JSON object")
     if set(config) - fields:
-        raise ValueError("Неизвестные поля конфигурации: " + ", ".join(sorted(set(config) - fields)))
+        raise ValueError("2326_DEPLOY_CONFIG_FIELD: Неизвестные поля конфигурации: " + ", ".join(sorted(set(config) - fields)))
     config = dict(config)
     if any(not config.get(key) for key in required):
-        raise ValueError("Заполните repository_url, branch, deploy_key, known_hosts, install_root, allowed_hosts")
+        raise ValueError("2328_DEPLOY_CONFIG_REQUIRED: Заполните repository_url, branch, deploy_key, known_hosts, install_root, allowed_hosts")
     validate_repository_url(config["repository_url"])
     branch = config["branch"]
     if (not isinstance(branch, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", branch)
             or ".." in branch or branch.endswith('.') or branch == 'HEAD'
             or any(not part or part.startswith('.') or part.endswith('.lock') for part in branch.split('/'))):
-        raise ValueError("Некорректное имя branch")
+        raise ValueError("2324_DEPLOY_BRANCH_INVALID: Некорректное имя branch")
     for key in paths:
         value = config.get(key)
         if value is None or value == '':
             continue
         if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"Путь {key} должен быть непустой строкой")
+            raise ValueError(f"2336_DEPLOY_PATH_REQUIRED: Путь {key} должен быть непустой строкой")
         if any(ord(c) < 32 or ord(c) == 127 or c in '\\"%:,' for c in value):
-            raise ValueError(f"Путь {key} содержит неподдерживаемый символ")
+            raise ValueError(f"2335_DEPLOY_PATH_CHARACTER: Путь {key} содержит неподдерживаемый символ")
         try:
             path = Path(value).expanduser().resolve()
-        except (OSError, RuntimeError):
-            raise ValueError(f"Не удалось определить абсолютный путь {key}") from None
+        except (OSError, RuntimeError, ValueError):
+            raise ValueError(f"2337_DEPLOY_PATH_RESOLUTION: Не удалось определить абсолютный путь {key}") from None
         if any(ord(c) < 32 or ord(c) == 127 or c in '\\"%:,' for c in str(path)):
-            raise ValueError(f"Путь {key} содержит неподдерживаемый символ")
+            raise ValueError(f"2335_DEPLOY_PATH_CHARACTER: Путь {key} содержит неподдерживаемый символ")
         config[key] = str(path)
     for key, default in (("allow_insecure_lan", False), ("soap", True)):
         if type(config.get(key, default)) is not bool:
-            raise ValueError(f"{key}: используйте JSON true или false, без кавычек")
+            raise ValueError(f"2322_DEPLOY_BOOLEAN_INVALID: {key}: используйте JSON true или false, без кавычек")
     if bool(config.get("tls_certificate")) != bool(config.get("tls_key")):
-        raise ValueError("Для HTTPS tls_certificate и tls_key задаются вместе")
+        raise ValueError("2343_DEPLOY_TLS_PAIR: Для HTTPS tls_certificate и tls_key задаются вместе")
     if not config.get("allow_insecure_lan", False) and not (config.get("tls_certificate") and config.get("tls_key")):
-        raise ValueError("Для HTTPS нужны tls_certificate и tls_key; HTTP требует явного allow_insecure_lan=true")
+        raise ValueError("2344_DEPLOY_TLS_REQUIRED: Для HTTPS нужны tls_certificate и tls_key; HTTP требует явного allow_insecure_lan=true")
     if type(config.get("port", 8000)) is not int or not 1 <= config.get("port", 8000) <= 65535:
-        raise ValueError("port должен быть целым числом в 1..65535")
+        raise ValueError("2403_SERVICE_PORT_INVALID: port должен быть целым числом в 1..65535")
     bind = config.get('bind_address', '127.0.0.1')
     try:
         if not isinstance(bind, str) or '%' in bind:
@@ -159,26 +158,26 @@ def validate(config):
         address = ipaddress.ip_address(bind[1:-1] if bind.startswith('[') and bind.endswith(']') else bind)
         config['bind_address'] = f'[{address}]' if address.version == 6 else str(address)
     except ValueError:
-        raise ValueError("bind_address: нужен IPv4 или IPv6 адрес без порта и zone ID") from None
+        raise ValueError("2321_DEPLOY_BIND_ADDRESS: bind_address: нужен IPv4 или IPv6 адрес без порта и zone ID") from None
     if not isinstance(config['allowed_hosts'], list) or not config['allowed_hosts']:
-        raise ValueError("allowed_hosts должен быть непустым JSON списком имён/IP")
+        raise ValueError("2320_DEPLOY_ALLOWED_HOSTS: allowed_hosts должен быть непустым JSON списком имён/IP")
     try:
         config['allowed_hosts'] = list(dict.fromkeys(host_name(host) for host in config['allowed_hosts']))
     except ValueError:
-        raise ValueError("allowed_hosts: нужны конкретные ASCII имена/IP без URL, порта или wildcard") from None
+        raise ValueError("2332_DEPLOY_HOST_INVALID: allowed_hosts: нужны конкретные ASCII имена/IP без URL, порта или wildcard") from None
     for role, cpus, memory in (("worker", 4, "8G"), ("trainer", 4, "8G"), ("web", 2, "2G"), ("build", 2, "4G")):
         if type(config.get(role + "_cpus", cpus)) is not int or config.get(role + "_cpus", cpus) < 1:
-            raise ValueError(role + "_cpus должен быть положительным целым числом")
+            raise ValueError(f"2329_DEPLOY_CPUS_INVALID: {role}_cpus должен быть положительным целым числом")
         if not re.fullmatch(r"[1-9][0-9]*[MG]", str(config.get(role + "_memory", memory))):
-            raise ValueError(role + "_memory задаётся строкой с целым числом M/G")
+            raise ValueError(f"2334_DEPLOY_MEMORY_INVALID: {role}_memory задаётся строкой с целым числом M/G")
     if type(config.get("build_jobs", 2)) is not int or not 1 <= config.get("build_jobs", 2) <= config.get("build_cpus", 2):
-        raise ValueError("build_jobs должен быть положительным и не превышать build_cpus")
+        raise ValueError("2325_DEPLOY_BUILD_JOBS: build_jobs должен быть положительным и не превышать build_cpus")
     limits = config.get("job_limits", {})
     allowed = {"wall_time_s", "cpu_time_s", "rss_bytes", "cpu_count", "simulator_calls", "cancel_grace_s"}
     if (not isinstance(limits, dict) or set(limits) - allowed
-            or any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in limits.values())
+            or any(type(v) not in (int, float) or not 0 < v < math.inf for v in limits.values())
             or any(k in limits and int(limits[k]) != limits[k] for k in ("rss_bytes", "cpu_count", "simulator_calls"))):
-        raise ValueError("job_limits содержит неизвестный или неположительный предел")
+        raise ValueError("2333_DEPLOY_JOB_LIMITS: job_limits содержит неизвестный или неположительный предел")
     return config
 
 
@@ -204,12 +203,12 @@ def check_input_files(config):
         keys.append('bootstrap_password_file')
     for key in keys:
         if not config.get(key) or not Path(config[key]).is_file():
-            raise ValueError(f'{key}: нужен существующий читаемый файл')
+            raise ValueError(f'2330_DEPLOY_FILE_MISSING: {key}: нужен существующий читаемый файл')
         try:
             with Path(config[key]).open('rb'):
                 pass
         except OSError:
-            raise ValueError(f'{key}: файл недоступен для чтения') from None
+            raise ValueError(f'2331_DEPLOY_FILE_UNREADABLE: {key}: файл недоступен для чтения') from None
 
 
 def build_resources(config):
@@ -250,7 +249,7 @@ def fetch(config, root):
     command(["podman", "build", *build_resources(config), "--jobs=1", "--pull=missing", "-t", image, setup])
     for key in ("deploy_key", "known_hosts"):
         if not Path(config[key]).is_file():
-            raise ValueError(f"Нет файла {key}")
+            raise ValueError(f"2330_DEPLOY_FILE_MISSING: Нет файла {key}")
     with secret_file(config["deploy_key"]) as key_secret, secret_file(config["known_hosts"], prefix="aps-hostkeys") as host_secret:
         command(["podman", "run", *build_resources(config), "--rm", "--read-only", "--tmpfs", "/tmp", "--security-opt=no-new-privileges",
                  "--secret", f"{key_secret},target=deploy_key,mode=0400",
@@ -261,7 +260,7 @@ def fetch(config, root):
                  image, "python", "/setup/fetch.py"])
     revision = (workspace / "revision.txt").read_text().strip()
     if not re.fullmatch(r"[0-9a-f]{40,64}", revision):
-        raise ValueError("Git не вернул корректный commit")
+        raise ValueError("2286_BUILD_COMMIT_INVALID: Git не вернул корректный commit")
     return workspace / "repository", revision
 
 
@@ -335,7 +334,7 @@ def stop_services():
         state = command(["systemctl", "--user", "show", "--property=ActiveState", "--value",
                          name + ".service"], capture=True)
         if state not in ("inactive", "failed"):
-            raise RuntimeError(f"Остановка {name} не подтверждена: {state!r}; native файлы не изменены")
+            raise RuntimeError(f"2342_DEPLOY_STOP_UNCONFIRMED: Остановка {name} не подтверждена: {state!r}; native файлы не изменены")
 
 
 def unit_directory():
@@ -391,7 +390,7 @@ def initialize(config, images, root):
     password = config.get("bootstrap_password_file")
     if not has_accounts(data):
         if not password or not Path(password).is_file():
-            raise ValueError("Для первой установки укажите bootstrap_password_file с паролем ≥12 символов")
+            raise ValueError("2323_DEPLOY_BOOTSTRAP_PASSWORD: Для первой установки укажите bootstrap_password_file с паролем ≥12 символов")
         with secret_file(password, prefix="aps-bootstrap") as name:
             command([*common, "--secret", f"{name},target=bootstrap_admin_password,uid=10001,gid=10001,mode=0400",
                      images["runtime"], "bootstrap-admin", "--password-file", "/run/secrets/bootstrap_admin_password"])
@@ -414,7 +413,7 @@ def health(*, timeout=60):
         if result.returncode == 0:
             return
         time.sleep(1)
-    raise RuntimeError("Сервис не прошёл локальную health проверку; смотрите journalctl --user -u aps-web")
+    raise RuntimeError("2408_SERVICE_START_TIMEOUT: Сервис не прошёл локальную health проверку; смотрите journalctl --user -u aps-web")
 
 
 def verify_runtime(report, repository, revision, *, planner_tree=None):
@@ -429,7 +428,7 @@ def verify_runtime(report, repository, revision, *, planner_tree=None):
             or revision is not None and planner.get('git_commit') != revision
             or planner_tree is not None and planner.get('source_tree_sha256') != planner_tree or not report.get('docs_checked')
             or report.get('application_source', {}).get('source_sha256') != expected):
-        raise RuntimeError("Runtime image не прошёл проверку установленного приложения")
+        raise RuntimeError("2308_CONTAINER_RUNTIME_CHECK_FAILED: Runtime image не прошёл проверку установленного приложения")
 
 
 def up(config, root):
@@ -477,9 +476,9 @@ def up(config, root):
                          "-v", f"{root / 'data'}:/data:rw,z",
                          '-v', f"{root / 'external/spacecraft/soap_runtime'}:/opt/aps/external/spacecraft/soap_runtime:rw,z",
                          "--entrypoint", "python", images["runtime"], "-c",
-                         "from soap_adapter import SoapSimulator; SoapSimulator(auto_update=False).rollback()"])
+                         "from soap_adapter import SoapSimulator; SoapSimulator().rollback()"])
                 if json.loads(native_status.read_text()).get("active") != old_native:
-                    raise RuntimeError("Native rollback не восстановил исходную установку; службы не запускаются")
+                    raise RuntimeError("2340_DEPLOY_ROLLBACK_FAILED: Native rollback не восстановил исходную установку; службы не запускаются")
             restore_units(old_units)
             if previous:
                 control_services("start")
@@ -491,7 +490,7 @@ def up(config, root):
                 stop_services()
             except BaseException as stop_error:
                 errors.append(stop_error)
-            raise BaseExceptionGroup("Активация и восстановление не завершены; проверьте journalctl и установку перед start", errors)
+            raise BaseExceptionGroup("2339_DEPLOY_RESTORE_FAILED: Активация и восстановление не завершены; проверьте journalctl и установку перед start", errors)
         raise
     print(json.dumps({"status": "started", "revision": revision, "runtime_image": images["runtime"], "data": str(root / "data")}, indent=2))
 
@@ -503,20 +502,24 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        config = validate(json.loads(args.config.read_text()))
+        profile = json.loads(args.config.read_text(encoding='utf-8'))
+    except (OSError, ValueError, RecursionError) as error:
+        parser.error(f'2661_DEPLOY_CONFIG_READ: Проверьте файл {args.config}. {error}')
+    try:
+        config = validate(profile)
         if args.action == 'up':
             check_input_files(config)
-    except (OSError, ValueError) as error:
+    except ValueError as error:
         parser.error(str(error))
     root = Path(config["install_root"])
     if args.action == "render":
         print(unit_text("web", "sha256:" + "0" * 64, config))
         return
     if os.geteuid() == 0:
-        raise SystemExit("Запускайте от выделенного непривилегированного пользователя: требуется rootless Podman")
+        raise SystemExit("2341_DEPLOY_ROOTLESS_REQUIRED: Запускайте от выделенного непривилегированного пользователя: требуется rootless Podman")
     for executable in ("podman", "systemctl"):
         if shutil.which(executable) is None:
-            raise SystemExit(f"На host отсутствует {executable}")
+            raise SystemExit(f"2350_HOST_PROGRAM_MISSING: На host отсутствует {executable}")
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".deploy.lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -529,4 +532,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError) as error:
+        raise SystemExit(f'2660_DEPLOY_COMMAND_FAILED: Проверьте журнал служб. {error}') from None

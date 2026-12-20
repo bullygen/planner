@@ -111,7 +111,7 @@ def test_incomplete_data_never_produce_a_cheap_plan(failure):
 def test_normalization_requires_explicit_valid_physical_scales(spec):
     twin = execution()
     twin.schedule.snapshot.config['resource_margin_normalization'] = spec
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0655_MARGIN_NORMALIZATION_INVALID|1607_UNIT_INCOMPATIBLE|0669_METRIC_VALUE_INVALID'):
         normalization(twin.schedule.snapshot)
 
 

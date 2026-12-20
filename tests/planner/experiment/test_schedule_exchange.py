@@ -111,7 +111,7 @@ def test_foreign_context_locks_and_tampered_files(exchange):
     content = exchange.export_schedule(plan)
     other = plan.clone()
     other.snapshot.config['stations'][0]['settle_s'] += 1
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0174_CALENDAR_SOURCE_INVALID'):
         exchange.import_schedule(other, content)
     for path, value in [
         (['actions', 0, 'start_s'], 120.), (['actions', 1, 'locked'], False),
@@ -126,11 +126,12 @@ def test_foreign_context_locks_and_tampered_files(exchange):
         for key in path[:-1]:
             target = target[key]
         target[path[-1]] = value
-        with pytest.raises(PlannerError):
+        code = '0646_LOCKED_PLAN|2554_CALENDAR_ACTION_FIELDS|0174_CALENDAR_SOURCE_INVALID|2604_SCHEDULE_DOCUMENT_INVALID'
+        with pytest.raises(PlannerError, match=code):
             exchange.import_schedule(plan, json.dumps(doc).encode())
     for bad in [b'[]', b'\xff', b'['*2000, b'{"source":null,' + content[1:],
                 content + b' ' * (4 * 1024**2), content.replace(b'300.0', b'1e9999')]:
-        with pytest.raises(PlannerError):
+        with pytest.raises(PlannerError, match='2604_SCHEDULE_DOCUMENT_INVALID|0559_JSON_INVALID|2605_SCHEDULE_DOCUMENT_LIMIT'):
             exchange.import_schedule(plan, bad)
 
 

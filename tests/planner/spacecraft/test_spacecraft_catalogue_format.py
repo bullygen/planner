@@ -87,7 +87,7 @@ def test_generation_and_export_use_existing_msb_run_task_only():
     assert len(product.data['sources']) == 20
     assert planner.registry.engines == {}
     assert 'generate_science_catalogue' not in planner.describe_operations()
-    assert planner.get_catalogue()['tasks']['export_science_catalogue']['read_only']
+    assert planner.get_catalogue()['public_operations']['export_science_catalogue']['side_effect_class'] == 'read'
 
 
 @pytest.mark.parametrize('kwargs', [{'seed': True}, {'seed': -1}, {'time_quantum_s': float('nan')}, {'time_quantum_s': 10000., 'duration_ranges_s': {'point': [2., 3.]}}, {'calibration_catalogue_ref': ''}])

@@ -3,20 +3,21 @@
 set -eu
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
-[ "$#" -eq 1 ] || fail "Использование на хосте: sh $0 ИМЯ_КОНТЕЙНЕРА"
-[ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ] || fail "Выполните скрипт на хосте Podman."
-podman=$(command -v podman) || fail "На хосте требуется Podman."
+[ "$#" -eq 1 ] || fail "2664_HOST_RELAY_ARGUMENTS: Использование на хосте: sh $0 ИМЯ_КОНТЕЙНЕРА"
+[ ! -e /run/.containerenv ] && [ ! -e /.dockerenv ] || fail "2353_HOST_RELAY_CONTEXT: Выполните скрипт на хосте Podman."
+podman=$(command -v podman) || fail "2350_HOST_PROGRAM_MISSING: На хосте требуется Podman."
 case "$podman" in
-    *[[:cntrl:]]*) fail "Путь к Podman содержит управляющие символы." ;;
+    *[[:cntrl:]]*) fail "2663_HOST_PODMAN_PATH: Путь к Podman содержит управляющие символы." ;;
     /*) ;;
-    *) fail "Нужен абсолютный путь к Podman." ;;
+    *) fail "2663_HOST_PODMAN_PATH: Нужен абсолютный путь к Podman." ;;
 esac
 # Quote the path inside systemd's double-quoted argument, then for sed replacement.
 podman_replacement=$(printf '%s' "$podman" | sed 's/["\\]/\\&/g; s/%/%%/g; s/\$/$$/g; s/[\\&|]/\\&/g')
 info=$("$podman" inspect --type container --format '{{.ID}} {{.State.Running}}' -- "$1")
 container_id=${info% *}
-case "$container_id" in *[!0-9a-f]*) fail "Некорректный ID контейнера." ;; esac
-[ "${#container_id}" -eq 64 ] && [ "${info##* }" = true ] || fail "Контейнер должен работать в PPWMS."
+case "$container_id" in *[!0-9a-f]*) fail "2345_HOST_CONTAINER_ID_INVALID: Некорректный ID контейнера." ;; esac
+[ "${#container_id}" -eq 64 ] || fail "2345_HOST_CONTAINER_ID_INVALID: Некорректная длина ID контейнера."
+[ "${info##* }" = true ] || fail "2346_HOST_CONTAINER_STOPPED: Контейнер должен работать в PPWMS."
 "$podman" exec --user 0 "$container_id" /usr/bin/python3 -I -c 'import socket, threading'
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -28,7 +29,7 @@ else
     target=default.target
     ctl() { systemctl --user "$@"; }
     [ "$(loginctl show-user "$(id -un)" --property=Linger --value)" = yes ] ||
-        fail "Для постоянного проброса на хосте требуется loginctl enable-linger $(id -un)."
+        fail "2348_HOST_LINGER_DISABLED: Для постоянного проброса на хосте требуется loginctl enable-linger $(id -un)."
 fi
 ctl show-environment >/dev/null
 name=aps-port-@LISTEN_PORT@
@@ -52,12 +53,12 @@ APS_SERVICE_UNIT
 for unit in "$name.socket" "$name@.service"; do
     file="$directory/$unit"
     if [ -e "$file" ] || [ -L "$file" ]; then
-        [ ! -L "$file" ] && cmp -s "$file" "$stage/$unit" || fail "Конфликт существующей службы: $file"
+        [ ! -L "$file" ] && cmp -s "$file" "$stage/$unit" || fail "2352_HOST_RELAY_CONFIG_CONFLICT: Конфликт существующей службы: $file"
     fi
     lookup=$unit
     [ "$unit" != "$name@.service" ] || lookup="$name@aps-port-check.service"
     fragment=$(ctl show "$lookup" --property=FragmentPath --value)
-    [ -z "$fragment" ] || [ "$fragment" = "$file" ] || fail "Имя $unit уже используется: $fragment"
+    [ -z "$fragment" ] || [ "$fragment" = "$file" ] || fail "2354_HOST_UNIT_CONFLICT: Имя $unit уже используется: $fragment"
 done
 
 started=no
@@ -68,7 +69,7 @@ rollback() {
         if [ "$stage/$unit" -ef "$directory/$unit" ]; then rm -f -- "$directory/$unit"; fi
     done
     ctl daemon-reload
-    fail "Проброс @ENDPOINT@ не включён. Проверьте владельца порта и журнал $name.socket."
+    fail "2351_HOST_RELAY_COMMAND_FAILED: Проброс @ENDPOINT@ не включён. Проверьте владельца порта и журнал $name.socket."
 }
 trap rollback HUP INT TERM
 for unit in "$name@.service" "$name.socket"; do

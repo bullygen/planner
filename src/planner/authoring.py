@@ -142,7 +142,7 @@ class WorldSketch(_Placements):
         from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT
         self._directory = Path(source).parent if source is not None else None
         if inputs is not None and not isinstance(inputs, dict):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Передайте словарь входных данных мира')
+            raise PlannerError('WORLD_INPUT_MAPPING', 'Передайте словарь входных данных мира')
         inputs = inputs or {}
         self.name = name if name is not None else inputs.get('world_name', '')
         self.project = (MissionProject.from_dict({'name': 'experiment', 'items': deepcopy(inputs['items'])})
@@ -163,7 +163,7 @@ class WorldSketch(_Placements):
 
         entity = next((cls for cls in DOMAIN_TYPES if cls.__name__ == kind), None)
         if entity is None:
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите тип объекта проекта')
+            raise PlannerError('WORLD_OBJECT_TYPE', 'Укажите тип объекта проекта')
         metadata = ('provenance', 'payload_refs', 'windows', 'blocks', 'decisions', 'initial_schedule',
                     'goal_reference_fields', 'block_id', 'artifacts', 'data_schema')
         return dict(type=kind, isactive=True, **{key: deepcopy(getattr(entity, key))
@@ -197,7 +197,7 @@ class WorldSketch(_Placements):
             if 'sunshade' in fields:
                 screen = measurements.screen(fields.pop('sunshade'),snapshot['config'],authored=True)
                 if screen is None:
-                    raise PlannerError('WORLD_SOURCE_INVALID','Укажите размеры секций экрана и правую грань')
+                    raise PlannerError('WORLD_SCREEN_DIMENSIONS','Укажите размеры секций экрана и правую грань')
                 origin=deepcopy(fields.get('provenance',{}))
                 origin['screen']={**origin.get('screen',{}),**screen}
                 fields['provenance']=origin
@@ -212,7 +212,7 @@ class WorldSketch(_Placements):
             return name
         names = [item.name for item in self.project.get_all().values() if isinstance(item, ExperimentIntent)]
         if len(names)!=1:
-            raise PlannerError('WORLD_SOURCE_INVALID','Выберите модель по имени')
+            raise PlannerError('WORLD_MODEL_SELECTION','Выберите модель по имени')
         return names[0]
 
     def goal(self, *, model_name=None, goal_key=None, exposure=None, **fields):
@@ -220,7 +220,7 @@ class WorldSketch(_Placements):
         model_name = self._model_name(model_name)
         model = self.project.get_item(model_name)
         if not isinstance(model, ExperimentIntent):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Сначала объявите модель для цели')
+            raise PlannerError('WORLD_MODEL_SELECTION', 'Сначала объявите модель для цели')
         if exposure is not None:
             fields['duration_s'] = World.exposure_seconds(exposure)
         key = goal_key if goal_key is not None else fields['name']
@@ -373,7 +373,7 @@ class WorldSketch(_Placements):
         model_name = self._model_name(model_name)
         native = self.project.get_item(model_name)
         if native is None or sum(v is not None for v in (station,source,instrument))>1:
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите один объект существующей модели')
+            raise PlannerError('SOURCE_BINDINGS_MISMATCH', 'Выберите один объект существующей модели')
         if instrument is None:
             key = 'station' if station is not None else 'source' if source is not None else 'spacecraft'
             return self._place(native, key, station if station is not None else source, name, title)
@@ -546,7 +546,7 @@ def _add_observations(plan, raw, requests, changes):
         key, patch = change['action_id'], change['patch']
         goal = change['insert'].get('goal_id')
         if goal not in templates or key in used:
-            raise PlannerError('INPUT_INVALID', 'Выберите наблюдение и новое имя заявки')
+            raise PlannerError('WORLD_REQUEST_NAME', 'Выберите наблюдение и новое имя заявки')
         if patch['start_s'] < plan.snapshot.config.get('past_until_s', 0.):
             raise PlannerError('LOCKED_PLAN', 'Прошедшее время закрыто для вставки')
         yield dict(id=key,request_id=templates[goal]['id'],start_s=patch['start_s'],
@@ -688,7 +688,7 @@ def revise_observations(plan, program, *, name, changes, movable=None):
         timings[matches[0]] = timing
     if movable is not None:
         if not isinstance(movable, list) or not all(isinstance(k, str) and k in actions for k in movable):
-            raise PlannerError('INPUT_INVALID', 'Укажите действия, для которых можно подобрать время')
+            raise PlannerError('WORLD_SCHEDULABLE_ACTIONS', 'Укажите действия, для которых можно подобрать время')
         free = set(movable)
         for action in plan.actions:
             matches = requests.get(action.goal_id, [])

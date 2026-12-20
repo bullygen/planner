@@ -89,7 +89,7 @@ with api_session(args.fixture,'--resume') as (url,s):
                     ob=project.get_item(ref['name'])
                     if ob.fingerprint()!=ref['fingerprint']:raise ValueError('Changed output')
                     outputs.append({'type':type(ob).__name__,'name':ob.name,'module':ob.provenance.get('module'),
-                          'engine':(ob.provenance.get('engine') or {}).get('plugin_id'),
+                          'engine':(ob.provenance.get('engine') or {}).get('name'),
                           'records':len(ob.records) if hasattr(ob,'records') else None})
                     if kind in ('eop','spectrum') and type(ob).__name__=='SyntheticDataset':
                         coordinate,field=('time_s','observed_delay_s') if kind=='eop' else ('start_s','flux_jy')

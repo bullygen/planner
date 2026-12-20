@@ -65,19 +65,20 @@ def execute(python, row, work, cwd, environment):
             target = copy / name
             shutil.copyfile(source.parent / name, target)
             if checksum(target) != row['project_files'][name]:
-                raise ValueError(f'Tutorial copy differs from plan: {copy.name}')
+                raise ValueError(f'2516_CHECK_TUTORIAL_COPY: Tutorial copy differs from plan: {copy.name}')
         variables = {'PLANNER_' + key.upper(): row[key] for key in ('ephemeris', 'eop') if key in row}
         variables['PLANNER_DATA_ROOT'] = str(work / copy.name)
-        variables['PLANNER_PROJECT'] = 'graph-schedule' if row['file'] == GRAPH else ''
+        variables['PLANNER_PROJECT'] = {GRAPH: 'graph-schedule', IMAGE: 'svlbi-image'}.get(row['file'], '')
         return subprocess.run([python, '-I', str(copy / source.name)], cwd=work,
                               env=environment | variables, check=False)
 
 
 def input_files(row, work):
-    flags = INPUT_FLAGS | {'--execution'} if row['file'] == GEOMETRY else INPUT_FLAGS
     options = row['args']
+    if row['file'] == GEOMETRY:
+        return {str((Path(options[options.index('--project') + 1]) / 'project.json').resolve())}
     directory = work if 'project_files' in row else ROOT
-    return ({str((directory / value).resolve()) for flag, value in zip(options, options[1:]) if flag in flags}
+    return ({str((directory / value).resolve()) for flag, value in zip(options, options[1:]) if flag in INPUT_FLAGS}
             | {row[key] for key in ('ephemeris', 'eop') if key in row})
 
 
@@ -123,7 +124,10 @@ def batch(specification, work, indices):
             print(f"{GEOMETRY}: требуется успешный результат {IMAGE}", file=sys.stderr)
             failed = True
             continue
+        # The transient systemd unit has its own environment. Preserve the selected binary.
+        soap = os.environ.get('MISSION_PLANNER_SOAP_ROOT')
         command = [sys.executable, ROOT / 'scripts/local_check.py', '--tutorial', '--',
+                   *(['env', f'MISSION_PLANNER_SOAP_ROOT={Path(soap).resolve()}'] if soap else []),
                    specification['python'], '-I', Path(__file__).resolve(), 'run',
                    '--directory', work, '--index', str(index)]
         for attempt in range(3):
@@ -169,16 +173,16 @@ def main():
     plan = work / 'plan.json'
     if args.mode == 'prepare':
         if plan.exists():
-            raise SystemExit('Refusing to overwrite a tutorial plan')
+            raise SystemExit('2492_CHECK_PLAN_OCCUPIED: Refusing to overwrite a tutorial plan')
         if args.python is None:
-            parser.error('prepare requires --python pointing to the installed planner')
+            parser.error('2523_CHECK_TUTORIAL_PYTHON: prepare requires --python pointing to the installed planner')
         document = json.loads(args.commands.read_text())
         commands = document['results'] if isinstance(document, dict) else document
         standard = args.commands.resolve() == COMMANDS.resolve()
         paths = {'{work}': str(work), '{models}': str(args.model_inputs.resolve())}
         if standard:
             if not args.icrf3 or not args.icrf3.is_file():
-                parser.error('The standard set requires --icrf3 with the IERS S/X catalogue')
+                parser.error('2518_CHECK_TUTORIAL_ICRF: The standard set requires --icrf3 with the IERS S/X catalogue')
             paths['{icrf3}'] = str(args.icrf3.resolve())
             eop = args.eop or Path(subprocess.check_output([args.python, '-I', '-c',
                 "import ariadna_data; print(ariadna_data.catalogue_directory()/'EOPC04_14_IAU2000_62-now.cat')"],
@@ -188,16 +192,16 @@ def main():
             paths[args.replace_root] = str(work)
         problems = project_issues(ROOT)
         if problems:
-            parser.error('\n'.join(problems))
+            parser.error('2522_CHECK_TUTORIAL_PROJECT: ' + '\n'.join(problems))
+        actual = {str(path.relative_to(ROOT)) for path in entries(ROOT)}
+        if len(commands) != len(actual) or {item['file'] for item in commands} != actual:
+            parser.error('2651_CHECK_TUTORIAL_LIST: Check tutorial_commands.json against the current tutorials')
         rows = []
         for item in commands:
             source = ROOT / item['file']
-            assert source.is_relative_to(ROOT / 'tutorials') and source.is_file()
             options = list(item['args'])
             for token, path in paths.items():
                 options = [value.replace(token, path) for value in options]
-            if item['file'] == GEOMETRY:
-                options[options.index('--execution') + 1] = str(work / 'inputs/svlbi-execution.json')
             data = {key: item[key] for key in ('ephemeris', 'eop') if key in item}
             for token, path in paths.items():
                 data = {key: value.replace(token, path) for key, value in data.items()}
@@ -208,8 +212,6 @@ def main():
         image_row, = [row for row in rows if row['file'] == IMAGE]
         rows.remove(image_row)
         rows.insert(next(index for index, row in enumerate(rows) if row['file'] == GEOMETRY), image_row)
-        actual = {str(path.relative_to(ROOT)) for path in entries(ROOT)}
-        assert {row['file'] for row in rows} == actual and len(rows) == len(actual)
         work.mkdir(parents=True, exist_ok=True)
         fixed_inputs = {}
         runtime = None
@@ -266,18 +268,18 @@ def main():
         raise SystemExit(0 if report['status'] == 'PASS' else 1)
     rows = specification['tutorials']
     if any(not 0 <= i < len(rows) for i in args.index or []):
-        parser.error('Invalid tutorial index')
+        parser.error('2520_CHECK_TUTORIAL_INDEX: Invalid tutorial index')
     if args.mode == 'batch':
         raise SystemExit(batch(specification, work, args.index))
     if not args.index or len(args.index) != 1:
-        parser.error('run requires exactly one --index')
+        parser.error('2524_CHECK_TUTORIAL_SINGLE: run requires exactly one --index')
     index, = args.index
     row = rows[index]
     receipt = work / f'result-{index:03d}.json'
     if receipt.exists():
-        raise SystemExit('Refusing to replace an executed tutorial receipt')
+        raise SystemExit('2496_CHECK_RECEIPT_OCCUPIED: Refusing to replace an executed tutorial receipt')
     if not source_unchanged(row):
-        raise SystemExit('Tutorial source changed after planning')
+        raise SystemExit('2516_CHECK_TUTORIAL_COPY: Tutorial source changed after planning')
     environment = {key: value for key, value in os.environ.items() if key != 'PYTHONPATH'}
     cwd = work if 'project_files' in row else ROOT
     if specification.get('private_runtime'):
@@ -285,7 +287,7 @@ def main():
         environment['MISSION_PLANNER_DATA'] = str(work / specification.get('runtime_directory', 'runtime-data'))
         environment.setdefault('MISSION_PLANNER_SOAP_ROOT', str(ROOT / 'external/spacecraft/soap_runtime'))
     if not ready(work, rows, row):
-        raise SystemExit(f"{GEOMETRY}: требуется успешный результат {IMAGE}")
+        raise SystemExit(f"2519_CHECK_TUTORIAL_IMAGE: {GEOMETRY}: требуется успешный результат {IMAGE}")
     python = specification['python']
     location = subprocess.check_output([python, '-I', '-c',
         ('import planner, sys; from pathlib import Path; '
@@ -296,30 +298,19 @@ def main():
         path = Path(name)
         inputs[name] = {'sha256': checksum(path), 'size_bytes': path.stat().st_size}
         if name in specification.get('input_hashes', {}) and inputs[name]['sha256'] != specification['input_hashes'][name]:
-            raise ValueError(f'Tutorial input changed after planning: {path.name}')
+            raise ValueError(f'2521_CHECK_TUTORIAL_INPUT: Tutorial input changed after planning: {path.name}')
     if row['file'] == GEOMETRY:
         producer = next(i for i, other in enumerate(specification['tutorials']) if other['file'] == IMAGE)
-        derived = json.loads((work / f'result-{producer:03d}.json').read_text())['geometry_input']
-        if inputs[derived['file']]['sha256'] != derived['sha256']:
-            raise ValueError('Geometry input differs from the execution published by the imaging tutorial')
+        source = json.loads((work / f'result-{producer:03d}.json').read_text())['image_project_sha256']
+        if next(iter(inputs.values()))['sha256'] != source:
+            raise ValueError('2517_CHECK_TUTORIAL_GEOMETRY: Geometry input differs from the execution published by the imaging tutorial')
     started = time.monotonic()
     result = execute(python, row, work, cwd, environment)
     completed = {**row, 'python': python, 'package': location, 'inputs': inputs,
                  'exit_code': result.returncode, 'seconds': time.monotonic() - started,
                  'scientific_acceptance': False}
     if result.returncode == 0 and row['file'] == IMAGE:
-        from planner.client.study import open_run
-        from planner.domain import TwinRunResult
-        output, = (work / 'S01/projects').glob('experiment-*/project.json')
-        with open_run(output.parent.name, work / 'S01') as planner:
-            item, = (obj for obj in planner.project.get_items() if isinstance(obj, TwinRunResult))
-            twin = planner.materialize(item)
-            assert twin.success
-            destination = work / 'inputs/svlbi-execution.json'
-            destination.parent.mkdir(exist_ok=True)
-            destination.write_text(json.dumps(twin.to_dict(), ensure_ascii=False, indent=2) + '\n')
-        completed['geometry_input'] = {'file': str(destination), 'sha256': checksum(destination),
-                                       'source_result_sha256': checksum(output)}
+        completed['image_project_sha256'] = checksum(work / 'S01/projects/svlbi-image/project.json')
     receipt.write_text(json.dumps(completed, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({'file': row['file'], 'exit_code': result.returncode, 'seconds': completed['seconds']}))
     raise SystemExit(result.returncode)

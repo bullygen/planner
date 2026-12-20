@@ -42,7 +42,7 @@ def test_http_report_request_runs_existing_task_without_model_state_change(resul
         login = client.post('/api/session/login', json={'username': 'fixture', 'password': 'test-password-with-length'})
         client.headers['x-csrf-token'] = login.json()['csrf_token']
         catalogue = client.get('/api/catalogue').json()
-        assert catalogue['tasks']['training_result']['inputs'] == ['trainingrun']
+        assert catalogue['public_operations']['training_result']['input_types'] == ['TrainingRun']
         assert any(row['owner'] == 'task:training_result' and row['path'] == ['benchmarks']
                    for row in catalogue['configuration_help']['entries'])
         response = client.post('/api/projects/' + planner.project.name + '/operations/run_task', json={

@@ -58,7 +58,7 @@ export function selectedEngines(objects: ObjectRecord[], catalogue: ContextCatal
     .filter(([kind]) => typeof profile.value[kind] === 'string' && profile.value[kind])
     .map(([kind, level]) => ({ path: profile.path, profile: profile.name, kind, level, id: profile.value[kind] as string,
       specification: catalogue.engines.find(engine => engine.kind === kind && engine.plugin_id === profile.value[kind]),
-      scope: profile.ancestors.some(parent => parent.type === 'PipelineDefinition') ? 'pipeline-metadata' : 'configuration' })));
+      scope: 'configuration' })));
   for (const item of objects) {
     // The external L5 public API selects a module from this snapshot field,
     // optionally overridden by train(..., module=...). These are declared inputs.

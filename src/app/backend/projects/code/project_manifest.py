@@ -47,7 +47,7 @@ def manifest(value):
             fail('Роль должна указывать конкретную функцию')
         symbol(row['symbol'])
         if role == 'program':
-            if set(row) - {'symbol', 'projection', 'planner_parameter', 'project_parameter', 'inputs', 'region', 'graph_name', 'profile', 'graph_metadata'}:
+            if set(row) - {'symbol', 'projection', 'planner_parameter', 'project_parameter', 'inputs', 'region', 'graph_name', 'graph_metadata'}:
                 fail('Неизвестные поля роли program')
             if row.get('projection') != 'regions': fail('Программа использует явные regions')
             planner, project = identifier(row.get('planner_parameter')), identifier(row.get('project_parameter'))

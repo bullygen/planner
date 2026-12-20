@@ -1,10 +1,9 @@
 """Проверка расписания и чтение показаний лабораторного прибора без встроенной физики."""
 
-from typing import ClassVar
 
 from planner.domain import DataProduct
 from planner.domain.plans import schedule_hash
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.runtime.extensions import ApplicationPlugin
 from planner.runtime.registry import engine_spec
 
@@ -45,31 +44,25 @@ def register(registry, **context):
     registry.register(LaboratoryScheduler())
 
 
-class ReadSensor(ProjectTask):
-    TASK = 'read_sensor_fixture'
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = ('laboratory-readings-1.0',)
-    INPUT_FORMATS: ClassVar = {'dataproduct': ('laboratory-readings-1.0',)}
-
-    def run_dataproduct(self, obj, attributes):
-        twin = self.planner.registry.get('twin', 'laboratory')
-        assert twin.control is not None
-        twin.control.check()
-        assert not twin.control.cancelled()
-        twin.control.progress({'readings': 1})
-        result = obj.clone()
-        result.data = {'value': 1., 'fixture': True}
-        return self.keep(result)
+@project_task('read_sensor_fixture', (DataProduct,), (DataProduct,),
+    result_formats=('laboratory-readings-1.0',),
+    input_format_variants={'DataProduct': ('laboratory-readings-1.0',)})
+def ReadSensor(task, obj, attributes):
+    twin = task.planner.registry.get('twin', 'laboratory')
+    assert twin.control is not None
+    twin.control.check()
+    assert not twin.control.cancelled()
+    twin.control.progress({'readings': 1})
+    result = obj.clone()
+    result.data = {'value': 1., 'fixture': True}
+    return task.keep(result)
 
 
 PLUGIN = ApplicationPlugin(name='laboratory-fixture', register_engines=register, tasks=(ReadSensor,))
 
 
-class LabCopy(ProjectTask):
-    TASK = 'laboratory_copy'
-    RESULT_TYPES = (DataProduct,)
-
-    def run_dataproduct(self, obj, attributes):
-        result = obj.clone()
-        result.data = {'copied': True}
-        return self.keep(result)
+@project_task('laboratory_copy', (DataProduct,), (DataProduct,))
+def LabCopy(task, obj, attributes):
+    result = obj.clone()
+    result.data = {'copied': True}
+    return task.keep(result)

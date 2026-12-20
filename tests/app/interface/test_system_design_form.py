@@ -5,7 +5,7 @@ import subprocess
 
 from tests.fixtures.observing_system import observing_system, saved_definition
 
-from planner.plugins.experiment.forms.design import design_schema
+from planner.plugins.experiment.design.variables import design_schema
 
 
 def test_parameter_choices_units_variants_and_external_algorithm_schema(tmp_path):

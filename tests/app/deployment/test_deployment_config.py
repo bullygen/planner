@@ -45,15 +45,24 @@ def profile(tmp_path):
 def test_bad_profile_has_a_field_error_without_mutating_input(tmp_path, key, value, message):
     config = profile(tmp_path) | {key: value}
     original = json.dumps(config, sort_keys=True)
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(ValueError, match=r'^\d{4}_[A-Z_]+: .*' + message):
         deploy.validate(config)
     assert json.dumps(config, sort_keys=True) == original
 
 
 @pytest.mark.parametrize('value', [[], None, 'server.json'])
 def test_profile_must_be_an_object(value):
-    with pytest.raises(ValueError, match='JSON object'):
+    with pytest.raises(ValueError, match=r'^\d{4}_DEPLOY_CONFIG_OBJECT: .*JSON object'):
         deploy.validate(value)
+
+
+def test_unreadable_profile_is_reported_without_contents(tmp_path, capsys):
+    path = tmp_path / 'server.json'
+    path.write_text('broken secret')
+    with pytest.raises(SystemExit) as exc:
+        deploy.main(['up', '--config', str(path)])
+    message = capsys.readouterr().err
+    assert exc.value.code == 2 and '2661_DEPLOY_CONFIG_READ' in message and 'secret' not in message
 
 
 @pytest.mark.parametrize('url', ['ssh://', 'ssh:///repo.git', 'ssh://host/', 'ssh://git:password@host/repo.git',
@@ -61,7 +70,7 @@ def test_profile_must_be_an_object(value):
     'ssh://git@host/repo.git?option=x', 'ssh://git@host/repo.git#ref', 'ssh://-host/repo.git',
     'git@host:org/repo.git ignored', 'git@host:repo.git\n', 'https://host/repo.git', 'file:///repo.git', 12])
 def test_invalid_ssh_urls_fail_before_git(tmp_path, url):
-    with pytest.raises(ValueError, match='SSH URL'):
+    with pytest.raises(ValueError, match=r'^\d{4}_DEPLOY_REPOSITORY_URL: .*SSH URL'):
         deploy.validate(profile(tmp_path) | {'repository_url': url})
 
 
@@ -116,6 +125,7 @@ def test_missing_inputs_fail_before_fetch(tmp_path, monkeypatch, capsys, key):
         deploy.main(['up', '--config', str(path)])
     assert error.value.code == 2
     message = capsys.readouterr().err
+    assert '_DEPLOY_FILE_MISSING: ' in message
     assert key in message and 'private fixture contents' not in message and 'Traceback' not in message
     assert not Path(config['install_root']).exists()
 

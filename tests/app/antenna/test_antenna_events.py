@@ -40,7 +40,7 @@ def test_public_operation_serialization_and_worker_registration(monkeypatch, tmp
     planner = MissionPlanner(project, artifact_store=store, payload_threshold_bytes=1)
     result = planner.run_task(parent, event=outage(), task='apply_antenna_event')
     assert result.status == 'FEASIBLE'
-    assert 'apply_antenna_event' in planner.registry.describe_tasks()
+    assert 'apply_antenna_event' in planner.get_catalogue()['public_operations']
     assert planner.materialize(project.get_item(parent.name)).to_dict() == parent.to_dict()
     reopened = ScheduleCandidate.from_dict(result.to_dict())
     assert execution_checkpoint(reopened.snapshot) == execution_checkpoint(result.snapshot)

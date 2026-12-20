@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import threading
-from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
@@ -26,15 +24,12 @@ from soap_adapter.lifecycle import SoapLifecycle
 from soap_adapter.lifecycle import SoapUnavailableError
 from soap_adapter.outputs import inspect_artifacts
 from soap_adapter.payload import load_payload
-from soap_adapter.payload import prepare_payload
+from soap_adapter.payload import prepare_payload, output_paths
 from soap_adapter.payload import validate_payload
-from soap_adapter.payload import with_actions
+from soap_adapter.payload import compile_actions
+from soap_adapter.errors import SoapAdapterError
 from soap_adapter.runner import RunnerOutcome
 from soap_adapter.runner import SoapRunner
-
-_AUTO_UPDATE_LOCK = threading.Lock()
-_AUTO_UPDATE_CHECKED: set[Path] = set()
-
 
 def _json_write(path: Path, value: Mapping[str, Any]) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -59,7 +54,6 @@ class SoapSimulator:
 
     def __init__(
         self,
-        auto_update: bool = False,
         *,
         root: str | Path | None = None,
         data_root: str | Path | None = None,
@@ -71,18 +65,10 @@ class SoapSimulator:
         self.history_dir = self.data_root / "history"
         self.lifecycle = lifecycle or SoapLifecycle(self.root, data_root=self.data_root)
         self.before_native_call = before_native_call
-        if auto_update:
-            with _AUTO_UPDATE_LOCK:
-                key = self.root.resolve()
-                if key not in _AUTO_UPDATE_CHECKED:
-                    self.lifecycle.ensure_ready(check_updates=True)
-                    _AUTO_UPDATE_CHECKED.add(key)
 
-    def ensure_ready(self, *, force_check: bool = False) -> Mapping[str, Any]:
-        state = self.lifecycle.ensure_ready(check_updates=force_check)
-        health = SoapRunner(self.lifecycle.executable, before_call=self.before_native_call).healthcheck()
-        if not health["ok"]:
-            raise SoapUnavailableError("; ".join(health["problems"]))
+    def ensure_ready(self) -> Mapping[str, Any]:
+        state = self.lifecycle.ensure_ready()
+        SoapRunner(self.lifecycle.executable).require_ready()
         return state
 
     def status(self) -> Mapping[str, Any]:
@@ -142,7 +128,7 @@ class SoapSimulator:
         issue_tuple = tuple(issues)
         result = SimulationResult(
             ok=ok,
-            status=SimulationStatus.SUCCESS if ok else status_from_issues(issue_tuple) or SimulationStatus.INPUT_INVALID,
+            status=SimulationStatus.SUCCESS if ok else SimulationStatus.INPUT_INVALID,
             run_id=run_id,
             release=release,
             commit=commit,
@@ -166,12 +152,14 @@ class SoapSimulator:
         timeout_seconds: float,
         validation_only: bool,
         operation: str,
+        structural: tuple[SimulationIssue, ...] | None = None,
+        resolved: tuple[dict, tuple[SimulationIssue, ...]] | None = None,
         parent_run_id: str | None = None,
         cancelled: Callable[[], bool] | None = None,
     ) -> SimulationResult:
-        structural = validate_payload(payload)
-        errors = tuple(issue for issue in structural if issue.severity == "error")
-        if errors:
+        if structural is None:
+            structural = validate_payload(payload)
+        if any(issue.severity == "error" for issue in structural):
             return self._local_result(
                 payload,
                 structural,
@@ -194,15 +182,14 @@ class SoapSimulator:
                 parent_run_id=parent_run_id,
             )
 
-        self.ensure_ready(force_check=False)
+        self.lifecycle.ensure_ready()
         run_id, run_dir = self._new_run()
-        prepared, preparation_issues = prepare_payload(
-            payload,
-            source_dir=source_dir,
-            run_dir=run_dir,
-            files_dir=self.data_root / "Files",
-            validation_only=validation_only,
-        )
+        if resolved is None:
+            prepared, preparation_issues = prepare_payload(payload, source_dir=source_dir, run_dir=run_dir,
+                files_dir=self.data_root / "Files", validation_only=validation_only)
+        else:
+            prepared, preparation_issues = resolved
+            prepared["filenames"]["output"] = output_paths(run_dir)
         input_path = run_dir / "input.json"
         _json_write(input_path, prepared)
         from soap_adapter.provenance import execution_manifest
@@ -220,6 +207,8 @@ class SoapSimulator:
                 validation_only=validation_only,
                 cancelled=cancelled,
             )
+        except SoapUnavailableError:
+            raise
         except Exception as exc:
             outcome = RunnerOutcome(
                 exit_code=None,
@@ -322,10 +311,9 @@ class SoapSimulator:
         cancelled: Callable[[], bool] | None = None,
     ) -> SimulationResult:
         loaded, source_dir = load_payload(payload)
-        structural = validate_payload(loaded)
-        if not native or any(issue.severity == "error" for issue in structural):
-            return self._local_result(loaded, structural, operation='validate',
-                execution_mode='native_validation' if native else 'structural_validation',
+        if not native:
+            structural = validate_payload(loaded)
+            return self._local_result(loaded, structural, operation='validate', execution_mode='structural_validation',
                 ok=not any(issue.severity == 'error' for issue in structural))
         return self._execute(
             loaded,
@@ -353,29 +341,6 @@ class SoapSimulator:
             cancelled=cancelled,
         )
 
-    def run_action(
-        self,
-        payload: Mapping[str, Any] | str | Path,
-        action: SoapAction,
-        *,
-        timeout_seconds: float = 300.0,
-        cancelled: Callable[[], bool] | None = None,
-    ) -> SimulationResult:
-        loaded, source_dir = load_payload(payload)
-        try:
-            prepared = with_actions(loaded, (action,))
-        except ValueError as error:
-            return self._local_result(loaded, [make_issue("0634_LOCAL_ACTION_INVALID", str(error),
-                "Последовательность действий не соответствует контракту SOAP.")], operation="run_action", execution_mode='uncompiled_actions')
-        return self._execute(
-            prepared,
-            source_dir=source_dir,
-            timeout_seconds=float(timeout_seconds),
-            validation_only=False,
-            operation="run_action",
-            cancelled=cancelled,
-        )
-
     def run_sequence(
         self,
         payload: Mapping[str, Any] | str | Path,
@@ -384,20 +349,23 @@ class SoapSimulator:
         timeout_seconds: float = 300.0,
         cancelled: Callable[[], bool] | None = None,
     ) -> SimulationResult:
+        prepared = self._prepare_sequence(payload, actions)
+        if isinstance(prepared, SimulationResult):
+            return prepared
+        return self._execute(**prepared, timeout_seconds=float(timeout_seconds), cancelled=cancelled)
+
+    def _prepare_sequence(self, payload, actions):
         loaded, source_dir = load_payload(payload)
         try:
-            prepared = with_actions(loaded, tuple(actions))
-        except ValueError as error:
+            prepared = compile_actions(loaded, actions)
+        except (ValueError, TypeError, OverflowError) as error:
             return self._local_result(loaded, [make_issue("0634_LOCAL_ACTION_INVALID", str(error),
                 "Последовательность действий не соответствует контракту SOAP.")], operation="run_sequence", execution_mode='uncompiled_actions')
-        return self._execute(
-            prepared,
-            source_dir=source_dir,
-            timeout_seconds=float(timeout_seconds),
-            validation_only=False,
-            operation="run_sequence",
-            cancelled=cancelled,
-        )
+        structural = validate_payload(prepared)
+        if any(issue.severity == "error" for issue in structural):
+            return self._local_result(prepared, structural, operation="run_sequence", execution_mode='uncompiled_actions')
+        return dict(payload=prepared, source_dir=source_dir, structural=structural,
+                    validation_only=False, operation="run_sequence")
 
     def list_runs(self) -> tuple[Mapping[str, Any], ...]:
         records: list[Mapping[str, Any]] = []
@@ -408,39 +376,39 @@ class SoapSimulator:
             if not result.is_file():
                 continue
             try:
-                records.append(json.loads(result.read_text(encoding="utf-8")))
-            except (OSError, json.JSONDecodeError):
-                records.append({"run_id": path.name, "status": "HISTORY_INVALID"})
+                records.append(_history_record(result))
+            except SoapAdapterError as error:
+                records.append({"run_id": path.name, "status": "HISTORY_INVALID", "code": error.code})
         return tuple(records)
 
     def rerun(self, run_id: str, *, cancelled: Callable[[], bool] | None = None) -> SimulationResult:
         """Новый дочерний run того же режима; прошлый input/output не меняется."""
         if not re_full_run_id(run_id):
-            raise ValueError("invalid run_id")
+            raise SoapAdapterError("2254_SOAP_RUN_ID_INVALID", "invalid run_id")
         original = (self.history_dir / run_id).resolve()
         if original.parent != self.history_dir.resolve() or not original.is_dir():
-            raise KeyError(f"unknown run_id: {run_id}")
+            raise KeyError(f"2255_SOAP_RUN_NOT_FOUND: unknown run_id: {run_id}")
         record_path = original / "result.json"
         input_path = original / "input.json"
         if not record_path.is_file() or not input_path.is_file():
-            raise ValueError(f"run history is incomplete: {run_id}")
-        record = json.loads(record_path.read_text(encoding="utf-8"))
+            raise SoapAdapterError("2238_SOAP_HISTORY_INCOMPLETE", f"run history is incomplete: {run_id}")
+        record = _history_record(record_path)
         from soap_adapter.hashing import file_digest
         if record.get('run_id') != run_id or record.get('input_sha256') != file_digest(input_path):
-            raise ValueError('run history input or run_id is inconsistent')
-        payload = json.loads(input_path.read_text(encoding="utf-8"))
+            raise SoapAdapterError('2240_SOAP_HISTORY_MISMATCH', 'run history input or run_id is inconsistent')
+        payload = _history_record(input_path)
         mode = record.get('execution_mode')
         if mode == 'uncompiled_actions':
-            raise ValueError('run history has no compiled action payload; resubmit the original actions')
+            raise SoapAdapterError('2216_SOAP_ACTIONS_NOT_COMPILED', 'run history has no compiled action payload; resubmit the original actions')
         if mode not in ('run', 'native_validation', 'structural_validation'):
-            raise ValueError('run history requires an explicit execution_mode')
+            raise SoapAdapterError('2241_SOAP_HISTORY_MODE_INVALID', 'run history requires an explicit execution_mode')
         if mode == 'structural_validation':
             structural = validate_payload(payload)
             return self._local_result(payload, structural, operation='rerun', parent_run_id=run_id,
                 execution_mode=mode, ok=not any(issue.severity == 'error' for issue in structural))
         timeout = float(record.get("timeout_seconds") or 300.0)
         return self._execute(
-            deepcopy(payload),
+            payload,
             source_dir=original,
             timeout_seconds=timeout,
             validation_only=mode == 'native_validation',
@@ -450,9 +418,19 @@ class SoapSimulator:
         )
 
 
+def _history_record(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        value = None
+    if not isinstance(value, dict):
+        raise SoapAdapterError("2239_SOAP_HISTORY_INVALID", f"Unreadable history record {path}")
+    return value
+
+
 def re_full_run_id(value: str) -> bool:
     """Keep history lookup within one generated directory."""
 
     import re
 
-    return bool(re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z-[0-9a-f]{10}", value))
+    return isinstance(value, str) and bool(re.fullmatch(r"\d{8}T\d{6}\.\d{6}Z-[0-9a-f]{10}", value))

@@ -47,6 +47,33 @@ def event_search(context, draft, receipt, options, *, name, trigger, needed, err
                             decisions=dict(draft.repaired_decisions), seed=draft.snapshot.seed)
 
 
+def validate_prefix_rules(snapshot, goals, blocks=()):
+    """Связать правила с полной программой до отсечения будущих целей."""
+    if snapshot.config.get('constraints'):
+        from planner.domain.preferences import soft_preferences
+        from planner.domain.formula_constraints import snapshot_formulas
+        from planner.domain.precedence import snapshot_precedences
+        soft_preferences(snapshot, goals, blocks)
+        snapshot_formulas(snapshot, goals)
+        snapshot_precedences(snapshot, goals)
+
+
+def prefix_snapshot(source, goals, actions, horizon_s):
+    """Сохранить эпоху и применимые правила для материализованных действий."""
+    snapshot = source.clone()
+    snapshot.horizon_s = max(snapshot.time_quantum_s, horizon_s)
+    config = snapshot.config
+    if config.get('constraints'):
+        from planner.domain.formula_constraints import project_snapshot_constraints
+        if snapshot.domain == 'spacecraft':
+            from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
+            retain_predicate_context(snapshot, goals)
+        config['constraints'] = project_snapshot_constraints(config['constraints'], {a.goal_id for a in actions})
+    names = {a.name for a in actions}
+    config['locked_actions'] = [a for a in config.get('locked_actions', []) if a['name'] in names]
+    return snapshot, names
+
+
 @dataclass
 class PlanningWindow:
     """Внутренний контекст поиска; не самостоятельный сертификат исполнения."""
@@ -57,10 +84,16 @@ class PlanningWindow:
     preserved: list
     source: ScheduleCandidate
     quantum_s: float
+    local: set[str]
+    outside: list
 
     @classmethod
     def prepare(cls, schedule, start_s, end_s, goal_ids=None, *, quantum_s=None):
         """Защитить действия вне окна и весь зафиксированный/past payload."""
+        return cls._prepare(schedule.clone(), start_s, end_s, goal_ids, quantum_s)
+
+    @classmethod
+    def _prepare(cls, schedule, start_s, end_s, goal_ids, quantum_s):
         base_quantum = schedule.snapshot.time_quantum_s
         quantum = base_quantum if quantum_s is None else quantum_s
         if (not math.isfinite(quantum) or quantum < base_quantum
@@ -85,7 +118,7 @@ class PlanningWindow:
                 raise PlannerError("LOCKED_PLAN", "Выбрано зафиксированное действие или действие за пределами окна", action=action.name)
         if any(generated_control(goals[g]) for g in selected):
             raise PlannerError("PLANNING_WINDOW_INVALID", "Выберите цель наблюдения или обслуживания. APS пересчитает перенаведение и удержание.")
-        preserved = []
+        preserved, local = [], selected.copy()
         for action in schedule.actions:
             if action.goal_id in selected:
                 continue
@@ -93,11 +126,14 @@ class PlanningWindow:
                 if action.start_s < start_s:
                     raise PlannerError("PLANNING_WINDOW_CUTS_TRANSITION", "Включите предшествующее перенаведение или удержание в окно поиска")
                 continue
-            preserved.append(action.clone())
-        for action in preserved:
-            if start_s <= action.start_s < end_s and abs((action.start_s - start_s) / quantum - round((action.start_s - start_s) / quantum)) > 1e-8:
-                raise PlannerError("PLANNING_WINDOW_INVALID", "Фиксированное действие внутри окна не лежит на выбранной сетке")
-        return cls(float(start_s), float(end_s), selected, preserved, schedule.clone(), float(quantum))
+            preserved.append(action)
+            if start_s <= action.start_s < end_s:
+                slot = (action.start_s - start_s) / quantum
+                if abs(slot - round(slot)) > 1e-8:
+                    raise PlannerError("PLANNING_WINDOW_INVALID", "Фиксированное действие внутри окна не лежит на выбранной сетке")
+                local.add(action.goal_id)
+        outside = [a for a in preserved if a.goal_id not in local]
+        return cls(float(start_s), float(end_s), selected, preserved, schedule, float(quantum), local, outside)
 
     def for_candidate(self, intent, *, added=(), removed=()):
         """Перепроверить окно после замены целей, сохранив время и сетку исходного плана."""
@@ -106,11 +142,7 @@ class PlanningWindow:
         if removed:
             source.actions = [a for a in source.actions if a.goal_id not in removed]
         selected = self.selected.difference(removed).union(added)
-        return self.prepare(source, self.start_s, self.end_s, sorted(selected), quantum_s=self.quantum_s)
-
-    def local_goals(self):
-        """Выбранные цели и неподвижные действия внутри окна как hard domains GDS."""
-        return self.selected | {a.goal_id for a in self.preserved if self.start_s <= a.start_s < self.end_s}
+        return self._prepare(source, self.start_s, self.end_s, selected, self.quantum_s)
 
     def prefix(self):
         """Полный причинный prefix в исходных координатах времени, до начала окна."""
@@ -118,25 +150,9 @@ class PlanningWindow:
         goals = Goals(name="window-prefix-goals")
         for action in actions:
             goals.add(self.source.goals.get(action.goal_id))
-        snapshot = self.source.snapshot.clone()
-        snapshot.horizon_s = max(snapshot.time_quantum_s, self.start_s)
-        if snapshot.config.get('constraints'):
-            from planner.domain.preferences import soft_preferences
-            from planner.domain.formula_constraints import snapshot_formulas, project_snapshot_constraints
-            from planner.domain.precedence import snapshot_precedences
-            # Сначала подтвердить IDs/контракт полного источника: ошибочное
-            # правило нельзя спрятать удалением будущих целей из prefix.
-            source_goals = self.source.goals.get_items()
-            soft_preferences(self.source.snapshot, source_goals, self.source.blocks)
-            snapshot_formulas(self.source.snapshot, source_goals)
-            snapshot_precedences(self.source.snapshot, source_goals)
-            present = {action.goal_id for action in actions}
-            if snapshot.domain == 'spacecraft':
-                from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
-                retain_predicate_context(snapshot, source_goals)
-            snapshot.config['constraints'] = project_snapshot_constraints(snapshot.config['constraints'], present)
-        names = {a.name for a in actions}
-        snapshot.config["locked_actions"] = [a for a in snapshot.config.get("locked_actions", []) if a["name"] in names]
+        source_goals = self.source.goals.get_items()
+        validate_prefix_rules(self.source.snapshot, source_goals, self.source.blocks)
+        snapshot, names = prefix_snapshot(self.source.snapshot, source_goals, actions, self.start_s)
         blocks = [b.clone() for b in self.source.blocks if set(b.action_map.values()) <= names]
         return ScheduleCandidate(name="window-prefix", snapshot=snapshot, goals=goals, actions=actions, blocks=blocks)
 
@@ -145,8 +161,8 @@ class PlanningWindow:
         limits = {name: (self.start_s, self.end_s) for name in goal_ids}
         if not limits:
             return limits
-        local_ids = self.local_goals()
-        outside = {a.goal_id: a for a in self.preserved if a.goal_id not in local_ids}
+        local_ids = self.local
+        outside = {a.goal_id: a for a in self.outside}
         constraints = list(self.source.snapshot.config.get("constraints", []))
         from planner.domain.precedence import block_precedences
         constraints.extend(block_precedences(self.source.snapshot, self.source.blocks))

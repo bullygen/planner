@@ -32,7 +32,6 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         GeometryScienceEngine,
     )
     from planner.plugins.science.workflow import (
-        NominalAriadnaObservationEngine,
         WorkflowObservationEngine,
         WorkflowScienceEngine,
     )
@@ -42,7 +41,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
 
     def add(create):
         instance = create(registry.context)
-        registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id, create), _instance=instance)
+        registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.name, create), _instance=instance)
 
     add(antenna_twin)
     if 'soap_adapter' not in missing:
@@ -54,7 +53,7 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         add(lambda ctx, cls=cls: cls(artifact_store=ctx.artifact_store, project_id=ctx.project_id))
     add(ArrayVisibilityEngine)
     add(lambda ctx: ArrayFluxEngine())
-    add(lambda ctx: SystemTwin(ctx.registry, ctx))
+    add(SystemTwin)
     if 'gds' not in missing:
         from planner.plugins.scheduler.antenna.antenna_windows import AntennaWindowScheduler
         from planner.plugins.scheduler.optimization.gds_adapter import GdsScheduler
@@ -64,8 +63,9 @@ def register_engines(registry, *, artifact_store=None, project_id=None, missing=
         add(lambda ctx: GdsScheduler())
         add(lambda ctx: WindowScheduler())
     domains = ('antennaarray', 'spacecraft', 'svlbi', SYSTEM_DOMAIN)
-    for cls in (WorkflowObservationEngine, NominalAriadnaObservationEngine, WorkflowScienceEngine):
-        add(lambda ctx, cls=cls: cls(domains=domains))
+    add(lambda ctx: WorkflowObservationEngine(domains=domains))
+    add(lambda ctx: WorkflowObservationEngine(domains=domains, ariadna=True))
+    add(lambda ctx: WorkflowScienceEngine(domains=domains))
     if 'gds' not in missing:
         add(lambda ctx: SystemScheduler())
         add(lambda ctx: AntennaWindowScheduler())
@@ -198,7 +198,7 @@ def configuration_entries(tasks=None):
     )
     from planner.plugins.experiment.configuration_help.risks import failures, recovery, uncertainty
     from planner.plugins.experiment.spacecraft import configuration_help as spacecraft, propulsion_help as propulsion
-    tasks = {task.TASK for task in (application_plugin().tasks if tasks is None else tasks)}
+    tasks = {task.name for task in (application_plugin().tasks if tasks is None else tasks)}
     entries = [row for module in (common, antenna, spacecraft, svlbi, training, uncertainty, models,
                                   calibration, delay_help, propulsion, recovery, failures, operations)
                for row in module.entries()]

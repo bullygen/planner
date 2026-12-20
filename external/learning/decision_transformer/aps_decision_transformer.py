@@ -9,7 +9,7 @@ import time
 
 from planner.domain import Action, BenchmarkRun, DataProduct, ExperimentIntent, ScheduleCandidate
 from planner.errors import PlannerError
-from planner.integration import Module, ProjectTask, evaluate_plan, object_schema, plugin, publish_json, verified_model
+from planner.integration import Module, project_task, evaluate_plan, object_schema, plugin, publish_json, verified_model
 from planner.storage.local_project_store import digest
 
 MODULE = 'vlbi-decision-transformer'
@@ -232,93 +232,90 @@ module=Module(MODULE,'L5',train,('antennaarray',),predict=predict,parameters=PAR
               packages=('torch','transformers','safetensors'))
 
 
-class ComparePolicies(ProjectTask):
+@project_task('compare_decision_policies', (DataProduct,), (BenchmarkRun,),
+    execution_kind='trainer',
+    input_format_variants={'DataProduct':(CASES,)},
+    parameters_schema=object_schema({'scratch':{'type':['object','string']},'adapted':{'type':['object','string']}},
+                                  required=('scratch','adapted')))
+def ComparePolicies(task, obj, attributes):
     """Compare a transferred and a scratch policy on the same immutable held-out sessions."""
-    TASK='compare_decision_policies'
-    EXECUTION_KIND='trainer'
-    INPUT_FORMATS={'dataproduct':(CASES,)}
-    PARAMETERS_SCHEMA=object_schema({'scratch':{'type':['object','string']},'adapted':{'type':['object','string']}},
-                                  required=('scratch','adapted'))
-    RESULT_TYPES=(BenchmarkRun,)
-
-    def run_dataproduct(self,obj,attributes):
-        from planner.client.project_inputs import version_data
-        cases=self.planner.materialize(obj).to_dict()['data']
-        models={}
-        engine=self.planner.registry.get('training',MODULE)
-        for method,key in [('scratch','scratch'),('learned','adapted')]:
-            run=attributes[key]
-            run,contract,files=verified_model(self.planner,run,engine)
-            models[method]=(run,contract,files['weights'].sha256)
-        scratch,adapted=models['scratch'][1],models['learned'][1]
-        if ('initial_model_contract' in scratch or 'initial_model_contract' not in adapted
-                or scratch['metadata']['total_updates']!=adapted['metadata']['total_updates']
-                or scratch['metadata']['train_episodes']!=adapted['metadata']['train_episodes']
-                or any(v['metadata']['dataset_id']!=cases['dataset_id'] for v in (scratch,adapted))):
-            raise PlannerError('DECISION_COMPARISON_INVALID','Нужны закреплённые модели с равным бюджетом и одним целевым семейством')
-        rows=[]
-        base=ExperimentIntent.from_dict(cases['base_intent'])
-        for case in cases['cases']:
-            if (case['split'] not in ('test','ood_test') or case['family_id'] in adapted['metadata']['training_families']
-                    or case['instance_id'] in adapted['metadata']['training_instances']):
-                raise PlannerError('DECISION_SPLIT_INVALID','Сравнение требует отдельного семейства')
-            restored=version_data({'base':base.name,'changes':case['intent_changes']},lambda name:base)
-            if digest(restored)!=case['intent_sha256']:
-                raise PlannerError('DECISION_COMPARISON_INVALID','Сохранённая физическая задача изменилась')
-            intent=ExperimentIntent.from_dict(restored)
-            if not intent.snapshot.sandbox or intent.seed!=case['seed'] or intent.snapshot.profile.scheduler!='gds':
-                raise PlannerError('DECISION_COMPARISON_INVALID','Требуется закреплённый учебный сеанс и его seed')
-            twin=self.planner.registry.resolve('twin',intent.snapshot)
-            row={k:case[k] for k in ('instance_id','family_id','split','seed')}
-            order=['gds','graph','scratch','learned']
-            if len(rows)%2:order.reverse()
-            row['execution_order']=list(order)
-            for method in order:
-                if self.planner.control:self.planner.control()
-                started=time.monotonic()
-                if method=='gds':
-                    proposal=self.planner.schedule(intent)
-                elif method=='graph':
-                    recorded=case['graph_choice']
-                    if digest(recorded)!=case['choice_sha256']:
-                        raise PlannerError('DECISION_COMPARISON_INVALID','Изменился сохранённый план для сравнения')
-                    original=ScheduleCandidate.from_dict({**recorded,'snapshot':restored['snapshot'],
-                                                         'goals':restored['goals'],'blocks':restored['blocks']})
-                    proposal=self.planner.check(original) if original.status=='FEASIBLE' else original
-                else:
-                    proposal=self.planner.propose(intent,model_entry=models[method][0],sandbox=True)
-                decision=proposal.provenance.get('decision_proposal',{})
-                repaired=method in models and proposal.status=='INFEASIBLE' and decision.get('fallback',{}).get('used') is False
-                plan=self.planner.repair(proposal) if repaired else proposal
-                outcome=evaluate_plan(self.planner,plan,intent.seed,twin)
-                timing=time.monotonic()-started
-                outcome.update(initial_status=proposal.status,original_slots=decision.get('slot_offsets'),
-                    initial_starts={a.goal_id:a.start_s for a in proposal.actions},
-                    final_starts={a.goal_id:a.start_s for a in plan.actions},repairs=int(repaired),
-                    search=case['graph_outcome'].get('search') if method=='graph' else decision or None,
-                    wall_s=None if method=='graph' else timing, verification_wall_s=timing if method=='graph' else None)
-                row[method]=outcome
-            rows.append(row)
-        labels={'gds':'GDS','graph':'Графовый Transformer, сохранённый план',
-                'scratch':'Decision Transformer, с нуля','learned':'Decision Transformer, перенос'}
-        evidence={'records':rows,'dataset_id':cases['dataset_id'],'models':{k:v[2] for k,v in models.items()},
-                  'graph_weights_sha256':cases['graph_weights_sha256']}
-        differences={}
-        for row in rows:
-            new=row['learned'].get('objectives') or {}
-            old=row['scratch'].get('objectives') or {}
-            if 'ut1_uncertainty' in new and 'ut1_uncertainty' in old:
-                differences[row['instance_id']]=new['ut1_uncertainty']-old['ut1_uncertainty']
-        ref=publish_json(self.planner,'decision-transfer-comparison',evidence)
-        return self.keep(BenchmarkRun(name='decision-transfer',model_hash=models['learned'][2],dataset_hash=cases['dataset_id'],
-            configuration={'role':'l2','method_labels':labels,'desired_return':adapted['parameters']['desired_return'],
-                'repair_policy':'one GDS repair for a rejected in-domain proposal',
-                'total_updates':adapted['metadata']['total_updates']},
-            metrics={'passed':None,'gates':{},'adapted_minus_scratch_sigma_ut1_s':differences,
-                     'research_scope':'descriptive paired comparison; independent scientific acceptance open'},
-            records=rows,artifacts=[ref],provenance={'results_ref':ref.to_dict(),'objective_definitions':{
-                'ut1_uncertainty':{'direction':'min','unit':'s'}},'models':evidence['models'],
-                'graph_weights_sha256':cases['graph_weights_sha256']}))
+    from planner.client.project_inputs import version_data
+    cases=task.planner.materialize(obj).to_dict()['data']
+    models={}
+    engine=task.planner.registry.get('training',MODULE)
+    for method,key in [('scratch','scratch'),('learned','adapted')]:
+        run=attributes[key]
+        run,contract,files=verified_model(task.planner,run,engine)
+        models[method]=(run,contract,files['weights'].sha256)
+    scratch,adapted=models['scratch'][1],models['learned'][1]
+    if ('initial_model_contract' in scratch or 'initial_model_contract' not in adapted
+            or scratch['metadata']['total_updates']!=adapted['metadata']['total_updates']
+            or scratch['metadata']['train_episodes']!=adapted['metadata']['train_episodes']
+            or any(v['metadata']['dataset_id']!=cases['dataset_id'] for v in (scratch,adapted))):
+        raise PlannerError('DECISION_COMPARISON_INVALID','Нужны закреплённые модели с равным бюджетом и одним целевым семейством')
+    rows=[]
+    base=ExperimentIntent.from_dict(cases['base_intent'])
+    for case in cases['cases']:
+        if (case['split'] not in ('test','ood_test') or case['family_id'] in adapted['metadata']['training_families']
+                or case['instance_id'] in adapted['metadata']['training_instances']):
+            raise PlannerError('DECISION_SPLIT_INVALID','Сравнение требует отдельного семейства')
+        restored=version_data({'base':base.name,'changes':case['intent_changes']},lambda name:base)
+        if digest(restored)!=case['intent_sha256']:
+            raise PlannerError('DECISION_COMPARISON_INVALID','Сохранённая физическая задача изменилась')
+        intent=ExperimentIntent.from_dict(restored)
+        if not intent.snapshot.sandbox or intent.seed!=case['seed'] or intent.snapshot.profile.scheduler!='gds':
+            raise PlannerError('DECISION_COMPARISON_INVALID','Требуется закреплённый учебный сеанс и его seed')
+        twin=task.planner.registry.resolve('twin',intent.snapshot)
+        row={k:case[k] for k in ('instance_id','family_id','split','seed')}
+        order=['gds','graph','scratch','learned']
+        if len(rows)%2:order.reverse()
+        row['execution_order']=list(order)
+        for method in order:
+            if task.planner.control:task.planner.control()
+            started=time.monotonic()
+            if method=='gds':
+                proposal=task.planner.schedule(intent)
+            elif method=='graph':
+                recorded=case['graph_choice']
+                if digest(recorded)!=case['choice_sha256']:
+                    raise PlannerError('DECISION_COMPARISON_INVALID','Изменился сохранённый план для сравнения')
+                original=ScheduleCandidate.from_dict({**recorded,'snapshot':restored['snapshot'],
+                                                     'goals':restored['goals'],'blocks':restored['blocks']})
+                proposal=task.planner.check(original) if original.status=='FEASIBLE' else original
+            else:
+                proposal=task.planner.propose(intent,model_entry=models[method][0],sandbox=True)
+            decision=proposal.provenance.get('decision_proposal',{})
+            repaired=method in models and proposal.status=='INFEASIBLE' and decision.get('fallback',{}).get('used') is False
+            plan=task.planner.repair(proposal) if repaired else proposal
+            outcome=evaluate_plan(task.planner,plan,intent.seed,twin)
+            timing=time.monotonic()-started
+            outcome.update(initial_status=proposal.status,original_slots=decision.get('slot_offsets'),
+                initial_starts={a.goal_id:a.start_s for a in proposal.actions},
+                final_starts={a.goal_id:a.start_s for a in plan.actions},repairs=int(repaired),
+                search=case['graph_outcome'].get('search') if method=='graph' else decision or None,
+                wall_s=None if method=='graph' else timing, verification_wall_s=timing if method=='graph' else None)
+            row[method]=outcome
+        rows.append(row)
+    labels={'gds':'GDS','graph':'Графовый Transformer, сохранённый план',
+            'scratch':'Decision Transformer, с нуля','learned':'Decision Transformer, перенос'}
+    evidence={'records':rows,'dataset_id':cases['dataset_id'],'models':{k:v[2] for k,v in models.items()},
+              'graph_weights_sha256':cases['graph_weights_sha256']}
+    differences={}
+    for row in rows:
+        new=row['learned'].get('objectives') or {}
+        old=row['scratch'].get('objectives') or {}
+        if 'ut1_uncertainty' in new and 'ut1_uncertainty' in old:
+            differences[row['instance_id']]=new['ut1_uncertainty']-old['ut1_uncertainty']
+    ref=publish_json(task.planner,'decision-transfer-comparison',evidence)
+    return task.keep(BenchmarkRun(name='decision-transfer',model_hash=models['learned'][2],dataset_hash=cases['dataset_id'],
+        configuration={'role':'l2','method_labels':labels,'desired_return':adapted['parameters']['desired_return'],
+            'repair_policy':'one GDS repair for a rejected in-domain proposal',
+            'total_updates':adapted['metadata']['total_updates']},
+        metrics={'passed':None,'gates':{},'adapted_minus_scratch_sigma_ut1_s':differences,
+                 'research_scope':'descriptive paired comparison; independent scientific acceptance open'},
+        records=rows,artifacts=[ref],provenance={'results_ref':ref.to_dict(),'objective_definitions':{
+            'ut1_uncertainty':{'direction':'min','unit':'s'}},'models':evidence['models'],
+            'graph_weights_sha256':cases['graph_weights_sha256']}))
 
 
 application_plugin=plugin(module,name='aps.decision-transformer',version='0.1.2',tasks=(ComparePolicies,))

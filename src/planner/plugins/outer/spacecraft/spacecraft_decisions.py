@@ -8,39 +8,33 @@ import math
 from copy import deepcopy
 
 from planner.errors import PlannerError
+from planner.plugins.outer.optimization.goal_parameters import goals
 from planner.plugins.scheduler.spacecraft.calibrations.roll import rolled_parameters
 from planner.ports.schema import finite_number
 
 
 def selected_goals(intent, spec):
     """Разрешить явный goal_id либо группу goal_ids, включая service калибровки."""
-    if 'goal_ids' in spec and 'goal_id' in spec:
-        raise PlannerError('DECISION_INVALID', 'Задайте goal_id либо goal_ids')
-    names = spec.get('goal_ids', [spec.get('goal_id')])
-    if (not isinstance(names, list) or not names or any(not isinstance(n, str) or not n for n in names)
-            or len(names) != len(set(names))):
-        raise PlannerError('DECISION_INVALID', 'Roll требует непустой список разных целей')
-    goals = {g.name: g for g in intent.goals.get_items()}
-    if set(names) - goals.keys():
-        raise PlannerError('DECISION_INVALID', 'Цель roll отсутствует в задаче')
-    selected = {name: goals[name] for name in names}
+    selected = {goal.name: goal for goal in goals(intent, spec)}
+    available = intent.goals.get_all()
     for goal in list(selected.values()):
         if goal.kind == 'calibration_scan' and goal.parameters.get('service_goal_id'):
             service_id = goal.parameters['service_goal_id']
-            if service_id not in goals:
-                raise PlannerError('DECISION_INVALID', 'Нет service связанной калибровки')
-            selected[service_id] = goals[service_id]
-    for goal in goals.values():
+            if service_id not in available:
+                raise PlannerError('ROLL_SERVICE_INVALID', 'Нет service связанной калибровки')
+            selected[service_id] = available[service_id]
+    for goal in available.values():
         if (goal.kind == 'calibration_scan' and goal.parameters.get('service_goal_id') in selected
                 and goal.name not in selected):
-            raise PlannerError('DECISION_INVALID', 'Roll service задаётся через связанную calibration_scan')
+            raise PlannerError('ROLL_SERVICE_INVALID', 'Roll service задаётся через связанную calibration_scan')
     return selected
 
 
 class SpacecraftRoll:
     """Смещение rad от исходной ориентации каждой выбранной цели."""
 
-    IMPLEMENTATION_FILES = {'roll': '../../scheduler/spacecraft/calibrations/roll.py',
+    IMPLEMENTATION_FILES = {'goal_parameters': '../optimization/goal_parameters.py',
+        'roll': '../../scheduler/spacecraft/calibrations/roll.py',
         'orientation': '../../../physics/spacecraft/orientation.py', 'pointing': '../../twin/spacecraft/spacecraft_instrument.py',
         'sky_field': '../../../physics/spacecraft/sky_field.py',
         'calibration_catalogue': '../../../physics/astrometry/calibration.py',
@@ -55,15 +49,15 @@ class SpacecraftRoll:
                 continue
             selected = selected_goals(intent, spec)
             if names.intersection(selected):
-                raise PlannerError('DECISION_INVALID', 'Roll variables пересекаются по целям')
+                raise PlannerError('ROLL_TARGET_OVERLAP', 'Roll variables пересекаются по целям')
             names.update(selected)
 
     def apply(self, intent, spec, value):
         """Новое наведение/scan; каталог калибровок сохраняет исходный контракт."""
         if intent.snapshot.domain not in {'spacecraft', 'svlbi'} or spec.get('type', 'float') != 'float':
-            raise PlannerError('DECISION_INVALID', 'Roll требует spacecraft/SVLBI и type=float')
+            raise PlannerError('ROLL_DOMAIN_INVALID', 'Roll требует spacecraft/SVLBI и type=float')
         if not finite_number(value):
-            raise PlannerError('DECISION_INVALID', 'Roll должен быть конечным углом в радианах')
+            raise PlannerError('ROLL_DOMAIN_INVALID', 'Roll должен быть конечным углом в радианах')
         selected = selected_goals(intent, spec)
         config = intent.snapshot.config
         affected = set(selected)
@@ -77,13 +71,12 @@ class SpacecraftRoll:
             raise PlannerError('LOCKED_PLAN', 'Roll не изменяет прошлое и внутренности защищённого блока; сначала expand')
         allowed = {'point', 'spectral_survey', 'scan_bkna', 'scan_spacecraft', 'science_scan', 'calibration', 'calibration_scan', 'service_scan'}
         if any(g.kind not in allowed for g in selected.values()):
-            raise PlannerError('DECISION_INVALID', 'Этот режим не определяет изменение ориентации через roll')
+            raise PlannerError('ROLL_MODE_UNSUPPORTED', 'Этот режим не определяет изменение ориентации через roll')
         orientation = config['orientation']
         calibrations = [g for g in selected.values() if g.kind in {'calibration', 'calibration_scan'}]
-        calibration_ids = {g.name for g in calibrations}
         supports = {g.parameters.get('service_goal_id') for g in calibrations}
         for goal in selected.values():
-            if goal.name not in calibration_ids and goal.name not in supports:
+            if goal.kind not in {'calibration', 'calibration_scan'} and goal.name not in supports:
                 goal.parameters = rolled_parameters(goal, orientation['telescope_axis_body'], value)
         for goal in calibrations:
             if goal.kind == 'calibration':
@@ -97,7 +90,7 @@ class SpacecraftRoll:
                 options, _ = calibration_options(intent.snapshot, intent.goals, goal)
             option = next((o for o in options if o['goal'].target_id == goal.target_id), None)
             if option is None:
-                raise PlannerError('DECISION_INVALID', 'Исходный калибратор не соответствует действующему контракту')
+                raise PlannerError('ROLL_CALIBRATOR_UNAVAILABLE', 'Исходный калибратор не соответствует действующему контракту')
             goal.parameters = deepcopy(option['goal'].parameters)
             if goal.kind == 'calibration_scan':
                 selected[goal.parameters['service_goal_id']].parameters = deepcopy(option['service'].parameters)

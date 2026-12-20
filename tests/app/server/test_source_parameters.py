@@ -82,7 +82,7 @@ def test_patch_updates_declared_input_name_and_keeps_comments_and_opaque_functio
 ])
 def test_ambiguous_or_computed_parameters_are_not_faked_as_literals(change):
     description, files = source(); files['main.py'] = change(files['main.py'])
-    with pytest.raises(PlannerError): parse(description, files)
+    with pytest.raises(PlannerError, match='1270_SOURCE_GRAMMAR|1289_SOURCE_PARAMETER_INVALID'): parse(description, files)
 
 
 def test_prepared_values_must_match_the_explicit_source_contract():

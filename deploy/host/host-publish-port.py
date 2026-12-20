@@ -52,7 +52,7 @@ def forward():
 try:
     forward()
 except OSError as error:
-    print('APS port: ' + str(error), file=sys.stderr)
+    print('2662_HOST_RELAY_IO: APS port: ' + str(error), file=sys.stderr)
     sys.exit(1)
 '''
 RELAY = RELAY_TEMPLATE % '127.0.0.1'
@@ -63,9 +63,12 @@ def run(*args, check=True):
 
 
 def port(value):
-    number = int(value)
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
     if not 1024 <= number <= 65535:
-        raise argparse.ArgumentTypeError('Порт должен быть в диапазоне 1024..65535')
+        raise argparse.ArgumentTypeError('2349_HOST_PORT_INVALID: Порт должен быть в диапазоне 1024..65535')
     return number
 
 
@@ -113,7 +116,7 @@ def write_host_script(destination, *, bind, listen_port, host, target_port):
     """Prepare a stand-alone POSIX shell installer inside the container."""
     public = ipaddress.ip_address(bind)
     if getattr(public, 'scope_id', None) and not re.fullmatch(r'[A-Za-z0-9_.+-]+', public.scope_id):
-        raise ValueError('Некорректное имя сетевого интерфейса в публичном IPv6-адресе.')
+        raise ValueError('2347_HOST_IPV6_INTERFACE_INVALID: Некорректное имя сетевого интерфейса в публичном IPv6-адресе.')
     address = ipaddress.ip_address(host)
     if address.is_unspecified:
         address = ipaddress.ip_address('127.0.0.1' if address.version == 4 else '::1')
@@ -140,17 +143,17 @@ def write_host_script(destination, *, bind, listen_port, host, target_port):
 
 def install(container, bind, listen_port, target_port):
     if Path('/run/.containerenv').exists() or Path('/.dockerenv').exists():
-        raise RuntimeError('Эту команду выполняют на хосте, где запущен Podman, вне контейнера.')
+        raise RuntimeError('2353_HOST_RELAY_CONTEXT: Эту команду выполняют на хосте, где запущен Podman, вне контейнера.')
     for program in ('podman', 'systemctl'):
         if not shutil.which(program):
-            raise RuntimeError(f'На хосте не найден {program}.')
+            raise RuntimeError(f'2350_HOST_PROGRAM_MISSING: На хосте не найден {program}.')
     podman = shutil.which('podman')
     info = json.loads(run(podman, 'inspect', '--type', 'container', '--', container).stdout)[0]
     container_id = info['Id']
     if not re.fullmatch(r'[0-9a-f]{64}', container_id):
-        raise RuntimeError('Podman вернул некорректный ID контейнера.')
+        raise RuntimeError('2345_HOST_CONTAINER_ID_INVALID: Podman вернул некорректный ID контейнера.')
     if not info['State']['Running']:
-        raise RuntimeError('Сначала запустите сам контейнер в PPWMS; планировщик можно оставить выключенным.')
+        raise RuntimeError('2346_HOST_CONTAINER_STOPPED: Сначала запустите сам контейнер в PPWMS; планировщик можно оставить выключенным.')
     run(podman, 'exec', '--user', '0', container_id, '/usr/bin/python3', '-I', '-c',
         'import socket, threading; print("ok")')
     system = os.geteuid() == 0
@@ -162,7 +165,7 @@ def install(container, bind, listen_port, target_port):
         user = pwd.getpwuid(os.getuid()).pw_name
         linger = run('loginctl', 'show-user', user, '--property=Linger', '--value').stdout.strip()
         if linger != 'yes':
-            raise RuntimeError('Для работы после выхода и перезагрузки один раз выполните на хосте '
+            raise RuntimeError('2348_HOST_LINGER_DISABLED: Для работы после выхода и перезагрузки один раз выполните на хосте '
                                'sudo loginctl enable-linger "$(id -un)", затем повторите команду.')
     directory = (Path('/etc/systemd/system') if system else
                  Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'systemd/user')
@@ -171,7 +174,7 @@ def install(container, bind, listen_port, target_port):
     for filename, content in units.items():
         path = directory / filename
         if path.exists() and path.read_text() != content:
-            raise RuntimeError(f'{path} уже содержит другую настройку. Выберите другой --port '
+            raise RuntimeError(f'2352_HOST_RELAY_CONFIG_CONFLICT: {path} уже содержит другую настройку. Выберите другой --port '
                                'или сначала удалите прежний проброс по инструкции.')
         # show читает свойства экземпляра, а голый шаблон @.service отклоняет.
         # Проверочный экземпляр не запускается; FragmentPath указывает на шаблон
@@ -179,7 +182,7 @@ def install(container, bind, listen_port, target_port):
         lookup = filename.replace('@.service', '@aps-port-check.service')
         loaded = run(*control, 'show', lookup, '--property=FragmentPath', '--value').stdout.strip()
         if loaded and Path(loaded) != path:
-            raise RuntimeError(f'Имя {filename} уже используется: {loaded}')
+            raise RuntimeError(f'2354_HOST_UNIT_CONFLICT: Имя {filename} уже используется: {loaded}')
     name = f'aps-port-{listen_port}.socket'
     active = run(*control, 'is-active', '--quiet', name, check=False).returncode == 0
     if not active:
@@ -211,8 +214,10 @@ def main():
     try:
         install(args.container, str(args.bind), args.port, args.target_port)
     except subprocess.CalledProcessError as error:
-        raise SystemExit((error.stderr or error.stdout).strip() or str(error)) from None
-    except (OSError, RuntimeError, ValueError) as error:
+        raise SystemExit('2351_HOST_RELAY_COMMAND_FAILED: ' + ((error.stderr or error.stdout).strip() or str(error))) from None
+    except OSError as error:
+        raise SystemExit(f'2662_HOST_RELAY_IO: Проверьте адрес и порт службы. {error}') from None
+    except (RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from None
 
 

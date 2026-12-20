@@ -28,7 +28,7 @@ def python_packages(roots):
         dist = metadata.distribution(requirement.name)
         name = canonicalize_name(dist.metadata["Name"])
         if not requirement.specifier.contains(dist.version, prereleases=True):
-            raise ValueError(f"{requirement} conflicts with installed {name} {dist.version}")
+            raise ValueError(f"2476_CHECK_DEPENDENCY_VERSION: {requirement} conflicts with installed {name} {dist.version}")
         extras = frozenset(requirement.extras)
         if (name, extras) in seen:
             continue
@@ -85,18 +85,18 @@ def main():
         ]
         shipped = json.loads(archive.read(inventory))["packages"]
         numpy = json.loads((ROOT / "src/app/web/toolchain.json").read_bytes())["numpy"]
-        assert hashlib.sha256(archive.read("aps_app/web_assets/numpy.whl")).hexdigest() == numpy["sha256"]
-        assert any(item["name"] == "numpy" for item in shipped)
-        assert shipped and archive.read(notices[1])
+        if hashlib.sha256(archive.read("aps_app/web_assets/numpy.whl")).hexdigest() != numpy["sha256"]:
+            raise ValueError("2489_CHECK_NUMPY_WHEEL: NumPy checksum differs from toolchain.json")
+        if not any(item["name"] == "numpy" for item in shipped) or not archive.read(notices[1]):
+            raise ValueError("2656_CHECK_WEB_NOTICES: Check the web inventory and third-party notices")
         receipts = {name: hashlib.sha256(archive.read(name)).hexdigest() for name in notices}
     lock = json.loads((ROOT / "src/app/web/package-lock.json").read_bytes())
     web = []
     checksums = {(v.get("integrity"), v.get("version")) for v in lock["packages"].values()}
     for item in shipped:
-        if item["name"] == "numpy":
-            assert item["integrity"] == "sha256-" + numpy["sha256"] and item["version"] == numpy["version"]
-        else:
-            assert item["integrity"] and (item["integrity"], item["version"]) in checksums, item["name"]
+        allowed = {("sha256-" + numpy["sha256"], numpy["version"])} if item["name"] == "numpy" else checksums
+        if not item["integrity"] or (item["integrity"], item["version"]) not in allowed:
+            raise ValueError(f'2655_CHECK_WEB_LOCK: Check integrity and version of {item["name"]}')
         if not item["development"]:
             web.append(
                 {key: item[key] for key in ("name", "version", "license", "selected_license", "integrity")}
@@ -105,16 +105,16 @@ def main():
     manifest = json.loads((ROOT / "src/app/ide_extension/package.json").read_bytes())
     with ZipFile(extension) as archive:
         packaged = json.loads(archive.read("extension/package.json"))
-        for key in ("publisher", "name", "version", "license", "main"):
-            assert manifest[key] == packaged[key]
-        assert not packaged.get("extensionDependencies") and not packaged.get("extensionPack")
-        assert not any("/node_modules/" in path for path in archive.namelist())
-        assert archive.read("extension/LICENSE.txt")
+        if manifest != packaged or not archive.read("extension/LICENSE.txt"):
+            raise ValueError("2653_CHECK_VSIX_CONTENT: Check package.json and LICENSE.txt")
+        if packaged.get("extensionDependencies") or packaged.get("extensionPack") or any("/node_modules/" in path for path in archive.namelist()):
+            raise ValueError("2654_CHECK_VSIX_DEPENDENCIES: Unexpected dependencies in extension")
     for file in (app, core):
         with ZipFile(file) as archive:
             (desc,) = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
             dist = metadata.distribution("aps-app" if file == app else "asc-mission-planner")
-            assert dist.read_text("METADATA") == archive.read(desc).decode()
+            if dist.read_text("METADATA") != archive.read(desc).decode():
+                raise ValueError(f"2465_BUILD_WHEEL_IDENTITY: Installed METADATA does not match {file.name}")
     archives = [
         *wheels,
         extension,

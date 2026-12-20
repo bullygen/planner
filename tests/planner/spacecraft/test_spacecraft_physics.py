@@ -70,7 +70,7 @@ def test_native_rollback_with_repeated_timestamps_rejects_probe_without_crashing
     """Недостаточный slew может откатить native clock; такой prefix непригоден."""
     from planner.plugins.scheduler.checker import check_schedule
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from planner.ports.simulator import SimulationResult, SimulationStatus
+    from soap_adapter.contracts import SimulationResult, SimulationStatus
     path = tmp_path / "ephemeris.txt"
     path.write_text("header:\n  variables:\n    - timestamp:\n    - coord_x:\n    - coord_y:\n    - coord_z:\n"
                     "    - quat_w:\n    - quat_x:\n    - quat_y:\n    - quat_z:\n#End of header\n"

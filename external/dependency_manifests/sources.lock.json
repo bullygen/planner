@@ -20,39 +20,39 @@
             "status": "INPUT_INVALID",
             "errors": [
               {
-                "code": "1461_reaction_wheels.parameters",
+                "code": "1630_WHEEL_INERTIA_INVALID",
                 "message": "reaction_wheels[0]: Principal inertia must be positive and satisfy triangle inequalities"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[0]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[1]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[2]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[3]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[4]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[5]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[6]: Use explicit exhaust velocity, propellant mass and thrust limit"
               },
               {
-                "code": "1451_pulse_engines.parameters",
+                "code": "2266_SOAP_THRUSTER_PARAMETERS",
                 "message": "pulse_engines[7]: Use explicit exhaust velocity, propellant mass and thrust limit"
               }
             ]

@@ -12,10 +12,10 @@ from pathlib import Path
 from aps_app.jobs.offline.bundle import input_references, materialize_inputs, read_json, verify_bundle
 from aps_app.jobs.execution.environment import environment_digest, executor_manifest
 from aps_app.jobs.execution.invocation import JobInterrupted, invoke_request, job_failure, job_planner, job_subject, utc_now
-from aps_app.jobs.execution.publication import request_identity
 from aps_app.jobs.execution.run_artifacts import publish_run_evidence
 from planner.domain import MissionProject, RunManifest
 from planner.domain.jobs import artifact_references
+from planner.domain import ArtifactRef
 from planner.errors import PlannerError
 from planner.ports.run_control import RunControl
 from planner.ports.runtime_budget import install_budget
@@ -78,17 +78,17 @@ def execute_bundle(input_root, work_root):
             fixed_environment = request.get('provenance', {}).get('environment')
             if fixed_environment:
                 from aps_app.projects.catalogue.manifest import verify_environment
-                environment = read_json(store.project_path(project.name), fixed_environment['manifest_ref']['relative_path'])
+                environment = read_json(store.project_path(project.name), ArtifactRef.from_dict(fixed_environment['manifest_ref']).relative_path)
                 if (environment['digest'] != fixed_environment['manifest_digest']
                         or environment['catalog_digest'] != fixed_environment['catalog_digest']):
                     raise PlannerError('ENVIRONMENT_MANIFEST_CHANGED', 'Закреплённый каталог изменился')
                 verify_environment(planner, environment)
-            manifest = RunManifest(name=request['job_id'], project_fingerprint=request['project_fingerprint'],
+            manifest = RunManifest(name=request['name'], project_fingerprint=request['project_fingerprint'],
                 snapshot_hash=digest(job_subject(project, request['object_name']).to_dict()),
                 started_at=utc_now(), versions=versions, state='EVALUATING',
                 pipeline={'operation': request['operation'], 'obj': request['object_name'], **request['attributes']},
                 artifacts=input_references(request), provenance={
-                    'execution_kind': request['execution_kind'], 'job_request': request_identity(request),
+                    'execution_kind': request['execution_kind'], 'request_sha256': digest(request),
                     'fencing_token': bundle['fencing_token'], 'executor': executor,
                     **({'resource_allocation': bundle['resource_allocation']} if bundle.get('resource_allocation') else {}),
                     **{key: request['provenance'][key] for key in ('environment', 'experiment_revision')

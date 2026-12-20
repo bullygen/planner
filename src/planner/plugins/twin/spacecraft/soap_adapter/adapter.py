@@ -7,13 +7,11 @@ from pathlib import Path
 from soap_adapter import SoapAdapter as NativeSoapAdapter, SoapSimulator, SoapUnavailableError
 from soap_adapter.cache import CachedSoapSimulator
 from soap_adapter.contracts import SimulationResult as NativeResult, SimulationStatus as NativeStatus
-from soap_adapter.contracts import SimulationIssue as NativeIssue
 from soap_adapter.errors import SoapAdapterError
 
 from planner.errors import PlannerError, error_code, error_name
-from planner.domain.simulation import SimulatorRequestEnvelope, simulator_request
+from planner.domain.simulation import SimulatorRequestEnvelope, SimulatorResultEnvelope, simulator_request
 from planner.ports.runtime_budget import consume_simulator_call
-from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus, SimulationIssue
 from planner.plugins.twin.spacecraft.soap_storage import native_tables
 from planner.storage.local_project_store import digest
 
@@ -21,25 +19,13 @@ from planner.storage.local_project_store import digest
 def soap_issue(item):
     """Сохранить код SOAP рядом с постоянным кодом APS для той же причины."""
     raw = item["code"]
-    name = raw
-    if raw[:1].isdigit() and error_name(raw) == raw:
+    name = error_name(raw)
+    if raw[:1].isdigit() and name == raw:
         name = "SOAP_WARNING" if item["severity"] == "warning" else "SOAP_ERROR"
     code = error_code(name)
-    return SimulationIssue(**{**item, "code": code, "source_code": raw if raw != code else None})
-
-
-def _native_result(value):
-    if isinstance(value, SimulationResult):
-        fields = value.to_dict()
-        try:
-            fields['status'] = NativeStatus(fields['status'])
-        except ValueError as error:
-            raise PlannerError('SIMULATOR_STATUS_UNSUPPORTED', 'SOAP backend вернул статус вне контракта своей библиотеки') from error
-        for issue in fields['issues']:
-            issue['code'] = issue.pop('source_code', issue['code'])
-        fields['issues'] = tuple(NativeIssue(**item) for item in fields['issues'])
-        return NativeResult(**fields)
-    return value
+    if code == "0000_EXTERNAL_ERROR":
+        code = "1612_UNKNOWN_NATIVE_ERROR"
+    return item if raw == code else {**item, "code": code, "source_code": raw}
 
 
 def uncached(backend):
@@ -50,7 +36,7 @@ def uncached(backend):
 
 
 class _BackendBoundary:
-    """Bind the project tables before caching and adapt neutral backend results."""
+    """Bind the project tables before caching."""
 
     def __init__(self, backend):
         self.backend = backend
@@ -60,9 +46,7 @@ class _BackendBoundary:
         if name in {'validate', 'run', 'run_sequence'}:
             root = getattr(uncached(self.backend), 'data_root', None)
             files = root / 'Files' if root is not None else None
-            return lambda payload, *a, **kw: _native_result(method(native_tables(payload, files), *a, **kw))
-        if name == 'rerun':
-            return lambda *args, **kwargs: _native_result(method(*args, **kwargs))
+            return lambda payload, *a, **kw: method(native_tables(payload, files), *a, **kw)
         return method
 
 
@@ -70,7 +54,7 @@ class SoapAdapter:
     """Planner connector; installation, payload and native execution belong to soap_adapter."""
 
     simulator_id = 'soap'
-    IMPLEMENTATION_FILES = {'request': '../../../../ports/simulator.py'}
+    IMPLEMENTATION_FILES = {'request': '../../../../domain/simulation/__init__.py'}
     IMPLEMENTATION_PACKAGES = ('asc-soap-adapter',)
     install = staticmethod(NativeSoapAdapter.install)
 
@@ -107,22 +91,23 @@ class SoapAdapter:
         try:
             result = getattr(NativeSoapAdapter(_BackendBoundary(self.simulator)), method)(*args, **kwargs)
         except SoapUnavailableError as error:
-            raise PlannerError('SOAP_RUNTIME_UNAVAILABLE',
-                               'Проверьте установку SOAP, исполняемый файл и его библиотеки.',
-                               reason=str(error)) from error
+            raise PlannerError(error.code, error.message) from error
+        except KeyError as error:
+            if method == 'replay' and str(error.args[0]).startswith('2255_SOAP_RUN_NOT_FOUND'):
+                raise PlannerError('SOAP_RUN_NOT_FOUND', 'Указанный запуск SOAP отсутствует') from error
+            raise
         except SoapAdapterError as error:
             raise PlannerError(error.code, error.message, **error.details) from error
         if isinstance(result, NativeResult):
+            if not isinstance(result.status, NativeStatus):
+                raise PlannerError('SIMULATOR_STATUS_UNSUPPORTED', 'SOAP вернул статус вне контракта своей библиотеки')
             fields = result.to_dict()
-            fields['status'] = SimulationStatus(fields['status'])
-            fields['issues'] = tuple(soap_issue(item) for item in fields['issues'])
-            return SimulationResult(**fields)
+            fields['issues'] = [soap_issue(item) for item in fields['issues']]
+            return SimulatorResultEnvelope.from_native(fields, simulator=self.simulator_id)
         return result
 
     def run(self, request, *, cancelled=None):
-        if isinstance(request, SimulatorRequest):
-            request = request.to_dict()
-        elif isinstance(request, SimulatorRequestEnvelope) or isinstance(request, dict) and 'type' in request:
+        if isinstance(request, SimulatorRequestEnvelope) or isinstance(request, dict) and 'type' in request:
             request = simulator_request(request).native_dict()
         return self._call('run', request, cancelled=cancelled)
 
@@ -134,10 +119,10 @@ class SoapAdapter:
         ArtifactRefs invented for missing files.
         """
         references, evidence = {}, {}
-        root = result.run_directory
-        if root is not None:
-            root = root.resolve()
-            for role, filename in result.artifacts.items():
+        root = result.native_artifacts.get("run_directory")
+        if root:
+            root = Path(root).resolve()
+            for role, filename in result.native_artifacts.items():
                 path = Path(filename).resolve()
                 if not path.is_relative_to(root) or not path.is_file():
                     continue
@@ -154,7 +139,9 @@ class SoapAdapter:
                         # Missing evidence stays unavailable. It does not change
                         # the native execution outcome or certify its physics.
                         pass
-        return result.to_envelope(simulator=self.simulator_id, artifact_refs=references, provenance=evidence)
+        result.artifact_refs.update(references)
+        result.provenance.update(evidence)
+        return result
 
     def status(self):
         return self._call('status')
@@ -162,8 +149,8 @@ class SoapAdapter:
     def capabilities(self):
         return self._call('capabilities')
 
-    def ensure_ready(self, *, force_check=False):
-        return self._call('ensure_ready', force_check=force_check)
+    def ensure_ready(self):
+        return self._call('ensure_ready')
 
     def validate(self, payload, **options):
         return self._call('validate', payload, **options)

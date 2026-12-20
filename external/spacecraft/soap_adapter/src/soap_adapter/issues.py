@@ -56,7 +56,11 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
     """Load every documented SOAP status row as runtime classifier data."""
 
     entries: list[CatalogEntry] = []
-    for raw in STATUS_DOCUMENT.read_text(encoding="utf-8").splitlines():
+    try:
+        lines = STATUS_DOCUMENT.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as error:
+        raise RuntimeError(f"2224_SOAP_CATALOGUE_INVALID: {error}") from error
+    for raw in lines:
         match = _TABLE_ROW.match(raw)
         if not match:
             continue
@@ -74,7 +78,7 @@ def load_catalog() -> tuple[CatalogEntry, ...]:
             )
         )
     if not entries:
-        raise RuntimeError(f"SOAP status catalogue is empty: {STATUS_DOCUMENT}")
+        raise RuntimeError(f"2224_SOAP_CATALOGUE_INVALID: SOAP status catalogue is empty: {STATUS_DOCUMENT}")
     return tuple(entries)
 
 

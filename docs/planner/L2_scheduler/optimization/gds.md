@@ -49,7 +49,7 @@ GdsScheduler(twin=None, *, physical_checks=True,
 `with_twin(twin)` возвращает отдельный связанный экземпляр L2, не меняя реестр.
 
 Адаптер реализует `prepare(snapshot, goals, twin=..., origin_s=...,
-planning_quantum_s=..., prefix=..., forecast_end_s=..., constraint_goals=...)`.
+prefix=..., forecast_end_s=..., constraint_goals=...)`.
 Его контекст задаёт конечное `initial_state`, `resource_name` и
 `install(problem, operation_wrapper=...)`. Для ненулевых переходов требуется
 `transition_action(goal, start_s, duration_s)`, возвращающий действие и цель.

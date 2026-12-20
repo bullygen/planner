@@ -119,7 +119,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
         from aps_app.projects.inputs.uploads import InputUpload
         actor = authorize(request, capability='edit', mutation=True)['user_id']
         if 'content-encoding' in request.headers or ('content-length' in request.headers and request.headers['content-length'] != str(size_bytes)):
-            raise PlannerError('INPUT_INVALID', 'Передайте точные байты заявленного размера')
+            raise PlannerError('INPUT_UPLOAD_SIZE', 'Передайте точные байты заявленного размера')
         value = InputUpload(service, project_id, actor, sha256, size_bytes, request.headers.get('content-type', 'application/octet-stream'),
                             filename, replace_sha256=replace_sha256)
         try:
@@ -184,7 +184,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
         expected = request.headers.get('if-match')
         if 'if-none-match' in request.headers:
             if request.headers['if-none-match'] != '*' or expected is not None:
-                raise PlannerError('INPUT_INVALID', 'Некорректное условие изменения участника')
+                raise PlannerError('PROJECT_MEMBER_CONDITION', 'Некорректное условие изменения участника')
             expected = 'absent'
         await run_in_threadpool(service.set_member, project_id, actor, member['user_id'], expected=expected, **body)
         return {'ok': True}
@@ -237,7 +237,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
         actor = authorize(request, mutation=True, capability='edit')['user_id']
         body = await json_body(request, 'base_revision', 'object_name', 'source_text', 'bindings')
         if not isinstance(body['bindings'], dict):
-            raise PlannerError('INPUT_INVALID', 'bindings должен быть словарём входов')
+            raise PlannerError('SOURCE_BINDINGS_INVALID', 'bindings должен быть словарём входов')
         check_paths(body['bindings'])
         result = await run_in_threadpool(service.configure, project_id, branch_id, actor,
             base_revision=body['base_revision'], entity={'type': 'PipelineDefinition', 'name': body['object_name']},
@@ -370,7 +370,7 @@ def install_routes(app, service, authorize, json_body, check_paths):
                                optional=('changes','content','variant','movable'), max_bytes=9*1024**2)
         if ('content' in body and (not isinstance(body['content'], str) or 'changes' in body or 'movable' in body)
                 or 'content' not in body and not isinstance(body.get('changes'), list)):
-            raise PlannerError('INPUT_INVALID', 'Нужны версия, исходное задание, шаг и правки календаря')
+            raise PlannerError('CALENDAR_EDIT_SOURCE', 'Нужны версия, исходное задание, шаг и правки календаря')
         value = await run_in_threadpool(service.calendar_version, project_id, branch_id, actor, source_guard=check_paths,
                                         request_key=request.headers.get('idempotency-key'), **body)
         return JSONResponse(value, status_code={'accepted': 200, 'conflict': 409, 'invalid': 400, 'rejected': 403}[value['status']])

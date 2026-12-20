@@ -46,7 +46,7 @@ def install_preferences(problem, preferences, goals, indices, *, origin_s, quant
     """Точные unary/pair функции; внешние immutable действия окна — константы."""
     if not preferences:
         return
-    outside = {a.goal_id: a for a in window.preserved if a.goal_id not in indices} if window else {}
+    outside = {a.goal_id: a for a in window.outside} if window else {}
     for preference in preferences:
         if preference.expression['kind'] != 'precedence':
             for key in preference.goal_ids:

@@ -13,14 +13,14 @@ def _catalogue() -> dict[str, str]:
 
 
 def error_name(code: str) -> str:
-    """Вернуть символьное имя из текущего или ранее сохранённого кода."""
+    """Прочитать имя из четырёхзначного кода APS."""
     if isinstance(code, str) and re.fullmatch(r"[0-9]{4}_[A-Z][A-Z0-9_]*", code):
         return code[5:]
     return code
 
 
 def error_code(code: str) -> str:
-    """Привести прежнее имя к коду APS. Сохранить номер более нового сервера."""
+    """Найти номер по имени. Сохранить переданный внешним поставщиком код."""
     if not isinstance(code, str):
         return "0000_EXTERNAL_ERROR"
     name = error_name(code)

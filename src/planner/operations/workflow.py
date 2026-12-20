@@ -46,10 +46,6 @@ class PlannerOperation(Super):
         from planner.runtime.runs.results import keep_result
         return keep_result(self.planner, entity, namespace=self.OPERATION)
 
-    def engine(self, kind, snapshot):
-        """Выбрать установленный engine только из профиля текущего snapshot."""
-        return self.planner.registry.resolve(kind, snapshot)
-
 
 def objective_values(schedule, science, twin, robustness=None, *, observation=None, plugins=None, source_kinds=None):
     """Выбрать метрики и перевести из объявленных L3/L4 единиц в единицы цели."""
@@ -178,7 +174,7 @@ def optimize_repaired_plans(task, intent, options, repair, *, directory):
         units = objective_units(plan.snapshot)
         return task.keep(_score_execution(planner, candidate.snapshot, plan, execution, science, engines, units))
 
-    result = task.engine("outer", intent.snapshot).optimize(intent, options["variables"], evaluate,
+    result = task.planner.registry.resolve("outer", intent.snapshot).optimize(intent, options["variables"], evaluate,
         planner.run_directory / directory, mode="pareto",
         generations=options.get("generations", 10), population=options.get("population", 24),
         control=planner.control, progress=planner.progress)
@@ -324,7 +320,7 @@ class Planning(PlannerOperation):
         identity = schedule_hash(supplied)
         from planner.runtime.runs.runtime_inputs import bind_inputs, check_inputs, input_provenance, resolve_inputs, schedule_inputs
         inputs=resolve_inputs(self.planner,schedule_inputs(obj,attributes.get('inputs')))
-        engine,identities=bind_inputs(self.engine('twin',obj.snapshot),inputs)
+        engine,identities=bind_inputs(self.planner.registry.resolve('twin',obj.snapshot),inputs)
         evidence=input_provenance(inputs,identities)
         if obj.diagnostics.get('runtime_inputs') and obj.diagnostics['runtime_inputs']!=evidence:
             raise PlannerError('RUNTIME_INPUT_RECHECK_REQUIRED','Дополнительный вход изменился после проверки расписания')
@@ -340,13 +336,13 @@ class Planning(PlannerOperation):
         """Частичный отказ L3 не запрещает анализ реально полученных измерений."""
         obj = self.planner.materialize(obj)
         from planner.runtime.engines.science import run_science
-        return self.keep(run_science(self.engine('observation', obj.schedule.snapshot), 'generate', obj,
+        return self.keep(run_science(self.planner.registry.resolve('observation', obj.schedule.snapshot), 'generate', obj,
                                     seed=attributes.get('seed', obj.schedule.snapshot.seed)))
 
     def _infer_syntheticdataset(self, obj, attributes):
         """Нет скрытого quality score: результат engine содержит интерпретируемые метрики."""
         from planner.runtime.engines.science import run_science
-        return self.keep(run_science(self.engine('science', obj.snapshot), 'infer', self.planner.materialize(obj)))
+        return self.keep(run_science(self.planner.registry.resolve('science', obj.snapshot), 'infer', self.planner.materialize(obj)))
 
     def _evaluate_experimentintent(self, obj, attributes):
         """Repair ограничен бюджетом; неудача не включается в feasible Pareto."""
@@ -388,7 +384,7 @@ class Planning(PlannerOperation):
         """Directory задаёт доверенный worker, а UI передаёт только budgets/variables."""
         if self.planner.run_directory is None:
             raise PlannerError("RUN_CONTEXT_REQUIRED", "Optimizer требует каталог durable run")
-        engine = self.engine("outer", obj.snapshot)
+        engine = self.planner.registry.resolve("outer", obj.snapshot)
         mode = attributes.get("mode", "pareto")
         from planner.runtime.engines.optimization import run_optimizer
         result = run_optimizer(engine, obj, attributes, self.planner.evaluate,

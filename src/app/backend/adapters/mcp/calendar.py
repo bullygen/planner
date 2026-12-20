@@ -74,7 +74,7 @@ def register(app, tool, principal, invoke, check_paths):
         Baselines require dataset and optionally a station pair. Baselines and benchmark use row offset/limit.
         For large JSON use page_offset=next_offset in characters, keeping the row filters fixed."""
         if view == 'baselines' and not dataset:
-            raise PlannerError('INPUT_INVALID', 'Укажите набор данных для баз РСДБ')
+            raise PlannerError('CALENDAR_VLBI_DATASET', 'Укажите набор данных для баз РСДБ')
         value = await invoke(ctx, projects.read_job, job_id, calendar=view, step=step, variant=variant,
             solver_section=section, constraint_goal=constraint_goal, constraint_action=constraint_action,
             plot_field=field, start_s=start_s, end_s=end_s, group_offset=group_offset, group_limit=group_limit,
@@ -120,7 +120,7 @@ def register(app, tool, principal, invoke, check_paths):
         Pass changes from preview_schedule and optionally movable IDs, or pass exported content alone.
         This does not start a check or repair. Use submit_run separately for that."""
         if (changes is None) == (not content) or (content and movable is not None):
-            raise PlannerError('INPUT_INVALID', 'Передайте список правок или файл расписания')
+            raise PlannerError('CALENDAR_EDITS_REQUIRED', 'Передайте список правок или файл расписания')
         return await invoke(ctx, projects.calendar_version, branch, capability='edit', base_revision=base_revision,
             job=job_id, step=step, variant=variant, name=name, changes=changes, movable=movable, content=content or None,
             source_guard=check_paths, request_key=request_key)

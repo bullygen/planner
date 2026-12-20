@@ -37,7 +37,7 @@
   {"file": "tutorials/workflows/05_windowed_execution.py", "args": ["--output", "{work}/out/windowed.json"]},
   {"file": "tutorials/workflows/06_orbit_window_workflow.py", "args": ["--data-root", "{work}/projects", "--orbit", "{models}/soap/Files/final_orbit370.txt", "--search-start-utc", "2030-05-19T01:32:00Z", "--search-end-utc", "2030-05-19T01:42:00Z", "--search-step-s", "30", "--window-s", "60", "--max-mean-projection-m", "200000000"]},
   {"file": "tutorials/workflows/07_svlbi_receiver_modes.py", "args": ["--output", "{work}/out/receiver-modes"]},
-  {"file": "tutorials/workflows/08_svlbi_geometry.py", "args": ["--execution", "{work}/inputs/svlbi-execution.json", "--source-id", "synthetic-image-source", "--output", "{work}/out/geometry.json"]},
+  {"file": "tutorials/workflows/08_svlbi_geometry.py", "args": ["--project", "{work}/S01/projects/svlbi-image", "--source-id", "synthetic-image-source", "--output", "{work}/out/geometry.json"]},
   {"file": "tutorials/scenarios/S05/main.py", "args": []},
   {"file": "tutorials/workflows/09_multistation_delivery.py", "args": ["--run"]},
   {"file": "tutorials/scenarios/S01/main.py", "args": [], "ephemeris": "{models}/ariadna/linux_p1550p2650.440t", "eop": "{eop}"},

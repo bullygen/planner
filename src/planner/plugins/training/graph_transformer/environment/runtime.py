@@ -43,7 +43,7 @@ def runtime_scheduler(planner, snapshot, *, twin=None):
             or any(not callable(getattr(engine, method, None)) for method in ('plan', 'check', 'repair'))):
         raise PlannerError('TRAINING_RUNTIME_INVALID', 'Baseline должен поддерживать plan/check/repair и выбранный прибор')
     # A wrapper can forward the same learned engine under a different Python class.
-    if spec.plugin_id == 'learned' and spec.capabilities.get('baseline_fallback') is True:
+    if spec.name == 'learned' and spec.capabilities.get('baseline_fallback') is True:
         raise PlannerError('TRAINING_RUNTIME_INVALID', 'Learned engine не может быть собственным baseline')
     return engine
 

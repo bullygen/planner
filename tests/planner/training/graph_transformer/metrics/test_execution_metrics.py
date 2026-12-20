@@ -17,7 +17,7 @@ def fixture(domain="spacecraft", success=True):
              NS(name="slew", parameters={"generated_transition": True})]
     plan = NS(snapshot=NS(domain=domain, config={}), goals=NS(get_items=lambda: goals), status="FEASIBLE")
     execution = NS(success=success, executed_actions=[NS(goal_id="a"), NS(goal_id="a"), NS(goal_id="slew")],
-                   telemetry=[], final_state={}, provenance={"engine": {"plugin_id": "soap"}})
+                   telemetry=[], final_state={}, provenance={"engine": {"name": "soap"}})
     return plan, execution
 
 

@@ -14,12 +14,11 @@ import numpy as np
 from planner.ports.schema import finite_number
 from planner.runtime.engines.implementation import engine_spec
 from planner.domain import ScienceEvaluation, SyntheticDataset
-from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
 from planner.plugins.science.spacecraft.coverage import masks
 from planner.plugins.science.label_sources import declare
 from planner.plugins.science.svlbi import VisibilityObservationEngine, observation_geometry, validate_spectral_configuration
-from planner.plugins.science.visibility.records import RECORD_SCHEMA, RECORD_UNITS, validate_observation_record
+from planner.plugins.science.visibility.records import validate_observation_record
 
 
 def geometry_configuration(config):
@@ -68,8 +67,7 @@ def dirty_beam(uvw, grid):
 class GeometryObservationEngine(VisibilityObservationEngine):
     """Сетка исполненных КА–Земля проекций; calibration/loss masks общие с L4 image."""
 
-    IMPLEMENTATION_FILES = {**VisibilityObservationEngine.IMPLEMENTATION_FILES,
-                            'visibility_geometry': 'svlbi.py', 'record_contract': 'visibility/records.py'}
+    IMPLEMENTATION_FILES = {'visibility_geometry': 'svlbi.py', 'record_contract': 'visibility/records.py'}
 
     def __init__(self, *, artifact_store=None, project_id=None):
         self.artifact_store, self.project_id = artifact_store, project_id
@@ -80,34 +78,26 @@ class GeometryObservationEngine(VisibilityObservationEngine):
     def exposure_actions(self, schedule):
         """Выбирать science scans заданной цели без обязательной sky model."""
         source = geometry_configuration(schedule.snapshot.config)['source_id']
-        return [a.name for a in schedule.actions if a.kind == 'science_scan' and a.target_id == source]
+        return [a.name for a in self._scans(schedule, source)]
 
     def generate(self, execution, seed=42):
         """Детерминированная geometry-only запись: visibility/sigma остаются null."""
         snapshot = execution.schedule.snapshot
         config = geometry_configuration(snapshot.config)
         records, _, arrays = observation_geometry(execution, geometry=config, artifact_store=self.artifact_store, project_id=self.project_id)
-        selected = self.exposure_actions(execution.schedule)
-        intervals = {action.name: masks.intersect(
-            masks.union((r['start_s'], r['end_s']) for r in records if r['scan_id'] == action.name and r['band'] == band)
-            for band in action.parameters['bands'])
-            for action in execution.schedule.actions if action.name in selected}
-        return SyntheticDataset(name='uv-' + execution.name, snapshot=snapshot.clone(),
-            schedule_hash=schedule_hash(execution.schedule), records=records, arrays=arrays, fidelity='geometry_only',
-            provenance={'engine': self.spec.clone(), 'delay_model': arrays.pop('delay_model_provenance'), 'records_schema': RECORD_SCHEMA, 'record_units': dict(RECORD_UNITS),
-                'sampling': {'location': 'interval_midpoint', 'maximum_interval_s': config['sample_interval_s'],
-                             'time_bandwidth_smearing': 'not_modeled'},
-                'calibration_scope': 'executed_service_and_calibration_same_station; no_flux_snr_quality_claim',
-                'ground_array': {'array_id': snapshot.config['array_id'],
-                                 'station_ids': [s['station_id'] for s in snapshot.config['stations']]},
-                'observation_assessment': masks.assessment(execution.schedule, selected, intervals)})
+        common, _ = self._observation(execution, config['source_id'], records, arrays,
+            sampling={'location': 'interval_midpoint', 'maximum_interval_s': config['sample_interval_s'],
+                      'time_bandwidth_smearing': 'not_modeled'},
+            calibration_scope='executed_service_and_calibration_same_station; no_flux_snr_quality_claim')
+        return SyntheticDataset(**common, name='uv-' + execution.name, arrays=arrays, fidelity='geometry_only')
 
 
 class GeometryScienceEngine:
     """UV и point-source response без sky/noise/Fisher/reconstruction claims."""
 
     DOMAINS = ('svlbi',)
-    IMPLEMENTATION_FILES = {**GeometryObservationEngine.IMPLEMENTATION_FILES, 'label_sources': 'label_sources.py'}
+    IMPLEMENTATION_FILES = {**VisibilityObservationEngine.IMPLEMENTATION_FILES,
+                            **GeometryObservationEngine.IMPLEMENTATION_FILES, 'label_sources': 'label_sources.py'}
     configuration_unit = VisibilityObservationEngine.configuration_unit
     METRIC_UNITS = {key: '1' for key in ('observations', 'min_projected_baseline_lambda', 'max_projected_baseline_lambda')}
 

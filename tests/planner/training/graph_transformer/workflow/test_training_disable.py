@@ -130,7 +130,7 @@ def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(s
     from planner.domain import EngineSpec
     data = selection; data.intent.snapshot.domain = 'laboratory'
     class LaboratoryScheduler:
-        spec = EngineSpec(name='bench', kind='scheduler', plugin_id='bench', plugin_version='1.0',
+        spec = EngineSpec(name='bench', kind='scheduler', plugin_version='1.0',
                           implementation_digest='b'*64, domains=['laboratory'])
         def plan(self, intent):
             data.calls.append(('scheduler','bench'))
@@ -140,7 +140,7 @@ def test_unknown_instrument_selects_its_declared_baseline_without_core_changes(s
         def repair(self, schedule, feedback):
             return schedule.clone()
     class LaboratoryOuter:
-        spec = EngineSpec(name='bench-search', kind='outer', plugin_id='bench-search', plugin_version='1.0',
+        spec = EngineSpec(name='bench-search', kind='outer', plugin_version='1.0',
                           implementation_digest='c'*64, domains=['laboratory'], capabilities={
                               'optimizer_modes': {'pareto': {'type':'object', 'properties': {
                                   'generations': {'type':'integer'}, 'population': {'type':'integer'}},

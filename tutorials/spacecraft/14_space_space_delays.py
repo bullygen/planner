@@ -264,11 +264,11 @@ def main():
         args.project_bundle = Path(context["inputs"]["project_bundle"])
         args.output = Path(context["outputs"]["polynomials"])
     if bool(args.execution) != bool(args.project_bundle):
-        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Для сохранённого исполнения укажите и проект, и имя результата")))
+        parser.error(str(PlannerError("DELAY_EXECUTION_PAIR", "Для сохранённого исполнения укажите и проект, и имя результата")))
     if args.nominal and (args.ephemeris or args.eop or args.execution):
-        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "--nominal не использует научные файлы или сохранённое исполнение")))
+        parser.error(str(PlannerError("NOMINAL_INPUT_CONFLICT", "--nominal не использует научные файлы или сохранённое исполнение")))
     if args.run and not args.nominal and not context and (args.ephemeris is None or args.eop is None):
-        parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "--run требует --ephemeris и --eop")))
+        parser.error(str(PlannerError("DELAY_MODEL_INPUT_INVALID", "--run требует --ephemeris и --eop")))
     if args.execution:
         if not args.run:
             parser.error(str(PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Для расчёта по сохранённому исполнению добавьте --run")))

@@ -59,9 +59,7 @@ def test_instruments_are_distinct_but_share_one_state_and_one_physical_exposure(
     assert len(devices) == 2 and all(row['state_owner_id'] == bodies[0]['id'] for row in devices)
     before = source.to_dict()
     with MissionPlanner(project) as planner:
-        bound = bind_system(planner, system)
-        assert bound.data['stateful_inputs'] == [source.name]
-        program = compile_system_program(planner, bound)
+        program = compile_system_program(planner, bind_system(planner, system))
         goal, = program.goals.get_items()
         assert goal.resources == [source.snapshot.config['stations'][0]['station_id']]
         assert goal.parameters['instrument_ids'] == ['rx_a', 'rx_b']

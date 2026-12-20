@@ -14,6 +14,7 @@ from soap_adapter.contracts import SimulationIssue
 
 from soap_adapter.actions import SoapAction
 from soap_adapter.issues import make_issue
+from soap_adapter.errors import SoapAdapterError
 
 DEFAULT_INPUT_FILES = {
     "egm_path": "EGM2008.dat",
@@ -46,42 +47,49 @@ def load_payload(source: Mapping[str, Any] | str | Path) -> tuple[dict[str, Any]
     path = Path(source).expanduser().resolve()
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise SoapAdapterError("2228_SOAP_CONFIG_READ", f"Cannot read {path}: {exc}") from exc
+    except UnicodeError as exc:
+        raise SoapAdapterError("2227_SOAP_CONFIG_JSON", f"Invalid UTF-8 in {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
-        raise ValueError(
+        raise SoapAdapterError("2227_SOAP_CONFIG_JSON",
             f"SOAP configuration is not valid JSON at line {exc.lineno}, "
             f"column {exc.colno}: {exc.msg}"
         ) from exc
     if not isinstance(data, dict):
-        raise ValueError("SOAP JSON root must be an object")
+        raise SoapAdapterError("2229_SOAP_CONFIG_ROOT", "SOAP JSON root must be an object")
     return data, path.parent
 
 
 def _number(value: Any, field: str, *, positive: bool = False, nonnegative: bool = False) -> float:
     if isinstance(value, bool):
-        raise ValueError(f"{field} must be a number")
-    result = float(value)
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be a number")
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError) as error:
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be a number") from error
     if not math.isfinite(result):
-        raise ValueError(f"{field} must be finite")
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be finite")
     if positive and result <= 0:
-        raise ValueError(f"{field} must be positive")
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be positive")
     if nonnegative and result < 0:
-        raise ValueError(f"{field} must be non-negative")
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be non-negative")
     return result
 
 
 def _vector(value: Any, length: int, field: str) -> tuple[float, ...]:
     if not isinstance(value, (list, tuple)) or len(value) != length:
-        raise ValueError(f"{field} must contain {length} values")
+        raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must contain {length} values")
     return tuple(_number(item, field) for item in value)
 
 
 def parse_time(value: Any, field: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError(f"{field} must be an ISO timestamp string")
+        raise SoapAdapterError("2267_SOAP_TIME_INVALID", f"{field} must be an ISO timestamp string")
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError(f"{field} is not a valid ISO timestamp") from exc
+        raise SoapAdapterError("2267_SOAP_TIME_INVALID", f"{field} is not a valid ISO timestamp") from exc
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
@@ -107,6 +115,12 @@ def _uniform_utc_interval(start: datetime, duration_s: float) -> bool:
 
 def _issue(code: str, message: str, description: str | None = None) -> SimulationIssue:
     return make_issue(code, message, description or message)
+
+
+def _component_issue(component, index, error, default):
+    code = getattr(error, "code", default)
+    detail = getattr(error, "message", str(error))
+    return _issue(default if code == "0642_LOCAL_NUMBER" else code, f"{component}[{index}]: {detail}")
 
 
 def _validate_finite_tree(
@@ -145,16 +159,19 @@ def _validate_group_count(
     if group is None:
         return None
     if not isinstance(group, Mapping):
-        issues.append(_issue(f"{code_prefix}1_{name}", f"{name} must be an object"))
+        issues.append(_issue(f"{code_prefix}1_{name}.parameters", f"{name} must be an object"))
         return None
     raw_count = group.get("count")
     if not isinstance(raw_count, int) or isinstance(raw_count, bool):
-        issues.append(_issue(f"{code_prefix}0_{name}", f"{name}.count is required"))
+        issues.append(_issue(f"{code_prefix}0_{name}.count", f"{name}.count is required"))
+        return None
+    if raw_count < 0:
+        issues.append(_issue(f"{code_prefix}1_{name}.count", f"{name}.count must be non-negative"))
         return None
     count = raw_count
     parameters = group.get("parameters")
     expected = count if expected_parameters is None else expected_parameters
-    if count < 0 or not isinstance(parameters, list) or len(parameters) != expected:
+    if not isinstance(parameters, list) or len(parameters) != expected:
         issues.append(
             _issue(
                 f"{code_prefix}1_{name}.parameters",
@@ -193,22 +210,27 @@ def _validate_attitude_modes(
         _, parameters = result
         for index, item in enumerate(parameters):
             if not isinstance(item, Mapping):
-                issues.append(_issue(f"{code}1_{mode}[{index}]", f"{mode}[{index}] must be an object"))
+                issues.append(_issue(f"{code}1_{mode}.parameters", f"{mode}[{index}] must be an object"))
                 continue
             try:
+                field = "start_time"
                 start = parse_time(item.get("start_time"), f"{mode}[{index}].start_time")
+                field = "stop_time"
                 stop = parse_time(item.get("stop_time"), f"{mode}[{index}].stop_time")
                 if stop <= start:
                     raise ValueError(f"{mode}[{index}] stop_time must be after start_time")
                 if mode == "scan_motion":
+                    field = "velocity"
                     _vector(item.get("velocity"), 3, f"{mode}[{index}].velocity")
                 if mode == "slew_motion":
+                    field = "quaternion"
                     quaternion = _vector(item.get("quaternion"), 4, f"{mode}[{index}].quaternion")
                     norm = math.sqrt(sum(value * value for value in quaternion))
                     if abs(norm - 1.0) > 1e-6:
                         raise ValueError(f"{mode}[{index}].quaternion must have unit norm")
             except (TypeError, ValueError) as exc:
-                issues.append(_issue(f"{code}1_{mode}[{index}]", str(exc)))
+                suffix = "" if field not in item and field in ("start_time", "stop_time") else "." + field
+                issues.append(_issue(f"{code}{int(field in item)}_{mode}[{index}]{suffix}", str(exc)))
                 continue
             if (
                 simulation_start is not None
@@ -335,9 +357,9 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
                     try:
                         moments = _vector(wheel["inertia"], 3, "reaction wheel principal inertia, kg m^2")
                         if min(moments) <= 0 or 2 * max(moments) > sum(moments) + 1e-12:
-                            raise ValueError("Principal inertia must be positive and satisfy triangle inequalities")
+                            raise SoapAdapterError("1630_WHEEL_INERTIA_INVALID", "Principal inertia must be positive and satisfy triangle inequalities")
                         if not math.isclose(moments[0], moments[1], abs_tol=1e-12, rel_tol=0):
-                            raise ValueError("SOAP wheel model requires an axisymmetric rotor (Ix=Iy)")
+                            raise SoapAdapterError("2270_SOAP_WHEEL_SYMMETRY", "SOAP wheel model requires an axisymmetric rotor (Ix=Iy)")
                         # Training §13: характеристики привода задаёт аппаратный
                         # JSON. Не заменяем пропуск числом из учебного примера.
                         # Нуль acc_speed в native означает подстановку dump_speed,
@@ -345,10 +367,10 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
                         for field in ("dump_speed", "acc_speed"):
                             value = wheel[field]
                             if type(value) not in (int, float):
-                                raise ValueError(f"{field} must be an explicit JSON number")
+                                raise SoapAdapterError("0642_LOCAL_NUMBER", f"{field} must be an explicit JSON number")
                             _number(value, field, positive=True)
                     except (KeyError, TypeError, ValueError) as error:
-                        issues.append(_issue("1461_reaction_wheels.parameters", f"reaction_wheels[{index}]: {error}"))
+                        issues.append(_component_issue("reaction_wheels", index, error, "1461_reaction_wheels.parameters"))
         if "gyrostats" in controls and isinstance(controls["gyrostats"], Mapping):
             raw_count = controls["gyrostats"].get("count", -1)
             count = raw_count if isinstance(raw_count, int) and not isinstance(raw_count, bool) else -1
@@ -367,15 +389,19 @@ def validate_payload(payload: Mapping[str, Any]) -> tuple[SimulationIssue, ...]:
                     _vector(engine["position"], 3, "pulse engine position, m")
                     velocity = _vector(engine["effective_exhaust_velocity_body_m_s"], 3, "effective exhaust velocity, m/s")
                     if not any(velocity):
-                        raise ValueError("Effective exhaust velocity cannot be zero")
+                        raise SoapAdapterError("2233_SOAP_EXHAUST_VELOCITY", "Effective exhaust velocity cannot be zero")
                     _number(engine["propellant_mass_kg"], "propellant_mass_kg", nonnegative=True)
                     _number(engine["max_thrust_n"], "max_thrust_n", positive=True)
                 except (KeyError, TypeError, ValueError) as error:
-                    issues.append(_issue("1451_pulse_engines.parameters", f"pulse_engines[{index}]: {error}"))
+                    issues.append(_component_issue("pulse_engines", index, error, "2266_SOAP_THRUSTER_PARAMETERS"))
         order = controls.get("control_order")
         if order is not None:
-            if not isinstance(order, Mapping) or order.get("first") not in {"0", "r", "g", "m"} or order.get("second", "0") not in {"0", "r", "g", "m"}:
-                issues.append(_issue("1411_control_order.first", "control_order values must be one of 0, r, g, m"))
+            allowed = ("0", "r", "g", "m")
+            for key, default in (("first", None), ("second", "0")):
+                if not isinstance(order, Mapping) or order.get(key, default) not in allowed:
+                    issues.append(_issue(f"1411_control_order.{key}", f"control_order.{key} must be one of 0, r, g, m"))
+                    if not isinstance(order, Mapping):
+                        break
 
     forces = payload.get("forces", {})
     if not isinstance(forces, Mapping):
@@ -408,16 +434,20 @@ def _format_time(start: datetime, offset_s: float) -> str:
     return value.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="milliseconds")
 
 
-def with_actions(
+def compile_actions(
     payload: Mapping[str, Any], actions: Iterable[SoapAction]
 ) -> dict[str, Any]:
     """Return a payload containing exactly the supplied safe action sequence."""
 
-    result = deepcopy(dict(payload))
-    simulation = result.setdefault("simulation", {})
+    result = dict(payload)
+    if not isinstance(result.get("simulation"), Mapping):
+        raise SoapAdapterError("0643_LOCAL_SIMULATION", "simulation block is required")
+    result["simulation"] = simulation = dict(result["simulation"])
     start = parse_time(simulation.get("start_time"), "simulation.start_time")
-    _number(simulation.get("step"), "simulation.step", positive=True)
-    ordered = tuple(sorted(actions, key=lambda action: (action.start_s, action.end_s, action.kind)))
+    commands = tuple(actions)
+    if not all(isinstance(action, SoapAction) for action in commands):
+        raise SoapAdapterError("0634_LOCAL_ACTION_INVALID", "Expected SoapAction values")
+    ordered = sorted(commands, key=lambda action: (action.start_s, action.end_s, action.kind))
     groups: dict[str, list[dict[str, Any]]] = {}
     for action in ordered:
         item: dict[str, Any] = {
@@ -435,14 +465,20 @@ def with_actions(
     }
     if ordered:
         simulation["interval"] = max(
-            float(simulation.get("interval", 0.0)),
+            _number(simulation.get("interval", 0.0), "simulation.interval", nonnegative=True),
             max(action.end_s for action in ordered),
         )
+    return result
+
+
+def with_actions(payload: Mapping[str, Any], actions: Iterable[SoapAction]) -> dict[str, Any]:
+    """Build and validate an independent payload for use outside a simulator run."""
+    result = compile_actions(deepcopy(payload), actions)
     issues = validate_payload(result)
     errors = [issue for issue in issues if issue.severity == "error"]
     if errors:
         summary = "; ".join(f"{issue.code}: {issue.message}" for issue in errors)
-        raise ValueError(summary)
+        raise SoapAdapterError("0634_LOCAL_ACTION_INVALID", summary)
     return result
 
 
@@ -536,13 +572,11 @@ def prepare_payload(
                 candidate = (files_dir / candidate.name).resolve()
             geometry[field] = candidate.as_posix()
 
-    outputs = filenames.setdefault("output", {})
-    outputs.clear()
-    outputs.update(
-        {
-            "save_path": (run_dir / "ephemeris.txt").resolve().as_posix(),
-            "telemetry_path": (run_dir / "telemetry.txt").resolve().as_posix(),
-            "output_info_path": (run_dir / "output_info.txt").resolve().as_posix(),
-        }
-    )
+    filenames["output"] = output_paths(run_dir)
     return result, tuple(warnings)
+
+
+def output_paths(directory):
+    """Only these locators change when a cached request needs a fresh run."""
+    return {key: (directory / name).resolve().as_posix() for key, name in (
+        ("save_path", "ephemeris.txt"), ("telemetry_path", "telemetry.txt"), ("output_info_path", "output_info.txt"))}

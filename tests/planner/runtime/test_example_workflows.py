@@ -5,7 +5,7 @@ import pytest
 
 from planner import MissionPlanner
 from planner.workflow import validate_pipeline
-from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.domain import DataProduct, MissionProject, PipelineDefinition
 from planner.domain.jobs.run_outputs import dependent_outputs
 from planner.errors import PlannerError
 from planner.integration import ApplicationPlugin, OperationDescriptor, PlannerOperation, object_schema
@@ -27,7 +27,7 @@ CONTRACT = OperationDescriptor(id=Scale.OPERATION, provider_id='laboratory', pro
 
 
 def graph(steps):
-    return PipelineDefinition(name='experiment', profile=EngineProfile(name='explicit-inputs'), steps=steps)
+    return PipelineDefinition(name='experiment', steps=steps)
 
 
 def setup(*, trainer=False):

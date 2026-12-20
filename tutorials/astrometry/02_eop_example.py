@@ -13,22 +13,14 @@ from pathlib import Path
 from planner.errors import PlannerError
 
 from planner.presets.antenna import build_antenna_input
+from planner.presets.geodesy import delay_inputs
 
 
 def make_intent(ephemeris_path=None, eop_path=None, *, seed=42, file_refs=None):
     """Вернуть ExperimentIntent с локальными файлами или пятью закреплёнными ArtifactRef."""
-    if file_refs is None:
-        ephemeris = Path(ephemeris_path).expanduser().resolve(strict=True)
-        if not ephemeris.is_file():
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'ephemeris_path должен указывать на файл JPL', field='ephemeris_path')
-        if eop_path is None:
-            import ariadna_data
-            eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
-        inputs = {'ephemeris_path': str(ephemeris), 'eop_path': str(Path(eop_path).expanduser().resolve(strict=True))}
-    else:
-        if ephemeris_path is not None or eop_path is not None:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите один способ передачи файлов ARIADNA', field='file_refs')
-        inputs = {'file_refs': file_refs}
+    if file_refs is not None and eop_path is not None:
+        raise PlannerError('DELAY_MODEL_SOURCE_CONFLICT', 'Передайте один набор файлов ARIADNA')
+    inputs = delay_inputs(ephemeris_path, eop_path, file_refs)
     intent = build_antenna_input(seed=seed, scan_count=1)
     scene = intent.snapshot
     scene.epoch_utc = '2014-04-23T13:00:00Z'
@@ -107,7 +99,7 @@ def catalogue_experiment(store, project, *, ephemeris, eop, catalogue_file, prog
     programme = json.loads(store.read_artifact(project.name, programme_ref))
     horizon = programme['horizon_s']
     if type(horizon) not in (float, int) or not math.isfinite(horizon) or horizon <= 0:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Горизонт программы должен быть положительным числом секунд', field='horizon_s')
+        raise PlannerError('ANTENNA_SESSION_HORIZON', 'Горизонт программы должен быть положительным числом секунд', field='horizon_s')
     template.snapshot.horizon_s = horizon
     # Короткий опыт: L2/L3 используют ПВЗ в начале сеанса. L4 читает полную таблицу.
     epoch = Time(template.snapshot.epoch_utc, scale='utc')
@@ -118,7 +110,7 @@ def catalogue_experiment(store, project, *, ephemeris, eop, catalogue_file, prog
     _, _, rows = eop_window(store.artifact_path(project.name, ArtifactRef.from_dict(refs['eop'])), [day])
     pair = sorted((row for row in rows if float(row[3]) in (day, day + 1)), key=lambda row: float(row[3]))
     if len(pair) != 2:
-        raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Нужны соседние суточные значения C04', field='eop_path')
+        raise PlannerError('C04_DAY_MISSING', 'Нужны соседние суточные значения C04', field='eop_path')
     dt = epoch.mjd - day
     xp, yp, dut1 = ((1 - dt) * float(pair[0][k]) + dt * float(pair[1][k]) for k in (4, 5, 6))
     template.snapshot.config['eop'] = {'xp_rad': math.radians(xp / 3600.), 'yp_rad': math.radians(yp / 3600.), 'dut1_s': dut1}
@@ -152,7 +144,7 @@ def main():
     run.add_argument('--stages', action='store_true', help='Сохранить план, исполнение, задержки и оценку отдельных операций')
     args = parser.parse_args()
     if bool(args.icrf3) != bool(args.programme) or (args.data_root and not args.programme):
-        parser.error(str(PlannerError('EXAMPLE_ARGUMENTS_INVALID', '--icrf3 и --programme задаются вместе; --data-root относится к этому режиму')))
+        parser.error(str(PlannerError('CATALOGUE_PROGRAMME_REQUIRED', '--icrf3 и --programme задаются вместе; --data-root относится к этому режиму')))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     store = project = None
     if args.programme:

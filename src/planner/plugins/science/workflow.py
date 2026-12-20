@@ -18,10 +18,13 @@ FORMAT = 'workflow-observations-1.0'
 class WorkflowObservationEngine:
     """Передать сведения об исполнении через обычный generate без научной модели."""
 
-    def __init__(self, **selection):
-        self.spec = engine_spec(type(self), 'observation', 'workflow_observation', **selection,
-            workflow_placeholder=True, physical_science=False,
-            description='Проверка workflow: записи исполнения без модели измерений')
+    def __init__(self, *, ariadna=False, **selection):
+        if ariadna:
+            selection['nominal_api'] = 'ariadna'
+        self.spec = engine_spec(type(self), 'observation', 'ariadna_nominal' if ariadna else 'workflow_observation',
+            **selection, workflow_placeholder=True, physical_science=False,
+            description=('Номинальная ARIADNA: проверка интерфейса без расчёта задержек' if ariadna
+                         else 'Проверка workflow: записи исполнения без модели измерений'))
 
     def exposure_actions(self, schedule):
         """Интервалы всех действий для служебной проверки, не научная экспозиция."""
@@ -43,15 +46,6 @@ class WorkflowObservationEngine:
                 'engine': self.spec.clone(), 'seed': seed, 'execution_hash': execution.fingerprint(),
                 'execution_success': execution.success, 'workflow_placeholder': True,
                 'physical_science': False, 'nominal_api': nominal_api, 'external_model_called': False})
-
-
-class NominalAriadnaObservationEngine(WorkflowObservationEngine):
-    """Номинальная точка ARIADNA в pipeline; задержки не вычисляются."""
-
-    def __init__(self, **selection):
-        self.spec = engine_spec(type(self), 'observation', 'ariadna_nominal', **selection,
-            workflow_placeholder=True, physical_science=False, nominal_api='ariadna',
-            description='Номинальная ARIADNA: проверка интерфейса без расчёта задержек')
 
 
 class WorkflowScienceEngine:

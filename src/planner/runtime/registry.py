@@ -3,7 +3,6 @@
 import inspect
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
-from copy import deepcopy
 
 from planner.errors import PlannerError, error_code
 from planner.ports.execution.context import EngineContext, EngineFactory, claim_engine, copy_engine
@@ -34,7 +33,7 @@ class EngineRegistry:
             raise PlannerError('ENGINE_DUPLICATE', 'Движок уже зарегистрирован')
         instance = factory.construct(self.context) if _instance is None else _instance
         if _instance is not None:
-            if (instance.spec.kind, instance.spec.plugin_id) != key:
+            if (instance.spec.kind, instance.spec.name) != key:
                 raise PlannerError('ENGINE_FACTORY_RESULT_INVALID', 'Фабрика и экземпляр имеют разные ID')
             claim_engine(instance, self.context)
         try:
@@ -105,18 +104,9 @@ class EngineRegistry:
         """Найти доверенный шаг расчёта, одинаково для CLI, worker и GUI."""
         for plugin in self.application_plugins():
             for task in plugin.tasks:
-                if task.TASK == name:
+                if task.name == name:
                     return task
         raise PlannerError('TASK_UNAVAILABLE', 'Шаг расчёта не установлен', task=name)
-
-    def describe_tasks(self, contracts=None):
-        """Show the task contracts bound to this planner, or inspect a standalone registry."""
-        rows = (task.operation_descriptor(plugin.name, plugin.version).describe()
-                for plugin in self.application_plugins() for task in plugin.tasks) if contracts is None else (
-                    deepcopy(row) for row in contracts.values() if row['task'] is not None)
-        return {row['task']: {**row, 'read_only': row['side_effect_class'] == 'read',
-                'input_formats': {key.lower(): formats for key, formats in row['input_format_variants'].items()},
-                'inputs': [name.lower() for name in row['input_types']]} for row in rows}
 
     def describe_inputs(self, plugins):
         """Описать все входы по одному набору расширений, без запуска вычислений."""
@@ -145,7 +135,7 @@ class EngineRegistry:
 
     def register(self, engine):
         """Регистрация производится только application startup из installed packages."""
-        key = (engine.spec.kind, engine.spec.plugin_id)
+        key = (engine.spec.kind, engine.spec.name)
         if key in self.engines:
             raise PlannerError("ENGINE_DUPLICATE", "Движок уже зарегистрирован")
         if engine.spec.contract_version != "1.0":
@@ -192,7 +182,9 @@ class EngineRegistry:
 
     def describe(self) -> list[dict]:
         """Сериализуемый каталог для UI и engine-lock.json."""
-        return [engine.spec.to_dict() for engine in self.engines.values()]
+        fields = ('kind', 'plugin_version', 'implementation_digest', 'contract_version', 'capabilities', 'domains')
+        rows = (engine.spec.to_dict() for engine in self.engines.values())
+        return [{'plugin_id': row['name'], **{key: row[key] for key in fields}} for row in rows]
 
     def evaluation_inputs(self, intent):
         from planner.runtime.extensions import evaluation_input_manifest
@@ -226,7 +218,7 @@ class EngineRegistry:
         engine = self.get(kind, getattr(snapshot.profile, kind))
         if snapshot.domain not in engine.spec.domains:
             raise PlannerError("ENGINE_DOMAIN_MISMATCH", "Движок не поддерживает выбранную модель",
-                               kind=kind, plugin_id=engine.spec.plugin_id, domain=snapshot.domain,
+                               kind=kind, plugin_id=engine.spec.name, domain=snapshot.domain,
                                supported=engine.spec.domains)
         return engine
 

@@ -36,14 +36,15 @@ class SoapRunner:
     def healthcheck(self) -> dict[str, Any]:
         problems: list[str] = []
         if platform.system() != "Linux" or platform.machine() not in {"x86_64", "AMD64"}:
-            problems.append("SOAP connector supports Linux x86-64")
+            problems.append("2249_SOAP_PLATFORM_UNSUPPORTED: SOAP connector supports Linux x86-64")
         if not self.executable.is_file() or not os.access(self.executable, os.X_OK):
-            problems.append(f"SOAP executable is missing: {self.executable}")
+            problems.append(f"1838_SOAP_RUNTIME_UNAVAILABLE: SOAP executable is missing: {self.executable}")
         libraries = ""
         is_elf = False
         if not problems:
             try:
-                is_elf = self.executable.read_bytes()[:4] == b"\x7fELF"
+                with self.executable.open("rb") as stream:
+                    is_elf = stream.read(4) == b"\x7fELF"
             except OSError:
                 pass
         if not problems and is_elf and shutil.which("ldd"):
@@ -56,7 +57,7 @@ class SoapRunner:
             )
             libraries = process.stdout + process.stderr
             if process.returncode != 0 or "not found" in libraries:
-                problems.append("SOAP executable has unresolved shared libraries")
+                problems.append("2253_SOAP_RUNTIME_LIBRARIES: SOAP executable has unresolved shared libraries")
         unresolved = [
             line.strip() for line in libraries.splitlines() if "not found" in line
         ]
@@ -67,6 +68,13 @@ class SoapRunner:
             "library_check": "passed" if not unresolved else "failed",
             "unresolved_libraries": unresolved,
         }
+
+    def require_ready(self) -> None:
+        from soap_adapter.errors import SoapUnavailableError
+        problems = self.healthcheck()["problems"]
+        if problems:
+            code, _, message = "; ".join(problems).partition(": ")
+            raise SoapUnavailableError(code, message)
 
     @staticmethod
     def _terminate(process: subprocess.Popen[bytes], grace_seconds: float = 2.0) -> None:
@@ -103,10 +111,7 @@ class SoapRunner:
         validation_only: bool = False,
         artifact_stable_seconds: float = 0.4,
     ) -> RunnerOutcome:
-        health = self.healthcheck()
-        if not health["ok"]:
-            raise RuntimeError("; ".join(str(item) for item in health["problems"]))
-
+        self.require_ready()
         input_file = Path(input_path).resolve()
         run_dir = input_file.parent
         stdout_path = run_dir / "stdout.txt"

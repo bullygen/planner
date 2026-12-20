@@ -304,7 +304,7 @@ export function workflowOverview(pipeline: Pipeline, bindings: Record<string, st
 }
 
 export function newPipeline(name: string): Pipeline {
-  return { type: 'PipelineDefinition', name, profile: { type: 'EngineProfile', name: 'project-source' }, steps: {} };
+  return { type: 'PipelineDefinition', name, steps: {} };
 }
 
 export const graphPageSize = 160;

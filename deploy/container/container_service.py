@@ -26,9 +26,12 @@ MARKER = 'APS_CONTAINER_SERVICE_ID'
 
 
 def validate_port(value):
-    number = int(value)
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
     if not 1 <= number <= 65535:
-        raise argparse.ArgumentTypeError('Порт должен быть в 1..65535')
+        raise argparse.ArgumentTypeError('2403_SERVICE_PORT_INVALID: Порт должен быть в 1..65535')
     return number
 
 
@@ -40,7 +43,7 @@ def check_port(host, port):
         try:
             listener.bind((host, port))
         except OSError as error:
-            raise RuntimeError(f'Не удалось открыть {host}:{port}: {error}. Выберите другой внутренний --port и соответствующий проброс контейнера.') from error
+            raise RuntimeError(f'2402_SERVICE_BIND_FAILED: Не удалось открыть {host}:{port}: {error}. Выберите другой внутренний --port и соответствующий проброс контейнера.') from error
 
 
 def bootstrap_password(state, *, mounted=Path('/run/secrets/bootstrap_admin_password')):
@@ -53,7 +56,7 @@ def bootstrap_password(state, *, mounted=Path('/run/secrets/bootstrap_admin_pass
     except FileExistsError:
         info = path.lstat()
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-            raise RuntimeError(f'Нужен обычный файл владельца с правами 0600: {path}')
+            raise RuntimeError(f'2405_SERVICE_SECRET_PERMISSIONS: Нужен обычный файл владельца с правами 0600: {path}')
     else:
         with os.fdopen(fd, 'w') as stream:
             stream.write(secrets.token_urlsafe(24) + '\n')
@@ -176,7 +179,7 @@ def supervise(commands, env, log_root, *, host, port, public_host, public_port,
         while not stopping:
             for role, process in processes.items():
                 if process.poll() is not None:
-                    raise RuntimeError(f'Роль {role} завершилась (exit={process.returncode}); журнал: {log_root / (role + ".log")}')
+                    raise RuntimeError(f'2404_SERVICE_ROLE_EXITED: Роль {role} завершилась (exit={process.returncode}); журнал: {log_root / (role + ".log")}')
             if not ready:
                 try:
                     ready = health(host, port, public_host)
@@ -188,7 +191,7 @@ def supervise(commands, env, log_root, *, host, port, public_host, public_port,
                           f'В контейнере: {host}:{port}. Журналы: {log_root}\n'
                           'Оставьте команду работать. Для остановки нажмите Ctrl+C.', flush=True)
                 elif time.monotonic() >= deadline:
-                    raise RuntimeError(f'Web не прошёл health за {startup_timeout} s; журналы: {log_root}')
+                    raise RuntimeError(f'2408_SERVICE_START_TIMEOUT: Web не прошёл health за {startup_timeout} s; журналы: {log_root}')
             time.sleep(.2)
     finally:
         try:
@@ -211,19 +214,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     import math
     if not math.isfinite(args.shutdown_timeout) or args.shutdown_timeout <= 0:
-        parser.error('--shutdown-timeout должен быть положительным конечным числом секунд')
+        parser.error('2407_SERVICE_SHUTDOWN_TIMEOUT_INVALID: --shutdown-timeout должен быть положительным конечным числом секунд')
     state = args.state_root.resolve()
     with (state / 'service.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError('Планировщик или установщик уже работают в этой папке') from None
+            raise RuntimeError('2300_CONTAINER_INSTALL_BUSY: Планировщик или установщик уже работают в этой папке') from None
         active = (state / 'active').resolve(strict=True)
         if Path(sys.prefix).resolve() != active / 'venv':
-            raise RuntimeError('Запускайте bash deploy/container-start.sh из установленной среды')
+            raise RuntimeError('2313_CONTAINER_START_ENTRYPOINT: Запускайте bash deploy/container-start.sh из установленной среды')
         receipt = json.loads((active / 'installation.json').read_text())
         if receipt.get('schema') != 'aps-container-install-1.0' or receipt.get('runtime', {}).get('status') != 'passed':
-            raise RuntimeError('Нет подтверждённой установки; повторите container-install.sh')
+            raise RuntimeError('2309_CONTAINER_RUNTIME_MISSING: Нет подтверждённой установки; повторите container-install.sh')
         data = Path(receipt['data_root'])
         check_port(args.host, args.port)
         public_host = f'[{args.public_host}]' if ':' in args.public_host else args.public_host
@@ -243,6 +246,7 @@ def main(argv=None):
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, RuntimeError) as error:
-        print(str(error), file=sys.stderr)
-        raise SystemExit(1) from error
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
+    except (OSError, ValueError) as error:
+        raise SystemExit(f'2660_DEPLOY_COMMAND_FAILED: Проверьте конфигурацию и журнал запуска. {error}') from None

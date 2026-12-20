@@ -99,18 +99,18 @@ def test_roll_rejects_protected_goals(protection):
 def test_roll_rejects_ambiguous_and_unmodeled_inputs():
     intent = demo_intent(exposure_s=2., scan_count=1)
     goal = intent.goals.get_items()[0]
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='ROLL_TARGET_OVERLAP'):
         DecisionCodec(intent, [variable(goal.name), variable(goal.name)])
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='DECISION_GOAL_INVALID'):
         DecisionCodec(intent, [variable('unknown')])
     for bad in (float('nan'), float('inf')):
         with pytest.raises(PlannerError):
             DecisionCodec(intent, [variable(goal.name)]).decode([bad])
     goal.kind = 'unmodeled_instrument'
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='ROLL_MODE_UNSUPPORTED'):
         DecisionCodec(intent, [variable(goal.name)]).decode([.1])
     intent.snapshot.domain = 'antennaarray'
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='ROLL_DOMAIN_INVALID'):
         DecisionCodec(intent, [variable(goal.name)]).decode([.1])
 
 
@@ -173,7 +173,7 @@ def test_svlbi_roll_rebuilds_calibration_and_service_together():
     result = GdsScheduler(TwinFixture()).plan(candidate)
     require_checked(result)
     assert next(a for a in result.actions if a.kind == 'calibration_scan').parameters['roll_offset_rad'] == .6
-    with pytest.raises(PlannerError, match='DECISION_INVALID'):
+    with pytest.raises(PlannerError, match='ROLL_SERVICE_INVALID'):
         DecisionCodec(intent, [variable(service.name)]).decode([.1])
 
 

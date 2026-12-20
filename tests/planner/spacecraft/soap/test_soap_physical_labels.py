@@ -9,7 +9,7 @@ from soap_adapter.output_info import COLUMNS, parse_output_info
 from soap_adapter.outputs import inspect_artifacts
 from soap_adapter.simulator import SoapSimulator
 from tests.fixtures.dataset import (
-    LaboratoryDomain,
+    FixtureTrainingDomain,
     input_factory as input_factory,
     manifest_factory as manifest_factory,
 )
@@ -21,7 +21,7 @@ from planner.plugins.training.core.storage import read_json
 from planner.plugins.training.graph_transformer.data.episodes import episode_record
 from planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
 from planner.plugins.training.graph_transformer.metrics.spacecraft.labels import rollout_summary
-from planner.ports.simulator import SimulationStatus
+from soap_adapter.contracts import SimulationStatus
 from tests.planner.spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLUMNS, write_table
 from tests.planner.spacecraft.soap.test_simulator_history import FakeLifecycle
 from tests.planner.spacecraft.soap.test_soap_execution_contract import payload
@@ -63,7 +63,8 @@ def test_momentum_vector_width_is_preserved_without_fixed_wheel_count(tmp_path, 
     HEADER + '2026-1-1T0:0:0 stop 1 10\n', HEADER + ROWS + '\x00'])
 def test_invalid_output_info_is_not_accepted_as_physical_labels(tmp_path, damage):
     path = tmp_path/'output_info.txt'; path.write_text(damage)
-    with pytest.raises(ValueError): parse_output_info(path)
+    code = '2267_SOAP_TIME_INVALID' if 'not-time' in damage else '1197_SIMULATOR_ARTIFACT_INVALID'
+    with pytest.raises(ValueError, match=code): parse_output_info(path)
 
 
 def tables(root, *, end=1):
@@ -177,8 +178,7 @@ def test_abort_summary_preserves_forecast_boundary_separately_from_full_native_b
 
 
 def test_postprocessing_failure_keeps_native_evidence_without_invented_twin_labels(ready_evaluation):
-    from planner.ports.simulator import SimulationResult
-    native = SimulationResult(ok=False, status=SimulationStatus.FAILED, run_id='literal',
+    native = SimulatorResultEnvelope(name='literal', simulator='soap', status='FAILED', run_id='literal',
                               final_state={'position_km': [1., 2., 3.]})
     label = {'provenance': {}}
     SpacecraftTrainingDomain().retain_rollout_failure(ready_evaluation.planner, NS(last_native_result=native), label)
@@ -201,7 +201,7 @@ def test_summary_survives_public_training_stages_and_episode_reference(ready_eva
         'artifacts': {key: str(tmp_path/name) for key, name in (
             ('output_info', 'output_info.txt'), ('action_outcomes', 'action_outcomes.json'))}}
 
-    class Domain(LaboratoryDomain):
+    class Domain(FixtureTrainingDomain):
         def retain_rollout_outputs(self, planner, execution, label, *, retain_raw):
             execution.provenance['soap_result'] = SimulatorResultEnvelope.from_native(native, simulator='soap').to_dict()
             SpacecraftTrainingDomain().retain_rollout_outputs(planner, execution, label, retain_raw=retain_raw)

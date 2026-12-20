@@ -1,26 +1,29 @@
 """Общий ProjectTask потокового ledger: установленный twin выбирает модель."""
 
-import json
 import os
 from copy import deepcopy
 
-from planner.domain import DataProduct
+from jsonschema import Draft202012Validator
+
+from planner.domain import DataProduct, ScheduleCandidate
+
+from planner.ports.schema import validate_science_data
 from planner.domain.plans import schedule_hash
 from planner.errors import PlannerError
-from planner.plugins.twin.resource_ledger import LEDGER_FORMAT, ResourceLedgerReport, ledger_schema
+from planner.plugins.twin.resource_ledger import LEDGER_FORMAT, ledger_schema
 from planner.ports.operation import object_schema
 from planner.ports.tasks import project_task
 from planner.storage.local_project_store import artifact_staging, json_bytes
 
 
-@project_task("evaluate_resource_ledger", ('schedulecandidate',), (DataProduct,),
+@project_task("evaluate_resource_ledger", (ScheduleCandidate,), (DataProduct,),
     parameters_schema=object_schema({'configuration': {'type': 'object'}}, error_code='1032_RESOURCE_LEDGER_INVALID'),
     result_formats=(LEDGER_FORMAT,))
 def EvaluateResourceLedger(context, obj, attributes):
     """Оценить ресурсы по заявленной модели и сохранить полные потоки в CAS."""
     # configuration передаётся фабрике ledger доверенного twin, не исполняется как код.
     obj = context.planner.materialize(obj)
-    twin = context.engine("twin", obj.snapshot)
+    twin = context.planner.registry.resolve("twin", obj.snapshot)
     factory = getattr(twin, "resource_ledger", None)
     if not callable(factory):
         raise PlannerError("RESOURCE_LEDGER_NOT_AVAILABLE", "Выбранный twin не предоставляет resource ledger")
@@ -48,11 +51,11 @@ def EvaluateResourceLedger(context, obj, attributes):
             for stream in (sample_file, violation_file):
                 stream.flush()
                 os.fsync(stream.fileno())
-        value = report.to_dict()
-        if type(report) is not ResourceLedgerReport:
-            json.dumps(value, allow_nan=False)
+        schema = ledger_schema()
+        validate_science_data(report, Draft202012Validator(schema), code="RESOURCE_LEDGER_INVALID",
+            invalid_json="В отчёте нужны конечные JSON данные", invalid_schema="Отчёт не соответствует схеме ledger")
         product = DataProduct(name="resource-ledger", format_id=LEDGER_FORMAT,
-            data=value, data_schema=ledger_schema(), provenance={
+            data=report, data_schema=schema, provenance={
                 "source_schedule": obj.name, "source_schedule_hash": schedule_hash(obj),
                 "model": twin.spec.to_dict(), "configuration": deepcopy(attributes.get("configuration", {})),
                 "required_schedule_check": True, "required_dynamics_check": True,

@@ -11,7 +11,7 @@ from sqlalchemy import Integer, String, func, inspect, select, text
 from sqlalchemy.engine import make_url
 
 from aps_app.db.database import Database
-from aps_app.db.schema import jobs, metadata, resource_reservations, revisions
+from aps_app.db.schema import jobs, metadata, resource_reservations, revisions, version
 from planner.domain.jobs import artifact_references
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore, digest, json_bytes
@@ -55,7 +55,7 @@ def fingerprint(connection):
             count += 1
         tables[table.name] = {"rows": count, "sha256": h.hexdigest()}
     return {
-        "revision": connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one(),
+        "revision": connection.scalar(select(version)),
         "tables": tables,
     }
 
@@ -107,14 +107,14 @@ def transfer(source_path, destination_url, *, data_root, apply=False, expected_d
     ):
         if apply:
             guard.execute("BEGIN IMMEDIATE")  # Exclude a concurrent writer until the target commit.
-        known = set(metadata.tables) | {"alembic_version"}
+        known = metadata.tables.keys() | {version.name}
         source_tables = {
             r[0]
             for r in guard.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             )
         }
-        if not {"jobs", "alembic_version"} <= source_tables or source_tables - known:
+        if source_tables != known:
             raise PlannerError("METADATA_LAYOUT_INVALID", "Нужна база APS с зарегистрированными таблицами")
         snapshot = Path(temp) / "source.sqlite"
         with (

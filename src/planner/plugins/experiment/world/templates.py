@@ -11,16 +11,16 @@ from planner.errors import PlannerError
 
 def filename(name):
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.py", name):
-        raise PlannerError("WORLD_SOURCE_INVALID", "Выберите Python-файл установки из этой папки")
+        raise PlannerError("WORLD_TEMPLATE_FILE", "Выберите Python-файл установки из этой папки")
     return name
 
 
 def use(world, directory, name, parameters):
     if directory is None:
-        raise PlannerError("WORLD_SOURCE_INVALID", "Укажите каталог файла мира с общей установкой")
+        raise PlannerError("WORLD_TEMPLATE_FILE", "Укажите каталог файла мира с общей установкой")
     configure = run_path(str(Path(directory) / filename(name))).get("configure")
     if not callable(configure):
-        raise PlannerError("WORLD_SOURCE_INVALID", "В файле установки нужна функция configure")
+        raise PlannerError("WORLD_TEMPLATE_FUNCTION", "В файле установки нужна функция configure")
     configure(world, **parameters)
 
 
@@ -35,10 +35,10 @@ def expanded(module, files):
             result.append(statement)
             continue
         if len(call.args) != 1 or not isinstance(call.args[0], ast.Constant):
-            raise PlannerError("WORLD_SOURCE_INVALID", "Укажите один файл общей установки")
+            raise PlannerError("WORLD_TEMPLATE_FILE", "Укажите один файл общей установки")
         path = filename(call.args[0].value)
         if path not in files:
-            raise PlannerError("WORLD_SOURCE_INVALID", "Добавьте файл установки к зависимостям проекта")
+            raise PlannerError("WORLD_TEMPLATE_FILE", "Добавьте файл установки к зависимостям проекта")
         (definition,) = [
             n for n in ast.parse(files[path]).body if isinstance(n, ast.FunctionDef) and n.name == "configure"
         ]
@@ -51,22 +51,22 @@ def expanded(module, files):
             or definition.decorator_list
         ):
             raise PlannerError(
-                "WORLD_SOURCE_INVALID", "Задайте configure(world, *, ...) с именованными параметрами"
+                "WORLD_TEMPLATE_FUNCTION", "Задайте configure(world, *, ...) с именованными параметрами"
             )
         values = {a.arg: default for a, default in zip(args.kwonlyargs, args.kw_defaults)}
         supplied = {arg.arg: arg.value for arg in call.keywords}
         if len(supplied) != len(call.keywords) or supplied.keys() - values.keys():
-            raise PlannerError("WORLD_SOURCE_INVALID", "Проверьте параметры общей установки")
+            raise PlannerError("WORLD_TEMPLATE_ARGUMENTS", "Проверьте параметры общей установки")
         values.update(supplied)
         if any(value is None for value in values.values()):
-            raise PlannerError("WORLD_SOURCE_INVALID", "Заполните параметры общей установки")
+            raise PlannerError("WORLD_TEMPLATE_ARGUMENTS", "Заполните параметры общей установки")
 
         class Substitute(ast.NodeTransformer):
             def visit_Name(self, node):
                 if node.id in values:
                     if not isinstance(node.ctx, ast.Load):
                         raise PlannerError(
-                            "WORLD_SOURCE_INVALID", "Используйте параметры установки только для чтения"
+                            "WORLD_TEMPLATE_WRITE", "Используйте параметры установки только для чтения"
                         )
                     return deepcopy(values[node.id])
                 return node

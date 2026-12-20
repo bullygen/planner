@@ -14,7 +14,7 @@ def test_run_context_has_actual_outputs_and_obeys_full_input_scope(clients):
     assert owner.post(url + '/branches', json={'revision': revision, 'branch_id': 'work'}).status_code == 200
     for entity in [
         {'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 4}},
-        {'type': 'PipelineDefinition', 'name': 'flow', 'profile': {'type': 'EngineProfile', 'name': 'selected'},
+        {'type': 'PipelineDefinition', 'name': 'flow',
          'steps': {'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}},
     ]:
         accepted = owner.post(url + '/branches/work/configure', json={'base_revision': revision, 'entity': entity})

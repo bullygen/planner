@@ -53,7 +53,7 @@ def input_file(catalogue, name):
     """Return a private copy of a registered file reference."""
     ref = catalogue.get(name) if isinstance(name, str) else None
     if not isinstance(ref, dict) or ref.get('type') != 'ArtifactRef':
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
+        raise PlannerError('WORLD_INPUT_FILE_INVALID', 'Укажите полное имя, которое однозначно выбирает файл проекта', file=name)
     return deepcopy(ref)
 
 
@@ -68,7 +68,7 @@ def select_file(world, models, *, owner, role, name, registered_files):
                 return {'world': changed_world, 'models': {}}
             refs[role] = selected
             return {'world': changed_world, 'models': changed_models}
-    raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите назначение таблицы физического мира')
+    raise PlannerError('WORLD_INPUT_FILE_INVALID', 'Выберите назначение таблицы физического мира')
 
 def world_headers(inputs, *, compact=False):
     """Use short forms only for exact, reproducible project file and goal declarations."""

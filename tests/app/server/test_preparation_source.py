@@ -46,7 +46,7 @@ def test_helper_file_is_pinned_and_its_change_invalidates_preparation():
 def test_dependencies_are_explicit_safe_python_paths(dependencies):
     description, _ = source()
     description['dependencies'] = dependencies
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0947_PROJECT_SOURCE_INVALID|1656_WORKSPACE_PATH_INVALID'):
         manifest(description)
 
 

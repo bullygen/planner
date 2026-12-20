@@ -14,10 +14,8 @@ from uuid import uuid4
 from soap_adapter.contracts import SimulationIssue, SimulationResult, SimulationStatus
 from soap_adapter.hashing import digest
 
-from soap_adapter.payload import load_payload
 from soap_adapter.payload import prepare_payload
-from soap_adapter.payload import validate_payload
-from soap_adapter.payload import with_actions
+from soap_adapter.simulator import SoapSimulator
 
 
 class CachedSoapSimulator:
@@ -43,8 +41,17 @@ enabled=False принудительно запускает исходный sim
         """Installation идентифицирует исходный simulator, не виртуальную сборку."""
         return self.simulator.status()
 
-    def ensure_ready(self, *, force_check=False):
-        return self.simulator.ensure_ready(force_check=force_check)
+    def ensure_ready(self):
+        return self.simulator.ensure_ready()
+
+    def list_runs(self):
+        return self.simulator.list_runs()
+
+    def rerun(self, run_id, *, cancelled=None):
+        return self.simulator.rerun(run_id, cancelled=cancelled)
+
+    def rollback(self):
+        return self.simulator.rollback()
 
     def validate(self, payload, *, native=True, cancelled=None):
         """Preflight не заменяется попаданием в cache завершённого propagate."""
@@ -74,15 +81,8 @@ enabled=False принудительно запускает исходный sim
             self._file_hashes[path] = (stamp, value)
         return self._file_hashes[path][1]
 
-    def _key(self, payload, actions):
-        """Те же преобразования входа, что у запуска; имена выходов постоянны."""
-        loaded, source_dir = load_payload(payload)
-        prepared = with_actions(loaded, actions)
-        if any(issue.severity == 'error' for issue in validate_payload(prepared)):
-            return None
-        self.simulator.ensure_ready(force_check=False)
-        prepared, _ = prepare_payload(prepared, source_dir=source_dir,
-            run_dir=self.directory / 'canonical-output', files_dir=self.simulator.data_root / 'Files')
+    def _key(self, prepared):
+        """Hash the validated request with stable output paths before a possible hit."""
         inputs = list(prepared['filenames']['input'].values())
         inputs.append(prepared.get('simulation', {}).get('orbit_file'))
         inputs += [prepared.get('geometry', {}).get(k) for k in ('vtk_file', 'hdf5_file', 'vtk_coeffs')]
@@ -124,23 +124,27 @@ enabled=False принудительно запускает исходный sim
 
     def run_sequence(self, payload, actions, *, timeout_seconds=300., cancelled=None):
         """Возвращать прежний run_id только после проверки всех закреплённых файлов."""
-        actions = tuple(actions)
         self.last_hit = False
-        if cancelled is not None and cancelled():
-            # Сохраняем штатную семантику отмены исходного simulator.
+        if not self.enabled or not isinstance(self.simulator, SoapSimulator) or (cancelled is not None and cancelled()):
             return self.simulator.run_sequence(payload, actions, timeout_seconds=timeout_seconds, cancelled=cancelled)
+        request = self.simulator._prepare_sequence(payload, actions)
+        if isinstance(request, SimulationResult):
+            return request
+        request["resolved"] = prepare_payload(request["payload"], source_dir=request["source_dir"],
+            run_dir=self.directory / 'canonical-output', files_dir=self.simulator.data_root / 'Files')
         try:
-            key = self._key(payload, actions) if self.enabled else None
+            key = self._key(request["resolved"][0])
         except (OSError, ValueError, KeyError, TypeError):
             key = None  # штатный adapter даст подробную ошибку входа/установки
         path = self.directory / (key + '.json') if key else None
         cached = self._read(path, key) if path and path.is_file() else None
         if cached is not None:
+            self.simulator.ensure_ready()
             self.hits += 1
             self.last_hit = True
             return cached
         self.misses += 1
-        result = self.simulator.run_sequence(payload, actions, timeout_seconds=timeout_seconds, cancelled=cancelled)
+        result = self.simulator._execute(**request, timeout_seconds=float(timeout_seconds), cancelled=cancelled)
         if path and result.ok and result.status == SimulationStatus.SUCCESS:
             hashes = {kind: self._sha(filename) for kind, filename in result.artifacts.items()
                       if kind != 'run_directory'}

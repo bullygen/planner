@@ -1,6 +1,6 @@
 """Service tables; no parallel ORM for the physical MSB ontology."""
 
-from sqlalchemy import BigInteger, Column, Float, ForeignKey, Index, Integer, LargeBinary, MetaData, Table, Text
+from sqlalchemy import BigInteger, Column, Float, ForeignKey, Index, Integer, LargeBinary, MetaData, String, Table, Text
 
 metadata = MetaData()
 jobs = Table('jobs', metadata,
@@ -20,7 +20,8 @@ job_leases = Table('job_leases', metadata, Column('job_id', Text, primary_key=Tr
     Column('executor_stopped_at', Text), Column('stop_receipt', Text))
 
 # A version of the service schema, not a scientific format or MSB type registry.
-SERVICE_REVISION = '0014_prepared_sources'
+SERVICE_REVISION = '0025_session_projects'
+version = Table('alembic_version', MetaData(), Column('version_num', String(32), primary_key=True))
 
 resource_control = Table('resource_control', metadata, Column('id', Integer, primary_key=True))
 resource_pools = Table('resource_pools', metadata, Column('id', Text, primary_key=True),
@@ -120,7 +121,7 @@ accounts = Table('accounts', metadata,
     Column('active', Integer, nullable=False), Column('deleted', Integer, nullable=False),
     Column('created', Float, nullable=False), Column('auth_epoch', BigInteger, nullable=False))
 auth_sessions = Table('auth_sessions', metadata,
-    Column('token_hash', Text, primary_key=True), Column('account_id', Text, nullable=False),
+    Column('token_hash', Text, primary_key=True), Column('account_id', Text, ForeignKey('accounts.id'), nullable=False),
     Column('auth_epoch', BigInteger, nullable=False), Column('created', Float, nullable=False),
     Column('accessed', Float, nullable=False), Column('expires', Float, nullable=False))
 session_projects = Table('session_projects', metadata,
@@ -136,7 +137,7 @@ auth_audit = Table('auth_audit', metadata,
     Column('target', Text), Column('outcome', Text, nullable=False), Column('legacy_id', Integer))
 auth_tokens = Table('auth_tokens', metadata,
     Column('id', Text, primary_key=True), Column('token_hash', Text, nullable=False, unique=True),
-    Column('account_id', Text, nullable=False), Column('auth_epoch', BigInteger, nullable=False),
+    Column('account_id', Text, ForeignKey('accounts.id'), nullable=False), Column('auth_epoch', BigInteger, nullable=False),
     Column('project_id', Text, nullable=False), Column('scopes', Text, nullable=False),
     Column('audience', Text, nullable=False), Column('agent_id', Text), Column('parent_session_hash', Text),
     Column('created', Float, nullable=False), Column('expires', Float, nullable=False),
@@ -181,3 +182,12 @@ agent_chats = Table('agent_chats', metadata,
     Column('version', Integer, nullable=False), Column('created_at', Float, nullable=False),
     Column('expires', Float, nullable=False))
 Index('ix_agent_chat_owner', agent_chats.c.project_id, agent_chats.c.user_id, agent_chats.c.branch_id)
+
+Index('auth_tokens_owner', auth_tokens.c.account_id, auth_tokens.c.created)
+Index('ix_workspace_owner_branch', workspaces.c.project_id, workspaces.c.branch_id, workspaces.c.user_id, unique=True)
+Index('ix_doc_request_key', doc_requests.c.project_id, doc_requests.c.user_id, doc_requests.c.request_key, unique=True)
+Index('job_notifications_project', job_notifications.c.project_id, job_notifications.c.job_id, job_notifications.c.version, unique=True)
+Index('jobs_dispatch', jobs.c.status, jobs.c.created_at)
+Index('ix_reservations_pool', resource_reservations.c.pool_id, resource_reservations.c.released_at)
+Index('ix_workspace_request_key', workspace_requests.c.workspace_id, workspace_requests.c.user_id,
+      workspace_requests.c.request_key, unique=True)

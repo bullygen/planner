@@ -22,11 +22,11 @@ def verify_assets(runtime, *, manifest, data_root=None, group=None):
         if actual != expected["sha256"]:
             failed.append(relative)
     if failed:
-        raise RuntimeError(f"Не совпали или отсутствуют библиотеки SOAP: {failed}")
+        raise RuntimeError(f"2243_SOAP_LIBRARIES_INVALID: Не совпали или отсутствуют библиотеки SOAP: {failed}")
     result = {"verified_assets": len(assets)}
     if group in (None, "Files"):
         if data_root is None:
-            raise ValueError('Для проверки Files нужен отдельный data_root')
+            raise ValueError('2230_SOAP_DATA_ROOT_REQUIRED: Для проверки Files нужен отдельный data_root')
         data_root = Path(data_root)
         from soap_adapter.payload import DEFAULT_INPUT_FILES
         # Это входы коротких native certificates. Дополнительные модели,
@@ -36,8 +36,9 @@ def verify_assets(runtime, *, manifest, data_root=None, group=None):
         empty = ["Files/" + name for name in DEFAULT_INPUT_FILES.values()
                  if (data_root / "Files" / name).is_file() and (data_root / "Files" / name).stat().st_size == 0]
         if missing or empty:
-            raise RuntimeError(f"Входы SOAP: отсутствуют {missing}; пустые файлы {empty}. "
-                               f"Каталог: {data_root / 'Files'}. Скопируйте входы и повторите --finalize-soap.")
+            details = (f"Не найдены {missing}. Пустые файлы {empty}. Каталог {data_root / 'Files'}. "
+                       "Скопируйте входы и повторите --finalize-soap.")
+            raise RuntimeError(f"2235_SOAP_FILES_MISSING: {details}" if missing else f"2234_SOAP_FILES_EMPTY: {details}")
         inputs = {}
         for path in sorted((data_root / "Files").rglob("*")):
             if path.is_file():
@@ -84,12 +85,6 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
                 and path.relative_to(folder).parts[0] not in {'.git', 'Files', 'libs'}
                 and (path.suffix in {'.cpp', '.h', '.hpp', '.cmake'} or path.name == 'CMakeLists.txt')}
 
-    class LockedRelease:
-        """Release source возвращает lock, не обращается к latest GitHub release."""
-
-        def latest_stable(self):
-            return release
-
     class LocalBuilder(SoapBuilder):
         """Модуль владеет производной сборочной копией; upstream checkout сохраняется."""
 
@@ -98,7 +93,7 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
             reference = reference_from_checkout(checkout, selected)
             expected = soap['reference_inputs']['test.json']
             if any(reference[key] != expected[key] for key in ('sha256', 'size_bytes')):
-                raise RuntimeError('SOAP reference input не соответствует sources.lock.json')
+                raise RuntimeError('1826_SOAP_REFERENCE_CHANGED: SOAP reference input не соответствует sources.lock.json')
             source = candidate / "source"
             copied = candidate / 'source-copy.json'
             expected_sources = source_hashes(checkout)
@@ -112,7 +107,7 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
                                               'adapter_changes': changes}, sort_keys=True) + '\n')
             prepared = json.loads(copied.read_text())
             if (prepared['upstream'] != expected_sources or source_hashes(source) != prepared['runtime']):
-                raise RuntimeError('Сборочные исходники SOAP изменились; требуется --rebuild')
+                raise RuntimeError('2251_SOAP_REBUILD_REQUIRED: Сборочные исходники SOAP изменились; требуется --rebuild')
             active = lifecycle.status().get('active') or {}
             reusable = (not rebuild and active.get('commit') == selected.commit and lifecycle.executable.is_file()
                         and active.get('binary_sha256') == hashlib.sha256(lifecycle.executable.read_bytes()).hexdigest()
@@ -133,8 +128,8 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
                     "reference_input": reference, "source_files_sha256": prepared['runtime'],
                     "adapter_changes": prepared['adapter_changes']}
 
-    lifecycle = SoapLifecycle(runtime, data_root=data_root, release_source=LockedRelease(),
-                              builder=LocalBuilder(runtime, data_root=data_root))
+    lifecycle = SoapLifecycle(runtime, data_root=data_root)
+    builder = LocalBuilder(runtime, data_root=data_root)
 
     def same_build(metadata):
         return all(metadata.get(key) == value for key, value in identity.items())
@@ -173,7 +168,7 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
                 shutil.rmtree(candidate)
             candidate.mkdir(parents=True, exist_ok=True)
             metadata_path.write_text(json.dumps({**identity, 'build_state': 'building', 'certified': False}, indent=2) + '\n')
-            metadata = lifecycle.builder.prepare(release, candidate)
+            metadata = builder.prepare(release, candidate)
             metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + "\n")
         if prepare_only:
             return {"state": "AWAITING_INPUTS", "prepared": metadata, "active": active or None,
@@ -181,9 +176,9 @@ def install_from_checkout(*, source, runtime, data_root, configuration, source_l
         # Неудачную сертификацию можно повторить, сохранив готовый executable.
         for folder in (candidate / "certification", candidate / "build" / "certification"):
             shutil.rmtree(folder, ignore_errors=True)
-        lifecycle.builder._certify(candidate / "build" / "soap", candidate, metadata["reference_input"])
+        builder._certify(candidate / "build" / "soap", candidate, metadata["reference_input"])
         if verify_assets(runtime, manifest=assets_lock, data_root=data_root)["input_assets"] != inputs:
-            raise RuntimeError("Files изменились во время проверки SOAP; завершите копирование и повторите --finalize-soap")
+            raise RuntimeError("1831_SOAP_REGRESSION_INPUT_CHANGED: Files изменились во время проверки SOAP; завершите копирование и повторите --finalize-soap")
         metadata.update(certified=True, installed_at=_utc_now(), certification_inputs=inputs)
         lifecycle._promote(candidate, metadata)
         shutil.rmtree(candidate.parent)

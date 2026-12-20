@@ -16,8 +16,8 @@ class AntennaScanRoutine:
     def compile(self, definition, parameters, snapshot, *, engines, **arguments):
         """Поддерживаемые модели выбираются явно, а не выводятся из названия процедуры."""
         if (definition.kind != "science_scan" or definition.simulator_action != "antenna_track"
-                or definition.science_hook != "eop" or engines.resolve("twin", snapshot).spec.plugin_id != "antenna"
-                or engines.resolve("observation", snapshot).spec.plugin_id != "eop"):
+                or definition.science_hook != "eop" or engines.resolve("twin", snapshot).spec.name != "antenna"
+                or engines.resolve("observation", snapshot).spec.name != "eop"):
             raise PlannerError("ROUTINE_ADAPTER_MISMATCH", "antenna_scan требует antenna_track, twin antenna и science_hook eop")
         goal = build_goal(definition, parameters, snapshot, **arguments, state_sources=("antenna_station",),
             state_validators={"antenna_station": validate_station_selector}, model_refs={

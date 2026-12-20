@@ -8,7 +8,7 @@ test('MSB reference spelling, implicit predecessors and explicit ordering surviv
     first: { operation: 'inspect', get: 'data' },
     second: { operation: 'inspect', obj: '@first', after: 'input', attributes: { get: '@input.data' } },
   } };
-  assert.deepEqual(graph.profile, { type: 'EngineProfile', name: 'project-source' });
+  assert.deepEqual(Object.keys(graph).sort(), ['name', 'steps', 'type']);
   const before = JSON.stringify(graph);
   const projected = projection(graph, { input: 'saved-object' }, { first: { x: 12, y: 34 } });
   assert.equal(JSON.stringify(graph), before);

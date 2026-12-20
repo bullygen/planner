@@ -136,12 +136,11 @@ class MissionPlanner(Manipulator):
         from planner.operations.constraints import ConstraintCoverage
         from planner.operations.hierarchy import Hierarchy
         from planner.operations.routines import InstantiateRoutine
-        from planner.operations.tasks import RunTask
         from planner.operations.pipelines import Pipelines
         from planner.operations.workflow import Planning, operation_groups
         from planner.plugins.training.core.operations import ExternalTraining
         return operation_groups(ConstraintCoverage, InstantiateRoutine, Planning, Hierarchy,
-                                RunTask, Pipelines, ExternalTraining)
+                                Pipelines, ExternalTraining)
 
     def register_operation(self, super_instance, operation=None, *, descriptor=None):
         """Register an installed extension through MSB, with the same mandatory public contract."""
@@ -150,7 +149,7 @@ class MissionPlanner(Manipulator):
             if descriptor is None:
                 raise PlannerError('OPERATION_DESCRIPTOR_REQUIRED', 'Дополнительной операции нужен OperationDescriptor')
             name = operation or super_instance.OPERATION
-            if descriptor.operation != name or descriptor.task is not None:
+            if descriptor.operation != name or descriptor.role == 'task':
                 raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Контракт должен описывать регистрируемый глагол')
             catalogue.check_registration(descriptor, namespace=descriptor.provider_id)
         super().register_operation(super_instance, operation=operation)
@@ -207,7 +206,6 @@ class MissionPlanner(Manipulator):
                     "providers": {plugin.name: {"version": plugin.version, **deepcopy(plugin.availability)}
                                   for plugin in plugins},
                     "public_operations": contracts,
-                    "tasks": self.registry.describe_tasks(contracts),
                     **self.registry.describe_inputs(plugins),
                     "data_views": deepcopy({key: value for plugin in plugins for key, value in plugin.data_views.items()}),
                     "model_modules": {cls.__name__: cls.__module__ for cls in DOMAIN_TYPES}, "fields": fields, "descriptions": descriptions, "field_descriptions": deepcopy(model_field_descriptions()),

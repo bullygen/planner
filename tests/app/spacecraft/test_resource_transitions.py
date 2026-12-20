@@ -8,7 +8,7 @@ import pytest
 from aps_app.jobs.compute_budget import default_limits, resolve_limits, validate_limits
 from aps_app.jobs.job_manager import JobManager
 from aps_app.jobs.queue.resource_policy import policy_status, resource_ceilings, update_policy
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -24,7 +24,7 @@ def capacities(monkeypatch):
 def queued(store, operation='run_pipeline'):
     """Записать малую MSB сущность и snapshot в очередь, не выполняя операцию."""
     project = store.create('fixture')
-    project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
+    project.add_item(PipelineDefinition(name='input', steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
     store.save('fixture', project)
     jobs = JobManager(store)
     return jobs, jobs.enqueue('fixture', operation, 'input', {}, 'operator', project.fingerprint())

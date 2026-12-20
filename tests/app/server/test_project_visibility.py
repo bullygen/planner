@@ -2,11 +2,9 @@
 
 import json
 
-from sqlalchemy import text
 from fastapi.testclient import TestClient
 
 from aps_app.adapters.web.api import create_app
-from aps_app.db import database
 from .test_project_http import clients
 from .test_workflow_sources import graph
 
@@ -49,20 +47,7 @@ def test_public_read_tracks_only_explicit_publication_and_honors_scoped_members(
     assert stranger.get(root + '/published/' + private).status_code == 404
 
 
-def test_existing_project_migrates_private_and_public_catalogue_requires_account(tmp_path):
-    db = database.Database.sqlite(tmp_path / 'old.sqlite', migrate=False)
-    with db.transaction(write=True) as connection:
-        database.upgrade_schema(connection, '0016_agent_chats')
-        connection.execute(text("INSERT INTO service_projects(id,title,owner,event_cursor,ready) VALUES ('old','Старая антенна','u',5,1)"))
-        for actor, role, rights in [('u', 'owner', ['read', 'edit', 'fork', 'members']), ('v', 'editor', ['read', 'edit', 'fork'])]:
-            connection.execute(text("INSERT INTO project_members(project_id,user_id,policy) VALUES ('old',:id,:policy)"),
-                {'id': actor, 'policy': json.dumps({'role': role, 'capabilities': rights, 'read_paths': [''], 'write_paths': ['']})})
-    db.migrate()
-    with db.transaction() as connection:
-        assert connection.execute(text("SELECT title,title_folded,public_revision,visibility_version FROM service_projects WHERE id='old'")).one() == ('Старая антенна', 'старая антенна', None, 0)
-        policies = {actor: json.loads(raw) for actor, raw in connection.execute(text("SELECT user_id,policy FROM project_members WHERE project_id='old'"))}
-        assert 'fork.project' in policies['u']['capabilities'] and 'fork.project' not in policies['v']['capabilities']
-    db.close()
+def test_public_catalogue_requires_account(tmp_path):
     app = create_app(tmp_path / 'app', allow_insecure_lan=True, allowed_hosts=['testserver'])
     with TestClient(app) as client:
         assert client.get('/api/v1/public-projects').status_code == 401

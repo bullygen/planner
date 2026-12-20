@@ -53,13 +53,9 @@ def read_json(root, relative, *, max_bytes=64 * 1024**2):
 
 def input_references(request):
     refs = artifact_references(request)
-    unique = {}
-    for reference in refs:
-        identity = (reference.sha256, reference.size_bytes)
-        if reference.relative_path in unique and unique[reference.relative_path][0] != identity:
-            raise PlannerError('JOB_BUNDLE_INVALID', 'Один путь обозначает разные входные байты')
-        unique[reference.relative_path] = (identity, reference)
-    return [unique[key][1] for key in sorted(unique)]
+    if len({ref.sha256 for ref in refs}) != len(refs):
+        raise PlannerError('JOB_BUNDLE_INVALID', 'Входные данные с одним хешем имеют разный размер')
+    return refs
 
 
 def checked_digest(path, control=None):
@@ -95,7 +91,7 @@ def verify_bundle(root, *, control=None):
             or usage['wall_time_s'] < 0 or type(usage['simulator_calls']) is not int or usage['simulator_calls'] < 0):
         raise PlannerError('JOB_BUNDLE_INVALID', 'Некорректные накопленные расходы предыдущих попыток')
     envelope = JobEnvelope.from_dict(request)
-    if (envelope.to_dict() != request or envelope.job_id != receipt.get('job_id')
+    if (envelope.to_dict() != request or envelope.name != receipt.get('job_id')
             or envelope.project_id != receipt.get('project_id')):
         raise PlannerError('JOB_BUNDLE_INVALID', 'Некорректный JobEnvelope')
     refs = input_references(request)
@@ -104,8 +100,8 @@ def verify_bundle(root, *, control=None):
     for reference in refs:
         verify_reference(root / 'artifacts', reference, control=control)
     snapshot = read_json(root / 'artifacts', envelope.input_project.relative_path)
-    declared = {(ref.relative_path, ref.sha256, ref.size_bytes) for ref in refs}
-    if any((ref.relative_path, ref.sha256, ref.size_bytes) not in declared for ref in artifact_references(snapshot)):
+    declared = {(ref.sha256, ref.size_bytes) for ref in refs}
+    if any((ref.sha256, ref.size_bytes) not in declared for ref in artifact_references(snapshot)):
         raise PlannerError('JOB_BUNDLE_INVALID', 'Снимок ссылается на необъявленный артефакт')
     return request, receipt, snapshot
 
@@ -173,8 +169,6 @@ def materialize_inputs(workspace, input_root, request, project):
     store = ProjectStore(workspace)
     store.create(project.name)
     for reference in input_references(request):
-        if reference.relative_path != f'objects/sha256/{reference.sha256[:2]}/{reference.sha256}':
-            raise PlannerError('JOB_INPUT_NONPORTABLE', 'Вход задания должен быть content-addressed ArtifactRef')
         source = verify_reference(Path(input_root) / 'artifacts', reference)
         store.put_artifact_file(project.name, source, role=reference.role,
             media_type=reference.media_type, expected_reference=reference)
@@ -203,4 +197,4 @@ def release_input_copies(store, request, input_root, work_root):
                         and file_digest(staged) == ref.sha256):
                     staged.unlink()
         except (OSError, PlannerError) as error:
-            log.warning('Оставлена рабочая копия входа задания %s: %s', request['job_id'], error)
+            log.warning('Оставлена рабочая копия входа задания %s: %s', request['name'], error)

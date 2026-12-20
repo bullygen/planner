@@ -5,19 +5,16 @@ import pytest
 from planner import MissionPlanner
 from planner.domain import DataProduct, ScienceEvaluation
 from planner.errors import PlannerError
-from planner.integration import ApplicationPlugin, ProjectTask
+from planner.integration import ApplicationPlugin, project_task
 from planner.storage.local_project_store import ProjectStore
 
 
-class LiteralArray(ProjectTask):
-    TASK = 'literal_array'
-    RESULT_TYPES = (ScienceEvaluation,)
-    RESULT_SCHEMA = {'type': 'object', 'properties': {'inference': {'type': 'object',
-        'required': ['literal_values'], 'properties': {'literal_values': {'type': 'array', 'minItems': 1}}}}}
-
-    def run_dataproduct(self, obj, attributes):
-        return self.keep(ScienceEvaluation(name='literal', inference={'literal_values': [1., 2., 3.]},
-                                           fidelity='literal-storage-test'))
+@project_task('literal_array', (DataProduct,), (ScienceEvaluation,),
+    result_schema={'type': 'object', 'properties': {'inference': {'type': 'object',
+        'required': ['literal_values'], 'properties': {'literal_values': {'type': 'array', 'minItems': 1}}}}})
+def LiteralArray(task, obj, attributes):
+    return task.keep(ScienceEvaluation(name='literal', inference={'literal_values': [1., 2., 3.]},
+                                       fidelity='literal-storage-test'))
 
 
 def setup(tmp_path, *, threshold=1):
@@ -31,7 +28,7 @@ def setup(tmp_path, *, threshold=1):
 
 def test_validated_result_schema_survives_externalization_and_reopen(tmp_path):
     store, planner = setup(tmp_path)
-    result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.TASK)
+    result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.name)
     assert result.inference == {} and result.payload_refs['inference'].sha256
     assert planner.materialize(result).inference == {'literal_values': [1., 2., 3.]}
     store.save(planner.project.name, planner.project)
@@ -57,7 +54,7 @@ def test_content_like_name_does_not_publish_an_input():
 def test_nested_mutation_cannot_overwrite_publication(tmp_path, remove_index, value):
     from planner.domain.jobs.publications import KEY
     store, planner = setup(tmp_path, threshold=10_000)
-    result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.TASK)
+    result = planner.run_task(planner.project.get_item('input'), task=LiteralArray.name)
     store.save(planner.project.name, planner.project)
     original = store.open(planner.project.name).to_dict()
     if remove_index:
@@ -85,18 +82,17 @@ def test_configure_publishes_named_versions_and_rejects_overwriting_them(tmp_pat
 
 
 def test_failed_schema_does_not_publish_staged_blobs(tmp_path):
-    class WrongArray(LiteralArray):
-        TASK = 'wrong_array'
-
-        def run_dataproduct(self, obj, attributes):
-            return self.keep(ScienceEvaluation(name='invalid', inference={'wrong': [1., 2.]}))
+    @project_task('wrong_array', (DataProduct,), (ScienceEvaluation,),
+        result_schema=LiteralArray.contract['result_schema'])
+    def WrongArray(task, obj, attributes):
+        return task.keep(ScienceEvaluation(name='invalid', inference={'wrong': [1., 2.]}))
 
     store, planner = setup(tmp_path)
     project = planner.project
     planner = MissionPlanner(project, plugins=(ApplicationPlugin(name='literal', tasks=(WrongArray,)),),
                              artifact_store=store, payload_threshold_bytes=1)
     before = project.to_dict()
-    response = planner.run_task(project.get_item('input'), task=WrongArray.TASK, raise_on_error=False)
+    response = planner.run_task(project.get_item('input'), task=WrongArray.name, raise_on_error=False)
     assert not response.ok and '0801_OPERATION_RESULT_INVALID' in response.error
     assert project.to_dict() == before
     root = store.project_path(project.name)

@@ -70,7 +70,7 @@ def generate_instances(planner, configuration):
                         raise PlannerError("TRAINING_GENERATOR_INVALID", "Выбраны неизвестные или повторяющиеся objectives")
                     intent.snapshot.config["objectives"] = [available[name] for name in names]
                 # Вход восстановлен из явного прототипа пользователя.
-                apply_parameters(intent.snapshot.config, draws, 'config', copy_inputs=False)
+                apply_parameters(intent.snapshot.config, draws, copy_inputs=False)
                 # Проверяем семантические дубликаты через splits без служебных seed/name.
                 semantic_hash = physical_identity(intent)
                 previous = physical_splits.setdefault(semantic_hash, family["split"])

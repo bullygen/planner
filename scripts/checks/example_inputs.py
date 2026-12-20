@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from runpy import run_path
 from tempfile import TemporaryDirectory
 from textwrap import indent
 from unittest.mock import patch
@@ -70,7 +69,7 @@ def check_fixture(name, code):
                 if name == 'simulator':
                     assert namespace['execution'].success
         else:
-            raise ValueError(name)
+            raise ValueError(f'2539_DOC_EXAMPLE_UNKNOWN: {name}')
 
 
 def check_spectrum(name, code):
@@ -142,6 +141,13 @@ def check_script(name, compiled):
             mesh.write_bytes(b'# vtk DataFile Version 2.0\nMesh\nASCII\nDATASET POLYDATA\nPOINTS 0 float\n')
             exec(compiled, {})  # noqa: S102
             assert json.loads(Path('outputs/report').read_bytes()) == {'Размер сетки в байтах': mesh.stat().st_size}
+    elif name == 'delay_residuals':
+        plan = {'actions': [{'duration_s': 5}]}
+        rows = [dict(usable=False), dict(usable=True, observed_delay_s=3e-12, expected_delay_s=0.)]
+        for sample, rms in [(rows, 3.), (rows[:1], None)]:
+            check_report(compiled, {'план': plan, 'измерения': {'records': sample}},
+                         {'Действий': 1, 'Сумма длительностей, с': 5, 'Пригодных измерений': len(sample)-1,
+                          'СКО задержки, пс': rms}, declared_output=True)
     elif name == 'observation_progress':
         inputs = {'наблюдения': {'sources': [
             dict(id='A', requests=2, completed=1, executed_s=30.),
@@ -163,7 +169,7 @@ def check_script(name, compiled):
             check_report(compiled, inputs, {'Начало, с': {'исходное': 5, 'правка': 7, 'ремонт': start}})
             inputs['ремонт']['schedule']['actions'] = []
     else:
-        raise ValueError(name)
+        raise ValueError(f'2539_DOC_EXAMPLE_UNKNOWN: {name}')
 
 
 def check_report(compiled, inputs, expected, *, declared_output=False):

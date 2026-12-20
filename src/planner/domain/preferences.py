@@ -5,24 +5,13 @@
 контракт; soft никогда не исключает размещение из допустимого множества.
 """
 
-from dataclasses import dataclass
 import math
 
 from planner.domain.rules.expressions import evaluate_expression, validate_expression
-from planner.domain.rules.goal_references import bound_block_rules, snapshot_rules
+from planner.domain.rules.goal_references import BoundRule, bound_block_rules, snapshot_rules
 from planner.domain.precedence import precedence_satisfied, valid_gap_bounds
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
-
-
-@dataclass(frozen=True)
-class Preference:
-    """Правило с явными глобальными ID и началом локальной оси блока."""
-    reference: str
-    expression: dict
-    goal_ids: tuple[str, ...]
-    origin_s: float = 0.
-    name: str = ''
 
 
 def bind_preference(raw, goal_map, *, reference, origin_s=0., sandbox=True):
@@ -68,7 +57,7 @@ def bind_preference(raw, goal_map, *, reference, origin_s=0., sandbox=True):
             raise PlannerError('SOFT_CONSTRAINT_INVALID', 'Явно задайте непустой список goal_ids', constraint=reference)
     if (any(not isinstance(key, str) or key not in goal_map for key in ids) or len(set(ids)) != len(ids)):
         raise PlannerError('SOFT_CONSTRAINT_INVALID', 'Неизвестные или повторные ID целей', constraint=reference)
-    return Preference(reference, dict(expression), tuple(goal_map[key] for key in ids), origin_s, rule.get('name', reference))
+    return BoundRule(reference, dict(expression), tuple(goal_map[key] for key in ids), origin_s, rule.get('name', reference))
 
 
 def soft_preferences(snapshot, goals, blocks=()):

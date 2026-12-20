@@ -15,7 +15,7 @@ from planner.domain import DataProduct
 from planner.domain.rules.observation_conditions import GROUPS
 from planner.errors import PlannerError
 from planner.ports.schema import check_schema
-from planner.plugins.experiment.forms.design import design_schema
+from planner.plugins.experiment.design.variables import design_schema
 from planner.plugins.experiment.forms.conditions import condition_schema
 from planner.plugins.experiment.forms.state_conditions import state_condition_schema
 

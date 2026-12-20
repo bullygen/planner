@@ -7,8 +7,7 @@ from copy import deepcopy
 
 from planner.errors import PlannerError
 from planner.runtime.catalogue.input_forms import InputForm
-from planner.plugins.experiment.forms.design import validate_design_settings
-from planner.plugins.experiment.design.variables import normalize_variables
+from planner.plugins.experiment.design.variables import normalize_variables, validate_design_settings
 from planner.plugins.experiment.forms.workflow import analysis_workflow as analysis_workflow
 from planner.plugins.experiment.experiment_system import (
     SYSTEM_FORMAT,

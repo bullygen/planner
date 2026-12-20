@@ -1,10 +1,9 @@
 """Найти длительность скана с наименьшей неопределённостью UT1."""
 from planner.client.study import sweep, world_input
-from pathlib import Path
+from planner.presets.geodesy import delay_inputs, c04_orientation
 from planner.world_source import load_world_project
 from planner.domain import Goals
 from planner.errors import PlannerError
-from planner.presets.geodesy import c04_orientation
 
 
 def change(project, value):
@@ -35,7 +34,7 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scan_cou
         item.seed = scene.seed = seed
     if scan_count is not None:
         if type(scan_count) is not int or scan_count < 1:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', example='S03')
+            raise PlannerError('OBSERVATION_COUNT_INVALID', 'Число сканов должно быть положительным целым', field='scan_count', example='S03')
         scans = world['observations']
         scene.horizon_s = world['horizon_s'] = world['horizon_s'] / len(scans) * scan_count
         goals = Goals(name=item.goals.name)
@@ -48,20 +47,13 @@ def make_variant(ephemeris_path=None, eop_path=None, *, file_refs=None, scan_cou
             world['observations'].append(dict(scan, id=goal.name))
         item.goals = goals
     if ephemeris_path is not None or file_refs is not None:
-        if eop_path is None:
-            import ariadna_data
-            eop_path = ariadna_data.catalogue_directory() / 'EOPC04_14_IAU2000_62-now.cat'
+        inputs = delay_inputs(ephemeris_path, eop_path, file_refs)
         config['eop'], identity = c04_orientation(scene.epoch_utc, eop_path, file_refs=file_refs)
         item.provenance['eop_sha256'] = identity['sha256']
         delay = config['science']['delay_model']
-        if file_refs is not None:
-            if ephemeris_path is not None:
-                raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите один комплект входов ARIADNA', field='file_refs', example='S03')
-            delay['file_refs'] = file_refs
-        else:
+        if ephemeris_path is not None:
             delay.pop('file_refs', None)
-            delay['ephemeris_path'] = str(Path(ephemeris_path).expanduser().resolve(strict=True))
-            delay['eop_path'] = str(Path(eop_path).expanduser().resolve(strict=True))
+        delay.update(inputs)
     return project
 
 

@@ -1,15 +1,14 @@
-"""Public failures have a stable lookup key. Old scientific snapshots keep their identity."""
+"""Public failures have a stable lookup key."""
 
 import json
 import re
 from importlib.resources import files
 from pathlib import Path
 
-from planner.domain import Violation
 from planner.errors import PlannerError
 
 
-def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
+def test_numbered_error_survives_transport_and_reports_provider_failures():
     refused = PlannerError('INPUT_INVALID', 'Укажите длительность', unit='s')
     assert re.fullmatch(r'[0-9]{4}_INPUT_INVALID', refused.code)
     assert refused.to_dict() == {'code': refused.code, 'message': 'Укажите длительность', 'details': {'unit': 's'}}
@@ -17,11 +16,6 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
     assert PlannerError(refused.code, refused.message).code == refused.code
     assert PlannerError('9999_INPUT_INVALID', refused.message).code == refused.code
     assert PlannerError('9876_FUTURE_PROVIDER_ERROR', refused.message).code == '9876_FUTURE_PROVIDER_ERROR'
-
-    old = {'type': 'Violation', 'name': 'old', 'code': 'GDS_DOMAIN_EMPTY', 'message': 'Нет доступного времени'}
-    restored = Violation.from_dict(old)
-    assert restored.to_dict()['code'] == old['code']
-    assert Violation.from_dict(restored.to_dict()).fingerprint() == restored.fingerprint()
 
     from astropy import units as u
     import pytest
@@ -52,9 +46,9 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
     from planner.plugins.twin.spacecraft.soap_adapter.adapter import soap_issue
     native = {'severity': 'error', 'code': '01', 'message': '#01 No json file found with name: x',
               'description': 'Не удалось прочитать файл'}
-    issue = soap_issue(native).to_dict()
+    issue = soap_issue(native)
     assert issue['code'] == '1219_SOAP_ERROR'
-    warning = soap_issue({**native, 'severity': 'warning', 'code': '1461_parameters[17]'}).to_dict()
+    warning = soap_issue({**native, 'severity': 'warning', 'code': '1461_parameters[17]'})
     assert warning['code'] == '1233_SOAP_WARNING'
     assert warning['source_code'] == '1461_parameters[17]'
     assert issue['source_code'] == '01'
@@ -65,7 +59,7 @@ def test_numbered_error_survives_transport_and_legacy_violation_roundtrips():
                         ('ORBIT_FORMAT', '0826_ORBIT_FORMAT'), ('THRUSTER_ALLOCATION', '1502_THRUSTER_ALLOCATION')]:
         native_issue, = parse_soap_issues('', f'#{raw} diagnostic', exit_code=1)
         assert native_issue.code == raw
-        issue = soap_issue(native_issue.to_dict()).to_dict()
+        issue = soap_issue(native_issue.to_dict())
         assert (issue['code'], issue['source_code']) == (public, raw)
 
 
@@ -128,6 +122,21 @@ parser.error(str(PlannerError('INPUT_INVALID', 'Выберите режим')))
 raise RuntimeError(f"{error_code('INPUT_INVALID')}: {failed}")
 """)
     check_sources(tmp_path, catalogue)
+    files = {'src/planner/plugins/twin/fail.py': "raise ValueError('Нет данных')",
+             'src/app/backend/foo.py': "raise RuntimeError('Запуск')",
+             'scripts/build.py': "parser.error('Нет пакета')",
+             'deploy/start.sh.in': "fail 'Остановка'",
+             'deploy/current.sh': "echo 'Не найдено' >&2",
+             'deploy/run.py': "raise SystemExit('Нет подключения')",
+             'external/spacecraft/soap_adapter/src/check.py': "raise ValueError('Неверное время')"}
+    for path, code in files.items():
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(code)
+    with pytest.raises(ValueError) as rejected:
+        check_sources(tmp_path, catalogue)
+    for path in files:
+        assert path + ':1:' in str(rejected.value)
 
 
 def test_project_input_conflict_has_a_code_and_does_not_add_pending_models():

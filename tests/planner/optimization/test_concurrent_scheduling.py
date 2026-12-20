@@ -56,8 +56,7 @@ class CoupledFixture:
 def test_parallel_context_rechecks_neighbor_and_preserves_partial_action_contract():
     source, model = example(), CoupledFixture()
     original = source.to_dict()
-    report = {}
-    problem, _ = GdsScheduler(twin=model).compile(source, _callback_report=report)
+    problem, _ = GdsScheduler(twin=model).compile(source)
     compiled = problem.compile()
     assert not model.calls
     assert not compiled.evaluate(placement(compiled, 0)).feasible

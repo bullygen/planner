@@ -33,9 +33,11 @@ def test_s06_separate_families_and_control_network(tmp_path):
     families = project.get_item('session-families').config['generation']['families']
     assert [len(row['intent']['goals']['items']) for row in families] == [6, 7, 6, 7, 6, 6, 10, 10]
     assert families[0]['intent']['snapshot']['config']['stations'][0]['settle_s'] == 1
-    with pytest.raises(PlannerError, match='EXAMPLE_ARGUMENTS_INVALID') as invalid:
+    with pytest.raises(PlannerError, match=r'^[0-9]{4}_OBSERVATION_COUNT_INVALID') as invalid:
         module['make_variant'](scans=13)
     assert invalid.value.details == {'field': 'scans', 'example': 'S06', 'actual': 13, 'expected': [4, 12]}
+    with pytest.raises(PlannerError, match=r'^[0-9]{4}_DELAY_MODEL_SOURCE_CONFLICT'):
+        module['make_variant'](ephemeris_path=tmp_path / 'absent', file_refs={})
 
 
 def test_s07_packet_can_supply_a_different_training_corpus(tmp_path):

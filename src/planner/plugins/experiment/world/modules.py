@@ -7,7 +7,7 @@ from planner.errors import PlannerError
 
 
 def _invalid(message):
-    raise PlannerError('WORLD_SOURCE_INVALID', message)
+    raise PlannerError('WORLD_PROVIDER_DECLARATION', message)
 
 
 def _provider(tree, variable):

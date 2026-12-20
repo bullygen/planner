@@ -15,7 +15,7 @@ from planner.plugins.science.spacecraft.catalogue_inputs import (
 )
 
 
-@project_task('generate_science_catalogue', ('experimentintent',), (DataProduct,),
+@project_task('generate_science_catalogue', (ExperimentIntent,), (DataProduct,),
     parameters_schema=object_schema({'name': {'type': 'string'}, 'count': {'type': 'integer'}, 'seed': {'type': 'integer'},
         'exclusion_radius_deg': {'type': 'number'}, 'too_fraction': {'type': 'number'}, 'time_quantum_s': {'type': 'number'},
         'calibration_catalogue_ref': {'type': ['string', 'null']}, 'modes': {'type': 'array'},
@@ -29,9 +29,9 @@ def GenerateScienceCatalogue(context, obj, attributes):
     return context.keep(generate_science_catalogue(**({'seed': obj.seed} | attributes)))
 
 
-@project_task('export_science_catalogue', ('dataproduct',), (dict,), read_only=True,
+@project_task('export_science_catalogue', (DataProduct,), (dict,), read_only=True,
     parameters_schema=object_schema(error_code='0197_CATALOGUE_CONFIG'),
-    input_formats={'dataproduct': (FORMAT,)})
+    input_format_variants={'DataProduct': (FORMAT,)})
 def ExportScienceCatalogue(context, obj, attributes):
     """Скачать сохранённый документ каталога Single Dish."""
     # Экспорт §31 не создаёт новые источники и не рассчитывает миссию.
@@ -41,11 +41,11 @@ def ExportScienceCatalogue(context, obj, attributes):
     return document
 
 
-@project_task('create_catalogue_intent', ('dataproduct',), (ExperimentIntent,),
+@project_task('create_catalogue_intent', (DataProduct,), (ExperimentIntent,),
     parameters_schema=object_schema({'template_name': {'type': 'string', 'minLength': 1},
         'source_ids': {'type': ['array', 'null']}, 'contracts': {'type': 'object'}, 'orientation': {'type': 'object'},
         'optional': {'type': 'boolean'}}, required=('template_name', 'contracts', 'orientation'), error_code='0197_CATALOGUE_CONFIG'),
-    input_formats={'dataproduct': (FORMAT,)})
+    input_format_variants={'DataProduct': (FORMAT,)})
 def CreateCatalogueIntent(context, obj, attributes):
     """Создать новую задачу Single Dish по сохранённому каталогу и конфигурации КА."""
     # Копируются настройки варианта шаблона; его цели/блоки/решения не переносятся.
@@ -53,11 +53,6 @@ def CreateCatalogueIntent(context, obj, attributes):
     # contracts и orientation задаются инженером. Выбор source_ids не меняет
     # каталог и его экспозиции; для обзоров применяется отдельная фабрика.
     # Сохранение использует общий run_task, вычислительные движки не вызываются.
-    if (attributes.keys() - context.PARAMETERS_SCHEMA['properties'].keys() or not isinstance(attributes.get('template_name'), str)
-            or not attributes['template_name'] or not isinstance(attributes.get('contracts'), dict)
-            or not isinstance(attributes.get('orientation'), dict)
-            or type(attributes.get('optional', True)) is not bool):
-        raise PlannerError('CATALOGUE_CONFIG', 'Нужны template_name, contracts, orientation; optional — boolean')
     template = context.planner.project.get_item(attributes['template_name'])
     if not isinstance(template, ExperimentIntent) or template.snapshot.domain != 'spacecraft':
         raise PlannerError('CATALOGUE_CONFIG', 'Шаблон должен быть задачей spacecraft')

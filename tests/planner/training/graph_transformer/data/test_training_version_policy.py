@@ -14,7 +14,7 @@ from planner.plugins.training.graph_transformer.data.version_policy import Versi
 from planner.plugins.training.graph_transformer.environment.registry import training_domain
 from planner.plugins.training.graph_transformer.metrics.rollout_provenance import passport
 from planner.storage.local_project_store import digest
-from tests.fixtures.dataset import LaboratoryDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 from tests.fixtures.training_workflow import workflow as workflow
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import (
     ready_evaluation as ready_evaluation,
@@ -30,7 +30,7 @@ def fixture_policy(data):
     with evaluation._registry(data.planner) as registry:
         adapter = training_domain('laboratory', plugins=data.planner.registry.application_plugins())
         return {'mode': 'pinned', 'adapters': {'laboratory': digest(passport(adapter))},
-                'engines': {kind: {engine.spec.plugin_id: digest(passport(engine))}
+                'engines': {kind: {engine.spec.name: digest(passport(engine))}
                             for (kind, _), engine in registry.engines.items()}}
 
 
@@ -61,7 +61,7 @@ def test_pins_fail_before_first_l3_without_physical_failure_label(ready_evaluati
     policy = fixture_policy(data)
     if change == 'missing_engine': del policy['engines']['twin']
     elif change == 'missing_adapter': policy['adapters'] = {'another-instrument': '0' * 64}
-    elif change == 'adapter_version': monkeypatch.setattr(LaboratoryDomain, 'VERSION', 'unexpected')
+    elif change == 'adapter_version': monkeypatch.setattr(FixtureTrainingDomain, 'VERSION', 'unexpected')
     else: policy['software_sha256'] = '0' * 64
     data.selected.configuration['version_policy'] = policy
     with pytest.raises(PlannerError, match='PROVENANCE_INPUT_CHANGED'):
@@ -166,7 +166,7 @@ def test_generator_policy_saved_transferred_and_enforced_before_graph(input_fact
     imported = planner.artifact_store.import_bundle('pins-copy', archive)
     assert imported.get_item(source.name).config['generation']['version_policy'] == policy
     calls = []
-    monkeypatch.setattr(LaboratoryDomain, 'build_graph', lambda *args: calls.append('graph'))
+    monkeypatch.setattr(FixtureTrainingDomain, 'build_graph', lambda *args: calls.append('graph'))
     planner.registry.get('twin', 'fixture-twin').spec.plugin_version = 'different'
     with pytest.raises(Exception, match='PROVENANCE_INPUT_CHANGED'):
         planner.generate_training_instances(source)

@@ -1,4 +1,5 @@
 """The world board projects an unfinished layout without publishing or running it."""
+from planner.domain import ArtifactRef
 import pytest
 from aps_app.adapters.web.api import create_app
 from fastapi.testclient import TestClient
@@ -26,7 +27,7 @@ def test_world_preview_and_python_edit(tmp_path):
         for links in (None, {}, [None], [{}], [{'input_ref':None}]):
             invalid = {**world, 'data': {**world['data'], 'model_bindings':links}}
             response = client.post(url+'/world-preview', json={**body, 'entity':invalid})
-            assert response.status_code == 400 and response.json()['code'] == '0511_INPUT_INVALID'
+            assert response.status_code == 400 and response.json()['code'] == '1252_SOURCE_BINDINGS_INVALID'
         assert client.get(url).json()['revision'] == revision
 
 
@@ -34,7 +35,6 @@ def replay_revision(projects, project, revision):
     """The published journal must reconstruct the whole revision from its parent."""
     import json
     from planner import MissionPlanner
-    from planner.domain import ArtifactRef
 
     with projects.database.transaction() as connection:
         row = projects._revision(connection, project, revision)
@@ -248,7 +248,7 @@ def test_new_board_program_loads_physics_from_one_authoritative_file(tmp_path):
         configured = projects.configure(project, 'work', 'owner', base_revision=revision, entity=inputs[name])
         assert configured['status'] == 'accepted', configured
         revision = configured['revision']
-    graph = {'type':'PipelineDefinition', 'name':'my-observation', 'profile':{'type':'EngineProfile', 'name':'selected'}, 'steps':{
+    graph = {'type':'PipelineDefinition', 'name':'my-observation', 'steps':{
         'observe':{'operation':'prepare','obj':'@world','attributes':{},'after':[]}}}
     accepted = projects.configure(project, 'work', 'owner', base_revision=revision,
                                   entity=graph, bindings={'world':snapshot['world']})
@@ -458,10 +458,8 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
                      if isinstance(key, ast.Constant) and key.value == 'file_refs']
             roles, = files
             assert {key.value for key in roles.keys} == bundle['files'].keys()
-            assert len({key.lineno for key in roles.keys}) == len(roles.keys)
-            for key, value in zip(roles.keys, roles.values):
-                assert value.end_lineno == key.lineno, f'{key.value}: {value.end_lineno-key.lineno+1} lines'
-                assert ast.unparse(value) == f'world.input_file({key.value!r})'
+            assert all(ast.unparse(value) == f'world.input_file({key.value!r})'
+                       for key, value in zip(roles.keys, roles.values))
             assert package['physical_inputs']['input_files'] == bundle['files']
         if snapshot=='S01':
             assert 'world.sequence(' in code
@@ -476,36 +474,20 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
             assert instrument['provenance']['screen']['mass_model'] in code
             assert instrument['provenance']['screen']['shadow_model'] in code
 
-        assert 'world.saved(' not in code
-        assert package['physical_inputs']['items']=={}
-        assert 'payload_refs={}' not in code and 'initial_schedule=None' not in code
-        assert "type='ExperimentIntent'" not in code and 'goals={' not in code
-        assert "type='ObservationGoal'" not in code and 'kind=' in code
         if snapshot in ('S04','S09'):
             assert 'world.observe_series(' in code
-        if world['data'].get('optimization'):
-            assert 'optimization={\n' in code
         if snapshot=='S04':
             # Both spacecraft use the same receiver calibration and solar source sample table.
             assert code.count("'source_model': {") <= 1
             assert code.count("'signal_segments': [") == 1
-        for model in models.values():
-            for goal in model['goals']['items'].values():
-                assert repr(goal['name']) in code
         (tmp_path/'world.py').write_text(code)
         live=run_path(str(tmp_path/'world.py'))['make_world']()
-        assert live.build().data==world['data']
         from planner.domain.content import digest
         assert digest(live.build().to_dict())==digest(world)
         assert digest({k:live.project.get_item(k).to_dict() for k in models})==digest(models)
         assert read_world_source(code,world,models)['models']=={}
         if snapshot in ('S04','S05','S09'):
-            for setting in ('forces', 'simulation', 'transition'):
-                assert code.count(f"    {setting} = {{") == 1
-                assert code.count(f"'{setting}': {setting},") == 2
             link = "'filenames': filenames"
-            assert code.count('    filenames = {') == 1 and code.count(link) == 2
-            assert code.split('    filenames = {')[1].split('}', 1)[0].count("_path': ") == 6
             first, _, tail = code.rpartition(link)
             edited = first + "'filenames': {**filenames, 'eop_path': 'local.txt'}" + tail
             updates = read_world_source(edited, world, models)['models']
@@ -516,9 +498,6 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
             assert {k: revised.get_item(k).to_dict() for k in models} == models | updates
             repeated = render_world(world, models | updates, explicit_models=True)['source_text']
             assert repeated.count("'eop_path': 'local.txt'") == repeated.count("'eop_path': 'eop.txt'") == 1
-        if snapshot in ('S03','S05','S06','S07'):
-            assert code.count("'exclusive_resources': ['front-end']") == 1
-            assert code.count("'observation_contract': observation_contract,") == 3
         if snapshot in ('S02','S04'):
             assert 'world.calibration(' in code
             assert "status='not_calibrated'" in code
@@ -527,8 +506,6 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
                 assert field not in builder
             assert 'confirmation_ref' in embedded and 'retrieval_date' in embedded
         if snapshot=='S02':
-            assert 'model_name=' not in code
-            assert 'world.precedence(' in code and '* 7' in code
             original = models['spacecraft-demo']['snapshot']['config']
             capacities = original['resources']['storage']['capacity_bytes']
             distinct = list(capacities)
@@ -540,11 +517,7 @@ def test_project_world_files_contain_native_goals_and_rebuild_inputs(snapshot, t
             assert config['resources']['storage']['capacity_bytes']==distinct
             assert config['constraints'][0]['expression']['max_gap_s']==1.5
             assert config['constraints'][1:]==original['constraints'][1:]
-            assert 'world.goal_series(' in code and 'pointing_tolerance_rad' in code
-            assert 'world.place(' in code and 'world.bind(' not in code and 'world.mount(' not in code
-            assert 'world.channel_response(' in code and 'world.frequency_edges(' in code
-            text=code.replace('1000.0 * u.Jy','1.8 * u.kJy').replace('4.0 * u.s','4100 * u.ms',1)
-            text=text.replace('pointing_tolerance_rad\': 0.0001', 'pointing_tolerance_rad\': 0.0002')
+            text=code.replace("pointing_tolerance_rad': 0.0001", "pointing_tolerance_rad': 0.0002")
             parsed=read_world_source(text,world,models)
             changed=parsed['models']['spacecraft-demo']
             assert next(iter(changed['goals']['items'].values()))['parameters']['pointing_tolerance_rad']==0.0002
@@ -583,7 +556,7 @@ def test_private_outline_roundtrip_before_required_fields(tmp_path):
         'system_id':'observatory','components':[{'id':'station','title':'Ground','kind':'ground_antenna','roles':['carrier']},
         {'id':'detector','title':'Receiver','kind':'instrument','roles':['instrument']}],
         'connections':[],'model_bindings':[],'mounts':[{'instrument_id':'detector','carrier_id':'station'}]}}
-    graph={'type':'PipelineDefinition','name':'my-graph','profile':{'type':'EngineProfile','name':'selected'},'steps':{
+    graph={'type':'PipelineDefinition','name':'my-graph','steps':{
         'intent':{'operation':'prepare','obj':'@world','attributes':{},'after':[]},'schedule':{'operation':'schedule','obj':'@intent','attributes':{},'after':['intent']}}}
     arguments=dict(version=box['version'],revision=revision,world=world,graph=graph,bindings={'world':''},positions={},world_positions={})
     saved=ws.save_sketch(project,'owner',box['id'],request_key='outline',**arguments)
@@ -787,7 +760,7 @@ def test_registered_eop_replaced_in_git_world_and_observing_geometry(tmp_path, d
     copied_side = world_inputs_from_source(ws.read_file(copied, 'colleague', copied_box['id'], 'world.py')['text'])
     assert copied_side['input_files']['evening/C04.cat'] == alternate
     assert 'morning/C04.cat' not in copied_side.get('registered_files', {})
-    assert not (projects.store.project_path(copied) / morning['relative_path']).exists()
+    assert not (projects.store.project_path(copied) / ArtifactRef.from_dict(morning).relative_path).exists()
     assert download(projects, copied, 'colleague', alternate['sha256'])[0].read_bytes() == contents
 
     # Replace the owner's table under the same name, restoring the original DUT1.

@@ -229,7 +229,7 @@ class FunctionObserver(FunctionEngine):
     def generate(self, execution, seed=42):
         if self.module.instrument_selection:
             from planner.domain.simulation.science import checked_instrument_selection
-            checked_instrument_selection(execution, engine_id=self.spec.plugin_id)
+            checked_instrument_selection(execution, engine_id=self.spec.name)
         return self.module.run(execution, self.context(execution, 'generate', seed=seed))
 
 
@@ -284,7 +284,7 @@ def plugin(*modules, name=None, factories=(), **options):
                 registry.register_factory(factory)
             else:
                 instance = factory()
-                registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.plugin_id,
+                registry.register_factory(EngineFactory(instance.spec.kind, instance.spec.name,
                     lambda context, factory=factory: factory()), _instance=instance)
     name = name or 'modules:' + ','.join(sorted(module.level + '/' + module.name for module in modules))
     return ApplicationPlugin(name=name, register_engines=register, **options)

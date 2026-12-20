@@ -1,1 +1,0 @@
-"""Immutable database migration revisions."""

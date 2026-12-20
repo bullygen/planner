@@ -11,7 +11,7 @@ def compare(service, project_id, job_id, actor, *, other_job, step=None, variant
     before, _ = service.read_job(project_id, job_id, actor, calendar=True, step=step, variant=variant)
     after, _ = service.read_job(project_id, other_job, actor, calendar=True, step=other_step, variant=other_variant)
     if (before.snapshot.epoch_utc, before.snapshot.time_scale) != (after.snapshot.epoch_utc, after.snapshot.time_scale):
-        raise PlannerError('INPUT_INVALID', 'Для сравнения выберите планы с одинаковой эпохой и шкалой времени.')
+        raise PlannerError('CALENDAR_EPOCH_MISMATCH', 'Для сравнения выберите планы с одинаковой эпохой и шкалой времени.')
 
     def group(plan):
         rows = defaultdict(list)

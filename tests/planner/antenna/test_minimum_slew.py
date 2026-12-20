@@ -44,7 +44,8 @@ def test_incomplete_or_invalid_telemetry_cannot_look_cheaper(defect):
     elif defect == 'unknown_station': twin.telemetry[0]['station_id'] = 'D'
     elif defect == 'missing_path': twin.telemetry[0].pop('slew_path_deg')
     else: twin.telemetry[0]['slew_path_deg'] = {'negative': -1., 'nan': float('nan'), 'bool': True}[defect]
-    with pytest.raises(PlannerError):
+    code = '0669_METRIC_VALUE_INVALID' if defect in ('bool', 'nan') else '0673_MINIMUM_SLEW_TRACE_INVALID'
+    with pytest.raises(PlannerError, match=code):
         MinimumSlew().summarize(twin)
 
 

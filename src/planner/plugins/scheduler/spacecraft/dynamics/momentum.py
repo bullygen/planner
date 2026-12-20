@@ -68,9 +68,7 @@ def mutable_intent(intent, window):
     fixed = {a["goal_id"] for a in intent.snapshot.config.get("locked_actions", [])}
     if window:
         fixed.update(a.goal_id for a in window.preserved)
-    if intent.initial_schedule:
-        fixed.update(a.goal_id for a in intent.initial_schedule.actions
-                     if a.locked or a.start_s < intent.snapshot.config.get("past_until_s", 0.))
+    # prepare_controls уже сверил и добавил locked/past из исходного расписания.
     removed = set()
     for goal in result.goals.get_all().values():
         if goal.kind != "momentum_dump" or not goal.parameters.get("generated_momentum_dump"):

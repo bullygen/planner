@@ -105,7 +105,7 @@ def test_graph_roundtrip_preserves_generator_ownership_without_changing_builders
 def test_invalid_or_ambiguous_ownership_is_rejected(change):
     description, _ = source()
     change(description)
-    with pytest.raises(PlannerError): manifest(description)
+    with pytest.raises(PlannerError, match='1266_SOURCE_GENERATOR_INVALID|1656_WORKSPACE_PATH_INVALID'): manifest(description)
 
 
 def test_overlapping_fields_inside_the_same_generator_remain_invalid():

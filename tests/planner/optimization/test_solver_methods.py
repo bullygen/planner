@@ -30,7 +30,7 @@ def test_population_algorithms_are_not_l2_operations():
     with MissionPlanner(MissionProject(name='methods')) as planner:
         contract = planner.operation_catalogue.resolve('schedule',{})
         for method in ('genetic','gde3'):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match='0797_OPERATION_PARAMETERS_INVALID'):
                 contract.validate_literals({'solver_method':method})
 
 

@@ -7,12 +7,12 @@ from runpy import run_path
 import pytest
 from aps_app.projects.code.managed import BEGIN, END, comments, generate, parse, patch, source_hash
 
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.errors import PlannerError
 
 
 def graph(name='plan'):
-    return PipelineDefinition(name=name, profile=EngineProfile(name='selected'), steps={
+    return PipelineDefinition(name=name, steps={
         'first': {'operation': 'inspect', 'obj': None, 'get': 'name'},
         'last': {'operation': 'inspect', 'obj': None, 'get': 'name', 'after': ['first']}}).to_dict()
 
@@ -62,7 +62,7 @@ def test_adjacent_python_and_comments_survive_minimal_edits_and_deletion(tmp_pat
     '{"a": b"bytes"}', '{"a": 1e999}', '{"a": [*[]]}'])
 def test_dynamic_or_nonportable_declarations_are_rejected(value):
     text = f'{BEGIN}\nworkflow = PipelineDefinition.from_dict({value})\n{END}\n'
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1270_SOURCE_GRAMMAR'):
         parse(text)
 
 
@@ -70,7 +70,7 @@ def test_marker_spoofing_and_syntax_errors_are_not_applied():
     text = generate(graph()).text
     for invalid in (text + BEGIN + '\n', text.replace(BEGIN, '"' + BEGIN + '"'),
                     text.replace('workflow =', 'other ='), text.replace(END, 'oops(\n' + END)):
-        with pytest.raises(PlannerError):
+        with pytest.raises(PlannerError, match='1270_SOURCE_GRAMMAR|1299_SOURCE_SYNTAX'):
             parse(invalid)
 
 

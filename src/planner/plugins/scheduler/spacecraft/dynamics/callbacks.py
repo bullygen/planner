@@ -15,11 +15,13 @@ import gds
 from scipy.spatial.transform import Rotation
 
 from planner.domain.plans import placed_action
-from planner.domain import Action, Goals, ObservationGoal, ScheduleCandidate, TimeWindow, Violation
+from planner.domain import Action, Goals, ScheduleCandidate, Violation
+from planner.plugins.scheduler.actions import goal_for_transition
 from planner.errors import PlannerError
 from planner.ports.schema import finite_number
 from planner.storage.local_project_store import digest
 from planner.plugins.scheduler.optimization.statistics import count_gds
+from planner.plugins.scheduler.window import prefix_snapshot, validate_prefix_rules
 
 
 def transition_action(goal, start_s, duration_s, configuration):
@@ -35,23 +37,19 @@ def transition_action(goal, start_s, duration_s, configuration):
                   start_s=start_s, duration_s=duration_s, resources=["spacecraft"], parameters=parameters)
 
 
-def goal_for_transition(action):
-    """Автоматическое управление — проверяемая цель для общего hard checker."""
-    return ObservationGoal(name=action.goal_id, kind=action.kind, target_id=action.target_id,
-                           duration_s=action.duration_s, resources=action.resources,
-                           windows=[TimeWindow(name="transition-window", start_s=action.start_s,
-                                               end_s=action.get_end_s())], parameters=action.parameters)
-
-
 class SpacecraftCallbacks:
     """Физические providers с явным бюджетом нативных вызовов и причинным prefix."""
 
-    def __init__(self, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
-                 constraint_goals=None, parallel=False, forecast_end_s=None):
+    def __init__(self, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False,
+                 constraint_goals=None, parallel=False, forecast_end_s=None, _prepared_policy=...):
         self.snapshot, self.goals = snapshot, goals
         self.constraint_goals = goals if constraint_goals is None else constraint_goals
-        from planner.plugins.scheduler.spacecraft.scoring.contract import validate
-        self.preference_policy = validate(snapshot, self.constraint_goals)
+        # GDS уже связал правила полной программы. Прямой вызов выполняет это здесь.
+        if _prepared_policy is ...:
+            from planner.plugins.scheduler.spacecraft.scoring.contract import validate
+            _prepared_policy = validate(snapshot, self.constraint_goals)
+            validate_prefix_rules(snapshot, self.constraint_goals)
+        self.preference_policy = _prepared_policy
         self.origin_s, self.prefix = origin_s, prefix
         self.parallel = parallel
         self.forecast_end_s = snapshot.horizon_s if forecast_end_s is None else forecast_end_s
@@ -71,16 +69,6 @@ class SpacecraftCallbacks:
         self.unconfirmed_statuses = set()
         self.budget_error = None
         self.native_evaluations = 0
-        self.counters = {"operation_provider_calls": 0, "transition_provider_calls": 0}
-        # Полный контекст проверяется один раз. Каждый causal prefix содержит
-        # только уже материализованные действия и применимые к ним правила.
-        if snapshot.config.get('constraints'):
-            from planner.domain.preferences import soft_preferences
-            from planner.domain.formula_constraints import snapshot_formulas
-            from planner.domain.precedence import snapshot_precedences
-            soft_preferences(snapshot, self.constraint_goals)
-            snapshot_formulas(snapshot, self.constraint_goals)
-            snapshot_precedences(snapshot, self.constraint_goals)
         transition = snapshot.config.get("transition")
         if not isinstance(transition, dict):
             raise PlannerError("TRANSITION_CONFIG_INVALID", "Нужна конфигурация переходов")
@@ -215,18 +203,7 @@ class SpacecraftCallbacks:
         for hold in idle_hold_actions(actions, self.snapshot.config, start_s=self.origin_s, end_s=horizon_s):
             actions.append(hold)
             goals.add(goal_for_transition(hold))
-        snapshot = self.snapshot.clone()
-        snapshot.horizon_s = max(snapshot.time_quantum_s, horizon_s)
-        if snapshot.config.get('constraints'):
-            from planner.domain.formula_constraints import project_snapshot_constraints
-            if snapshot.domain == 'spacecraft':
-                from planner.plugins.scheduler.spacecraft.program.predicates import retain_predicate_context
-                retain_predicate_context(snapshot, self.constraint_goals)
-            snapshot.config['constraints'] = project_snapshot_constraints(snapshot.config['constraints'], {a.goal_id for a in actions})
-        names = {a.name for a in actions}
-        # Будущие locked actions не обязаны присутствовать в prefix. Их сохранение
-        # целиком проверяется после декодирования полного плана.
-        snapshot.config["locked_actions"] = [a for a in snapshot.config.get("locked_actions", []) if a["name"] in names]
+        snapshot, names = prefix_snapshot(self.snapshot, self.constraint_goals, actions, horizon_s)
         for action in actions:
             saved = locked_by_name.get(action.name)
             if saved:
@@ -248,9 +225,9 @@ class SpacecraftCallbacks:
             result = self.twin.simulate_nominal(checked, snapshot.seed)
             from planner.plugins.twin.spacecraft.faults.recovery import data_violations
             data_errors = data_violations(result)
-            from planner.domain.simulation import native_result_view
-            native = native_result_view(result.provenance.get("soap_result"))
-            computation = native.get("status", "SUCCESS" if result.success else "INFEASIBLE")
+            from planner.domain.simulation import simulator_result
+            native = result.provenance.get("soap_result")
+            computation = simulator_result(native).status if native is not None else ("SUCCESS" if result.success else "INFEASIBLE")
             missing_evidence = {"1225_SOAP_OUTPUT_INVALID", "1230_SOAP_TRACE_INCOMPLETE", "1495_TELEMETRY_MISSING",
                                 "0353_DUMP_TELEMETRY_MISSING", "1314_STABILIZATION_TELEMETRY_MISSING",
                                 "0742_MOUNT_DYNAMICS_UNKNOWN", "1195_SHIELD_GEOMETRY_UNCONFIRMED"}
@@ -279,7 +256,6 @@ class SpacecraftCallbacks:
                 from planner.plugins.twin.spacecraft.telemetry.transition import sampled_margins
                 answer["margins"] = sampled_margins(result, start_s=measurement_start_s)
                 answer["violation_details"] = [v.to_dict() for v in [*result.feedback.violations, *data_errors]]
-                answer["schedule"] = checked.to_dict()
             if self.preference_policy is not None:
                 from planner.plugins.scheduler.spacecraft.scoring.metrics import summarize
                 answer['preference_metrics'] = summarize(result, self.constraint_goals, self.preference_policy,
@@ -295,7 +271,6 @@ class SpacecraftCallbacks:
 
     def operation(self, request):
         """Компиляция резервирует duration; последовательная оценка исполняет prefix."""
-        self.counters["operation_provider_calls"] += 1
         count_gds(operation_provider_calls=1)
         goal = self.goals[request.after]
         answer = gds.DurationResult()
@@ -390,7 +365,6 @@ class SpacecraftCallbacks:
 
     def _turn(self, after, start, records, placements):
         """Измерить время наведения в SOAP и проверить состояние в конце резерва."""
-        self.counters["transition_provider_calls"] += 1
         count_gds(transition_provider_calls=1)
         answer, goal = gds.DurationResult(), self.goals[after]
         if self._identity_observed:
@@ -528,12 +502,13 @@ def complete_projected_pointing(local, twin):
     return [control.to_dict() for control in controls], None
 
 
-def install_callbacks(problem, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False, planning_quantum_s=None,
-                      operation_wrapper=None, constraint_goals=None, parallel=False, forecast_end_s=None):
+def install_callbacks(problem, snapshot, goals, twin=None, *, origin_s=0., prefix=None, revalidate_block_configuration=False,
+                      operation_wrapper=None, constraint_goals=None, parallel=False, forecast_end_s=None, _prepared_policy=...):
     """Провайдеры остаются в compiled GDS, удерживая только cache одной задачи."""
     callbacks = SpacecraftCallbacks(snapshot, goals, twin, origin_s=origin_s, prefix=prefix,
-                                   revalidate_block_configuration=revalidate_block_configuration, planning_quantum_s=planning_quantum_s,
-                                   constraint_goals=constraint_goals, parallel=parallel, forecast_end_s=forecast_end_s)
+                                   revalidate_block_configuration=revalidate_block_configuration,
+                                   constraint_goals=constraint_goals, parallel=parallel, forecast_end_s=forecast_end_s,
+                                   _prepared_policy=_prepared_policy)
     for goal in goals:
         end = max((w.end_s for w in goal.windows), default=callbacks.forecast_end_s)
         callbacks.latest_exposure_start_s[goal.name] = min(end, callbacks.forecast_end_s) - goal.duration_s

@@ -67,7 +67,7 @@ def test_unmodelled_thermal_has_no_label_and_missing_fuel_source_is_not_guessed(
     result = execution(); result.final_state['resources']['temperature_k'] = None
     assert 'resources.temperature_k' not in spacecraft_sources(result)['state']
     del result.final_state['resources']['propellant_source']
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='PROPELLANT_SOURCE_REQUIRED'):
         spacecraft_sources(result)
 
 
@@ -97,7 +97,10 @@ def test_invalid_sources_rejected_before_any_learning(damage):
     elif damage == 'producer': descriptor['producer'] = ''
     elif damage == 'shape': result.provenance['label_sources']['state'] = []
     else: result.telemetry_units['rw_1'] = 'kg'
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_'):
+    code = {'missing': 'LABEL_SOURCE_MISSING', 'path': 'PHYSICAL_LABEL_PATH_INVALID',
+            'bool': 'PHYSICAL_LABEL_VALUE_INVALID', 'nan': 'PHYSICAL_LABEL_VALUE_INVALID',
+            'unit': 'LABEL_UNIT_INVALID', 'unit_mismatch': 'LABEL_UNIT_INVALID'}.get(damage, 'LABEL_SOURCE_INVALID')
+    with pytest.raises(PlannerError, match=code):
         capture(result)
 
 
@@ -122,7 +125,7 @@ def test_episode_keeps_component_origin_and_rejects_undeclared_or_changed_metric
     assert descriptor['unit'] == 'byte' and descriptor['origin']['producer'] == 'laboratory.storage'
     assert descriptor['fidelity'] == 'literal_fixture'
     value['metrics']['resource:memory_bytes'] += 1.
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='PHYSICAL_LABEL_CHANGED'):
         validate_episode(value)
     labels = deepcopy(ready_episode.labels); del labels['physical_label_sources']
     with pytest.raises(PlannerError, match='LABEL_SOURCE_MISSING'):

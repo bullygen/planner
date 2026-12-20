@@ -39,15 +39,15 @@ def validate_parameters(family):
         raise PlannerError('TRAINING_GENERATOR_INVALID', 'parameters должен быть списком диапазонов')
     used = set()
     for item in parameters:
-        if not isinstance(item, dict) or set(item) - {'path', 'bounds', 'target', 'distribution'}:
+        if not isinstance(item, dict) or set(item) - {'path', 'bounds', 'distribution'}:
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Неизвестные поля диапазона генератора')
         path, bounds = item.get('path'), item.get('bounds')
-        target, distribution = item.get('target', 'config'), item.get('distribution', 'uniform')
-        if (target != 'config' or distribution not in ('uniform', 'uniform_integer')
+        distribution = item.get('distribution', 'uniform')
+        if (distribution not in ('uniform', 'uniform_integer')
                 or not isinstance(path, list) or not path
                 or any(type(key) not in (int, str) or key == '' or type(key) is int and key < 0 for key in path)
                 or not isinstance(bounds, list) or len(bounds) != 2):
-            raise PlannerError('TRAINING_GENERATOR_INVALID', 'Нужны target, distribution, непустой path и две bounds')
+            raise PlannerError('TRAINING_GENERATOR_INVALID', 'Нужны distribution, непустой path и две bounds')
         valid = all(map(finite_number, bounds)) and bounds[0] <= bounds[1]
         if distribution == 'uniform_integer':
             valid = valid and all(type(value) is int and -(2**63) <= value < 2**63 for value in bounds)
@@ -55,7 +55,7 @@ def validate_parameters(family):
             valid = valid and finite_number(bounds[1] - bounds[0])
         if not valid:
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Неверные границы выбранного распределения')
-        key = (target, *path)
+        key = tuple(path)
         if any(key[:len(other)] == other or other[:len(key)] == key for other in used):
             raise PlannerError('TRAINING_GENERATOR_INVALID', 'Диапазоны одного объекта не должны перекрываться')
         used.add(key)
@@ -78,13 +78,13 @@ def draw_parameters(family, rng):
         lower, upper = item['bounds']
         integer = item.get('distribution', 'uniform') == 'uniform_integer'
         value = int(rng.integers(lower, upper, endpoint=True)) if integer else float(rng.uniform(lower, upper))
-        draws.append({'target': item.get('target', 'config'), 'path': list(item['path']),
+        draws.append({'path': list(item['path']),
                       'bounds': list(item['bounds']), 'value': value,
                       'distribution': 'uniform_integer_design_range' if integer else 'uniform_design_range'})
     return draws
 
 
-def apply_parameters(root, draws, target, *, copy_inputs=True):
+def apply_parameters(root, draws, *, copy_inputs=True):
     """Копировать template; собственный config нового instance можно менять на месте.
 
     copy_inputs=False не создаёт ещё одну полную копию уже восстановленного
@@ -92,9 +92,8 @@ def apply_parameters(root, draws, target, *, copy_inputs=True):
     """
     result = deepcopy(root) if copy_inputs else root
     for item in draws:
-        if item['target'] == target:
-            parent, key = _parameter_slot(result, item['path'])
-            parent[key] = item['value']
+        parent, key = _parameter_slot(result, item['path'])
+        parent[key] = item['value']
     return result
 
 

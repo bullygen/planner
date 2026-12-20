@@ -33,7 +33,7 @@ def checkout_path(configuration):
     """Checkout location belongs to the shared dependency manifest."""
     relative = Path(configuration['path'])
     if relative.is_absolute() or '..' in relative.parts:
-        raise RuntimeError('Checkout path must be relative to external/')
+        raise RuntimeError('2447_BUILD_CHECKOUT_PATH: Checkout path must be relative to external/')
     return REPOSITORY / 'external' / relative
 
 
@@ -60,11 +60,11 @@ def sync_sources(lock):
             command(["git", "clone", "--no-checkout", configuration["url"], str(directory)])
         origin = command(["git", "remote", "get-url", "origin"], cwd=directory)
         if origin.removesuffix(".git") != configuration["url"].removesuffix(".git"):
-            raise RuntimeError(f"{name}: origin не соответствует lock")
+            raise RuntimeError(f"2446_BUILD_CHECKOUT_ORIGIN: {name}: origin не соответствует lock")
         # Новый --no-checkout repo имеет пустой index; сначала проверяем наличие рабочей ветки.
         populated = (directory / ".git" / "index").exists()
         if populated and command(["git", "status", "--porcelain", "--untracked-files=no"], cwd=directory):
-            raise RuntimeError(f"{name}: есть tracked edits; sync не перезаписывает исходники")
+            raise RuntimeError(f"2445_BUILD_CHECKOUT_EDITS: {name}: есть tracked edits; sync не перезаписывает исходники")
         exists = subprocess.run(["git", "cat-file", "-e", configuration["commit"] + "^{commit}"], cwd=directory,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0
         if not exists:
@@ -72,7 +72,7 @@ def sync_sources(lock):
         command(["git", "checkout", "--detach", configuration["commit"]], cwd=directory)
         state = source_state(name, configuration)
         if state["state"] != "locked":
-            raise RuntimeError(f"Checkout {name} не подтверждён: {state}")
+            raise RuntimeError(f"2448_BUILD_CHECKOUT_STATE: Checkout {name} не подтверждён: {state}")
         print(json.dumps(state, ensure_ascii=False))
 
 
@@ -89,18 +89,18 @@ def verify_model_wheel(wheel: Path, package: str) -> str:
     with ZipFile(wheel) as archive:
         entries = [p for p in archive.namelist() if p.endswith('.dist-info/METADATA')]
         if len(entries) != 1:
-            raise RuntimeError(f'{package}: требуется один файл METADATA в {wheel.name}')
+            raise RuntimeError(f'2466_BUILD_WHEEL_METADATA: {package}: требуется один файл METADATA в {wheel.name}')
         metadata = message_from_bytes(archive.read(entries[0]))
     version = metadata.get('Version', '')
     expected = package.replace('-', '_') + '-' + version
     if (metadata.get_all('Name') != [package] or not version or metadata.get_all('Version') != [version]
             or not wheel.name.startswith(expected + '-')
             or entries[0] != expected + '.dist-info/METADATA'):
-        raise RuntimeError(f'{package}: {wheel.name} не соответствует METADATA ({metadata["Name"]} {version})')
+        raise RuntimeError(f'2465_BUILD_WHEEL_IDENTITY: {package}: {wheel.name} не соответствует METADATA ({metadata["Name"]} {version})')
     for source, requirements in [('planner[models]', models), ('requirements.lock', locked)]:
         pins = [line for line in requirements if line.startswith(package + '==')]
         if pins != [f'{package}=={version}']:
-            raise RuntimeError(f'{package}: версия {version} в {wheel.name} не соответствует {source} {pins}')
+            raise RuntimeError(f'2467_BUILD_WHEEL_VERSION: {package}: версия {version} в {wheel.name} не соответствует {source} {pins}')
     return version
 
 
@@ -108,7 +108,7 @@ def build_gds_wheel(lock):
     """Собрать публичный Python пакет из чистого закреплённого checkout GDS."""
     configuration = lock["repositories"]["gds"]
     if source_state("gds", configuration)["state"] != "locked":
-        raise RuntimeError("GDS checkout не соответствует lock")
+        raise RuntimeError("2451_BUILD_GDS_SOURCE: GDS checkout не соответствует lock")
     source = checkout_path(configuration)
     build_directory = REPOSITORY / "build/dependencies/optimization" / ("gds-" + configuration["commit"]) / "cmake"
     destination = REPOSITORY / "build/wheels"
@@ -120,7 +120,7 @@ def build_gds_wheel(lock):
                        env=dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "1")))
         wheels = list(Path(produced).glob("asc_gds-" + configuration["package_version"] + "-*.whl"))
         if not wheels:
-            raise RuntimeError("Сборка не создала wheel закреплённой версии GDS")
+            raise RuntimeError("2289_BUILD_WHEEL_COUNT: Сборка не создала wheel закреплённой версии GDS")
         for path in wheels:
             verify_model_wheel(path, configuration["package"])
         receipts = [{"file": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -137,7 +137,7 @@ def build_soap_adapter_wheel():
     reference = source / 'src/soap_adapter/data/source.json'
     locked = {key: value for key, value in read_lock()['repositories']['soap'].items() if key != 'path'}
     if json.loads(reference.read_text()) != locked:
-        raise RuntimeError('Версия SOAP в самостоятельном модуле отличается от source lock')
+        raise RuntimeError('2464_BUILD_SOAP_VERSION: Версия SOAP в самостоятельном модуле отличается от source lock')
     destination = REPOSITORY / 'build/wheels'
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='soap-adapter-wheel-', dir=destination) as produced:
@@ -147,7 +147,7 @@ def build_soap_adapter_wheel():
                         '--wheel-dir', produced, str(staged)], check=True)
         wheels = list(Path(produced).glob('asc_soap_adapter-*.whl'))
         if len(wheels) != 1:
-            raise RuntimeError('Сборка должна создать ровно один wheel адаптера SOAP')
+            raise RuntimeError('2289_BUILD_WHEEL_COUNT: Сборка должна создать ровно один wheel адаптера SOAP')
         verify_model_wheel(wheels[0], 'asc-soap-adapter')
         wheel = wheels[0].replace(destination / wheels[0].name)
     receipt = {'file': wheel.name, 'sha256': hashlib.sha256(wheel.read_bytes()).hexdigest()}
@@ -160,7 +160,7 @@ def build_soap(lock, runtime, *, data_root, rebuild=False, prepare_only=False):
     from soap_adapter import SoapAdapter
     configuration = lock["repositories"]["soap"]
     if source_state("soap", configuration)["state"] != "locked":
-        raise RuntimeError("Сначала синхронизируйте external/spacecraft/soap")
+        raise RuntimeError("2463_BUILD_SOAP_SOURCE: Сначала синхронизируйте external/spacecraft/soap")
     return SoapAdapter.install(source=checkout_path(configuration), runtime=runtime, data_root=data_root,
         configuration=configuration, source_lock=SOURCE_LOCK,
         assets_lock=MANIFESTS / "soap-assets.lock.json", rebuild=rebuild, prepare_only=prepare_only)
@@ -170,7 +170,7 @@ def build_ariadna_wheel(lock):
     """Явная сборка полного внешнего Python-модуля ARIADNA для научного режима."""
     configuration = lock["optional_repositories"]["interferometer_delay_model"]
     if source_state("interferometer_delay_model", configuration)["state"] != "locked":
-        raise RuntimeError("Сначала выполните sync --with-science для полного модуля ARIADNA")
+        raise RuntimeError("2442_BUILD_ARIADNA_SOURCE: Сначала выполните sync --with-science для полного модуля ARIADNA")
     source = checkout_path(configuration)
     recipe = REPOSITORY / "external/astrometry/ariadna"
     destination = REPOSITORY / "build/wheels"
@@ -184,7 +184,7 @@ def build_ariadna_wheel(lock):
                        env=dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=os.environ.get("CMAKE_BUILD_PARALLEL_LEVEL", "1")))
         wheels = list(Path(produced).glob("asc_ariadna_runtime-" + configuration["package_version"] + "-*.whl"))
         if len(wheels) != 1:
-            raise RuntimeError("Сборка не создала wheel закреплённого Python-модуля ARIADNA")
+            raise RuntimeError("2289_BUILD_WHEEL_COUNT: Сборка не создала wheel закреплённого Python-модуля ARIADNA")
         wheel = wheels[0]
         receipt = {"file": wheel.name, "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
                    "source": configuration, "recipe": {str(p.relative_to(recipe)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -197,7 +197,7 @@ def build_ariadna_wheel(lock):
 def main():
     """status/sync/wheel/soap/verify-assets доступны без ad-hoc путей в /tmp."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "sync", "wheel", "soap-adapter-wheel", "ariadna-wheel", "soap", "relocate-soap", "verify-assets"))
+    parser.add_argument("action", choices=("status", "sync", "wheel", "soap-adapter-wheel", "ariadna-wheel", "soap", "verify-assets"))
     parser.add_argument("--with-science", action="store_true", help="включить необязательные научные исходники в sync/status")
     parser.add_argument("--data-root", type=Path)
     parser.add_argument('--soap-root', type=Path,
@@ -208,18 +208,18 @@ def main():
                         help="собрать SOAP и библиотеки без Files; сертификация отдельным вызовом soap")
     arguments = parser.parse_args()
     if arguments.prepare_only and arguments.action != "soap":
-        parser.error("--prepare-only используется только с soap")
+        parser.error("2457_BUILD_PREPARE_ACTION: --prepare-only используется только с soap")
     lock = read_lock()
     if arguments.with_science:
         if arguments.action not in ("sync", "status"):
-            parser.error("--with-science используется только с sync/status")
+            parser.error("2462_BUILD_SCIENCE_ACTION: --with-science используется только с sync/status")
         lock = {**lock, "repositories": {**lock["repositories"], **lock.get("optional_repositories", {})}}
     runtime = arguments.soap_root.resolve()
-    if arguments.action in {'soap', 'relocate-soap', 'verify-assets'}:
+    if arguments.action in {'soap', 'verify-assets'}:
         from soap_adapter.paths import application_data_root, soap_data_root
         arguments.data_root = arguments.data_root or application_data_root(REPOSITORY)
         if runtime.is_relative_to(arguments.data_root.resolve()):
-            parser.error('--soap-root должен находиться вне --data-root')
+            parser.error('1224_SOAP_LAYOUT_INVALID: --soap-root должен находиться вне --data-root')
         data_root = soap_data_root(arguments.data_root)
     if arguments.action == "status":
         print(json.dumps([source_state(name, value) for name, value in lock["repositories"].items()], ensure_ascii=False, indent=2))
@@ -230,11 +230,6 @@ def main():
     elif arguments.action == "soap":
         print(json.dumps(build_soap(lock, runtime, data_root=data_root, rebuild=arguments.rebuild,
                                     prepare_only=arguments.prepare_only), ensure_ascii=False, indent=2))
-    elif arguments.action == 'relocate-soap':
-        from soap_adapter import SoapAdapter
-        legacy = arguments.data_root.resolve() / 'system/simulators/soap'
-        old_root = legacy if (legacy / 'build/soap').is_file() else data_root
-        print(json.dumps(SoapAdapter.relocate(old_root=old_root, runtime=runtime, data_root=data_root), indent=2))
     elif arguments.action == "ariadna-wheel":
         print(json.dumps(build_ariadna_wheel(lock), ensure_ascii=False, indent=2))
     elif arguments.action == 'soap-adapter-wheel':
@@ -246,5 +241,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except RuntimeError as exc:
+    except (ValueError, RuntimeError) as exc:
         raise SystemExit(str(exc)) from None

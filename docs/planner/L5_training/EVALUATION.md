@@ -241,9 +241,9 @@ assert not front_covered([], candidate, definitions,
 
 <!-- example: fragment promotion -->
 ```python
-entry = planner.register_model(training_run, benchmark=comparison)
-validated = planner.promote_model(entry, state='VALIDATED', benchmark=comparison)
-production = planner.promote_model(validated, state='PRODUCTION', benchmark=comparison)
+entry = planner.register_model(training_run, benchmarks=[comparison])
+validated = planner.promote_model(entry, state='VALIDATED', benchmarks=[comparison])
+production = planner.promote_model(validated, state='PRODUCTION', benchmarks=[comparison])
 ```
 
 Перед регистрацией и повышением состояния проверяются веса, датасет, подтверждение, версии программы и критерии. Для двух ролей передайте `benchmarks=[comparison_l1, comparison_l2]`. Каждая операция сохраняет новую версию записи. По `model_id` выбирается последняя запись последовательной цепочки этого контракта. При независимых ветвях требуется явный выбор.

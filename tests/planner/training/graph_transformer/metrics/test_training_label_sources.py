@@ -49,13 +49,13 @@ def test_episode_rejects_forged_or_missing_label_origin(ready_episode, damage):
     if damage == 'source': value['label_sources']['duration_s']['tier'] = 'expensive'
     elif damage == 'missing': del value['label_sources']['duration_s']
     else: value['metrics']['invented'] = 123.
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='LABEL_TARGET_INVALID' if damage == 'unknown_metric' else 'LABEL_RECORD_CHANGED'):
         validate_episode(value)
 
 
 def test_unknown_objective_source_is_not_inferred_from_its_value(ready_episode):
     labels = deepcopy(ready_episode.labels); labels['objectives'] = {'unregistered': 3.}
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='LABEL_TARGET_INVALID'):
         ready_episode.make(labels)
 
 
@@ -146,7 +146,7 @@ def test_l1_untrained_objective_uses_explicit_baseline_before_screening(registry
         calls.append('literal_baseline')
         return {'fixture': True}
     monkeypatch.setattr(learned, 'OuterOptimizer', lambda **kwargs: NS(optimize=baseline))
-    result = learned.LearnedOuterOptimizer(planner).optimize(intent, [], None, tmp_path,
+    result = learned.LearnedOuterOptimizer(planner.engine_context).optimize(intent, [], None, tmp_path,
         bundle=NS(contract=contract, ood=lambda *args, **kwargs: {'detected': False}))
     assert result == {'fixture': True, 'learned_fallback': '0565_L1_OBJECTIVE_HEAD_NOT_TRAINED'}
     assert calls == ['literal_baseline']

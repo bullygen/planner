@@ -20,8 +20,8 @@ class SpacecraftPreferenceProvider:
     def __init__(self, callbacks, *, quantum_s, window=None):
         self.callbacks, self.quantum_s = callbacks, quantum_s
         self.policy = callbacks.preference_policy
-        self.suffix = tuple(a.clone() for a in window.preserved if a.start_s >= window.end_s) if window else ()
-        self.blocks = tuple(b.clone() for b in window.source.blocks) if window else ()
+        self.suffix = tuple(a for a in window.preserved if a.start_s >= window.end_s) if window else ()
+        self.blocks = tuple(window.source.blocks) if window else ()
         self.horizon_s = callbacks.snapshot.horizon_s if window else callbacks.forecast_end_s
         self.cache = OrderedDict()
         self.evaluations = self.cache_hits = self.updates = self.unknown_rows = self.unavailable_alternatives = 0

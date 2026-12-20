@@ -17,9 +17,15 @@ def validate_trainer(definition, attributes, context):
 
 class Pipelines(PlannerOperation):
     VERBS = {
+        'run_task': 'Вызвать зарегистрированный шаг для проверенного входа MSB.',
         'run_pipeline': 'Исполнить сохранённый граф MSB и сохранить исход каждого шага.',
         'run_training_pipeline': 'Исполнить тот же граф с правом запуска L5 в очереди trainer.',
     }
+
+    def _run_task(self, obj, attributes):
+        """task — имя из установленного реестра; остальные поля — вход шага."""
+        task = self.planner.registry.task(attributes['task'])
+        return task.run(self.planner, obj, {key: value for key, value in attributes.items() if key != 'task'})
 
     def _run_pipeline_pipelinedefinition(self, obj, attributes):
         return run_pipeline(self.planner, self.planner.materialize(obj), bindings=attributes.get('bindings'))

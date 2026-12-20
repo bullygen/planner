@@ -44,11 +44,11 @@ def test_invalid_or_over_policy_requests_rejected(tmp_path, capacity, budget_req
 
 def test_enqueue_captures_policy_and_resume_ignores_later_policy(tmp_path, capacity):
     from aps_app.jobs.job_manager import JobManager
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
     from planner.storage.local_project_store import ProjectStore
     store = ProjectStore(tmp_path)
     project = store.create('budget')
-    project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
+    project.add_item(PipelineDefinition(name='input', steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
     store.save('budget', project)
     status = policy_status(tmp_path)
     values = copy.deepcopy(status['policies'])
@@ -130,9 +130,9 @@ def test_resource_http_auth_roles_csrf_revision_and_static_ui(tmp_path, capacity
         assert client.put('/api/admin/resources', json=body).status_code == 200
         assert client.put('/api/admin/resources', json=body).status_code == 409
         assert client.get('/api/resources').json()['policies']['worker']['rss_bytes'] == 1024**3
-        from planner.domain import EngineProfile, PipelineDefinition
+        from planner.domain import PipelineDefinition
         project = app.state.store.create('queued')
-        project.add_item(PipelineDefinition(name='input', profile=EngineProfile(name='queue'), steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
+        project.add_item(PipelineDefinition(name='input', steps={'read': {'operation': 'inspect', 'obj': None, 'get_name': {}}}))
         app.state.store.save('queued', project)
         app.state.jobs.enqueue('queued', 'run_pipeline', 'input', {}, 'operator', project.fingerprint())
         queued = client.get('/api/jobs?project_id=queued').json()[0]

@@ -131,7 +131,11 @@ def test_wrong_l4_result_cannot_become_negative_training_label(ready_evaluation,
     monkeypatch.setattr(evaluation, 'invoke', invoke)
     response = data.planner.run_science_generator(simulated, raise_on_error=False)
     assert not response['status']
-    assert any(code in response['error'] for code in ('1561_TRAINING_SCIENCE_INVALID', 'LABEL_SOURCE_'))
+    code = {'no_sources': 'LABEL_SOURCE_MISSING', 'missing_metric': 'SCIENCE_LABEL_SOURCE_INVALID',
+            'unit': 'SCIENCE_LABEL_SOURCE_INVALID', 'unit_unknown': 'LABEL_UNIT_INVALID',
+            'unit_missing': 'SCIENCE_LABEL_VALUE_INVALID', 'nonfinite': 'SCIENCE_LABEL_VALUE_INVALID',
+            'kind': 'SCIENCE_LABEL_SOURCE_INVALID', 'path': 'PHYSICAL_LABEL_PATH_INVALID'}
+    assert code.get(damage, '1561_TRAINING_SCIENCE_INVALID') in response['error']
     assert not list((data.planner.run_directory/'science-checkpoints').glob('*.json'))
     if damage.startswith('dataset_'):
         assert not any(call[0] == 'science' for call in data.calls)
@@ -216,7 +220,7 @@ def test_source_value_units_and_label_kind_are_preserved_and_cannot_be_forged(re
     assert descriptor['label_kind'] == 'fast_estimate' and descriptor['tier'] == 'expensive'
     forged = deepcopy(episode)
     forged['metrics']['objective:measured'] = 999.
-    with pytest.raises(PlannerError, match='LABEL_SOURCE_INVALID'):
+    with pytest.raises(PlannerError, match='SCIENCE_LABEL_CHANGED'):
         validate_episode(forged)
     first = {}; add_sources(first, episode)
     labels['science']['provenance']['training_labels']['metrics']['measured']['label_kind'] = 'validated_science_outcome'

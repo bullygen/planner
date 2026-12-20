@@ -24,7 +24,7 @@ def test_preparing_candidate_checks_artifacts_without_registration(registry_fixt
 
 @pytest.mark.parametrize('case,code', [
     ('absent', '0129_BENCHMARK_REQUIRED'), ('empty', '0129_BENCHMARK_REQUIRED'),
-    ('ambiguous', '0129_BENCHMARK_REQUIRED'), ('wrong_type', '0129_BENCHMARK_REQUIRED'),
+    ('scalar', '0797_OPERATION_PARAMETERS_INVALID'), ('wrong_type', '0129_BENCHMARK_REQUIRED'),
     ('failed', '0695_MODEL_BENCHMARK_FAILED'), ('weights', '0125_BENCHMARK_MODEL_MISMATCH'),
     ('dataset', '0125_BENCHMARK_MODEL_MISMATCH'), ('versions', '0134_BENCHMARK_VERSION_MISMATCH'),
     ('changed_summary', '0122_BENCHMARK_EVIDENCE_MISMATCH'), ('duplicate_role', '0130_BENCHMARK_ROLE_DUPLICATE'),
@@ -34,11 +34,11 @@ def test_registration_needs_intact_successful_benchmark(registry_fixture, case, 
     run = make_run()
     result = benchmark_for_training(planner, run, passed=case != 'failed',
                                     versions={'old': 'code'} if case == 'versions' else None)
-    attrs = {'benchmark': result}
+    attrs = {'benchmarks': [result]}
     if case == 'absent': attrs = {}
     elif case == 'empty': attrs = {'benchmarks': []}
-    elif case == 'ambiguous': attrs['benchmarks'] = [result]
-    elif case == 'wrong_type': attrs['benchmark'] = run
+    elif case == 'scalar': attrs = {'benchmark': result}
+    elif case == 'wrong_type': attrs['benchmarks'] = [run]
     elif case == 'weights': result.model_hash = '0'*64
     elif case == 'dataset': result.dataset_hash = '0'*64
     elif case == 'changed_summary': result.metrics['passed'] = False

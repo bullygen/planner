@@ -38,7 +38,7 @@ def register(app, tool, principal, invoke, check_paths):
                                 capability='edit')
         text = original['text']
         if not before or before not in text or text.find(before) != text.rfind(before):
-            raise PlannerError('INPUT_INVALID', 'Укажите непустой фрагмент, который встречается в файле ровно один раз')
+            raise PlannerError('WORKSPACE_REPLACEMENT_AMBIGUOUS', 'Укажите непустой фрагмент, который встречается в файле ровно один раз')
         return await edit(ctx, service.save, workspace_id, version=version,
                           changes={path: text.replace(before, after, 1)}, request_key=request_key)
 

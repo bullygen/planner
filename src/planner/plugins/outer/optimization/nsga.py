@@ -23,7 +23,7 @@ from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 from pymoo.util.ref_dirs import get_reference_directions
 
 from planner.plugins.outer import decision_handlers as default_handlers
-from planner.plugins.outer.optimization.goal_parameters import assign_path
+from planner.plugins.outer.optimization.goal_parameters import assign_path, read
 from planner.runtime.runs.cache import EvaluationCache, preserve_random_state
 from planner.runtime.provenance import software_manifest, evaluation_input_manifest
 from planner.runtime.engines.implementation import engine_spec, implementation_manifest
@@ -90,7 +90,7 @@ class DecisionCodec:
                        or type(getattr(handler, 'finalize_priority', 0)) is not int
                        or any(getattr(handler, method, None) is not None and not callable(getattr(handler, method))
                               for method in ('finalize', 'activity')) for name, handler in self.handlers.items())):
-            raise PlannerError('DECISION_INVALID', 'Обработчики требуют собственные имена и методы apply/repaired')
+            raise PlannerError('DECISION_HANDLER_INVALID', 'Обработчики требуют собственные имена и методы apply/repaired')
         unique = {id(value): value for value in self.handlers.values()}.values()
         self.finalizers = [handler.finalize for handler in sorted(unique, key=lambda h: getattr(h, 'finalize_priority', 0))
                            if getattr(handler, 'finalize', None) is not None]
@@ -100,7 +100,7 @@ class DecisionCodec:
         self.lower = np.array([v["bounds"][0] for v in variables], dtype=float)
         self.upper = np.array([v["bounds"][1] for v in variables], dtype=float)
         if not np.isfinite([self.lower, self.upper]).all() or np.any(self.lower >= self.upper):
-            raise PlannerError("DECISION_INVALID", "Некорректные bounds")
+            raise PlannerError("DECISION_BOUNDS_INVALID", "Некорректные bounds")
         from planner.domain.block_decisions import block_start_domains
         self.block_domains = block_start_domains(intent, self.variables)
 
@@ -108,7 +108,7 @@ class DecisionCodec:
         """Скопировать intent; не мутировать рабочую конфигурацию пользователя."""
         vector = np.asarray(vector, dtype=float)
         if vector.shape != self.lower.shape or not np.isfinite(vector).all():
-            raise PlannerError('DECISION_INVALID', 'Нужен конечный вектор размерности списка variables')
+            raise PlannerError('DECISION_VECTOR_INVALID', 'Нужен конечный вектор размерности списка variables')
         from planner.domain.plans import clone_search_intent
         result = clone_search_intent(self.intent)
         for index, (value, spec) in enumerate(zip(vector, self.variables, strict=True)):
@@ -124,12 +124,8 @@ class DecisionCodec:
                 set_start_preference(result, spec['goal_id'], value)
             elif kind == "duration":
                 result.goals.get(spec["goal_id"]).duration_s = value
-            elif kind == "config":
-                assign_path(result.snapshot.config, spec["path"], value)
-            elif kind == "decision":
-                # Вариант L2 интерпретирует значение, например индекс ранней
-                # разгрузки. Общий codec не содержит модели маховиков.
-                assign_path(result.decisions, spec["path"], value)
+            elif kind in {"config", "decision"}:
+                assign_path(result.snapshot.config if kind == "config" else result.decisions, spec["path"], value)
             elif kind in self.handlers:
                 self.handlers[kind].apply(result, spec, value)
             else:
@@ -145,7 +141,7 @@ class DecisionCodec:
             state = describe(result, spec)
             if (not isinstance(state, dict) or state.get('status') not in {'ACTIVE', 'INACTIVE'} or
                     state['status'] == 'INACTIVE' and (not isinstance(state.get('reason'), str) or not state['reason'].strip())):
-                raise PlannerError('DECISION_INVALID', 'Обработчик должен явно объяснить неактивную переменную')
+                raise PlannerError('DECISION_HANDLER_INVALID', 'Обработчик должен явно объяснить неактивную переменную')
             activity.append({'variable_index': index, 'kind': spec['kind'],
                              **({'goal_id': spec['goal_id']} if 'goal_id' in spec else {}), **deepcopy(state)})
         result.decisions.pop('l1_variable_activity', None)
@@ -169,27 +165,22 @@ class DecisionCodec:
             return values
         actions = {a.goal_id: a for a in evaluation.schedule.actions}
         for index, spec in enumerate(self.variables):
-            if spec['kind'] in self.handlers:
-                values[index] = self.handlers[spec['kind']].repaired(spec, evaluation, values[index])
-            if spec['kind'] == 'block_start':
+            kind = spec['kind']
+            if kind in self.handlers:
+                values[index] = self.handlers[kind].repaired(spec, evaluation, values[index])
+            elif kind == 'block_start':
                 matches = [p for p in evaluation.schedule.blocks if p.name == spec['placement_id']]
                 if len(matches) != 1:
                     raise PlannerError('REPAIRED_DECISION_MISSING', 'L2 не сохранил размещение перемещаемого блока')
                 values[index] = matches[0].start_s
-            if spec["kind"] == "decision":
-                value = evaluation.schedule.repaired_decisions
+            elif kind == "decision":
                 try:
-                    for key in spec["path"]:
-                        value = value[key]
-                    values[index] = value
+                    values[index] = read(evaluation.schedule.repaired_decisions, spec["path"])
                 except (KeyError, IndexError, TypeError, ValueError) as error:
                     raise PlannerError("REPAIRED_DECISION_MISSING", "L2 не сохранил фактическую decision variable") from error
-            action = actions.get(spec.get("goal_id"))
-            if action is not None:
-                if spec["kind"] == "preferred_start":
-                    values[index] = action.start_s
-                elif spec["kind"] == "duration":
-                    values[index] = action.duration_s
+            elif kind in {"preferred_start", "duration"} and spec["goal_id"] in actions:
+                action = actions[spec["goal_id"]]
+                values[index] = action.start_s if kind == "preferred_start" else action.duration_s
         # Нельзя обрезать реальный repaired genome и притвориться, что это его phenotype.
         if np.any(values < self.lower) or np.any(values > self.upper):
             raise PlannerError("REPAIRED_DECISION_OUTSIDE_BOUNDS", "Фенотип L2 вышел за decision contract L1")
@@ -307,13 +298,12 @@ class OuterOptimizer:
             'software': self.version_provider(), 'decisions': self.provenance_inputs(),
             input_key: inputs}, input_provider=self.input_provider)
         problem = Problem(n_var=len(variables), n_obj=len(specs), n_ieq_constr=1, xl=codec.lower, xu=codec.upper)
-        if len(specs) == 1:
-            algorithm = GA(pop_size=population, n_offsprings=population * offspring_multiplier)
-        elif len(specs) <= 3:
-            algorithm = NSGA2(pop_size=population, n_offsprings=population * offspring_multiplier)
+        sizes = dict(pop_size=population, n_offsprings=population * offspring_multiplier)
+        if len(specs) <= 3:
+            algorithm = GA(**sizes) if len(specs) == 1 else NSGA2(**sizes)
         else:
             directions = get_reference_directions("energy", len(specs), population, seed=intent.seed)
-            algorithm = NSGA3(pop_size=population, ref_dirs=directions, n_offsprings=population * offspring_multiplier)
+            algorithm = NSGA3(ref_dirs=directions, **sizes)
         algorithm.setup(problem, seed=intent.seed, termination=("n_gen", generations))
         identity = digest({"intent": intent.to_dict(), "variables": variables, "objectives": specs,
                            "population": population, "versions": cache.versions, "mode": mode,
@@ -323,30 +313,31 @@ class OuterOptimizer:
         history = []
         if path.exists():
             saved = json.loads(path.read_text())
-            if saved["identity"] != identity:
+            if saved["identity"] != identity or any("pool" not in entry for entry in saved["history"]):
                 raise PlannerError("CHECKPOINT_MISMATCH", "Изменены входы или версии optimizer")
             history = saved["history"]
         if len(history) > generations:
             raise PlannerError("CHECKPOINT_MISMATCH", "Новый бюджет меньше сохранённого числа поколений")
 
+        selector_fallback = None
+
         def tell(asked, entry):
             """Новые и восстановленные поколения передают pymoo только измеренные оценки."""
-            asked.set("X", np.asarray(entry["repaired"]))
-            asked.set("F", np.asarray(entry["F"]))
-            asked.set("G", np.asarray(entry["G"]))
-            algorithm.tell(infills=asked)
-
-        selector_fallback = None
-        for entry in history:
-            asked = algorithm.ask()
-            if not np.array_equal(asked.get("X"), np.asarray(entry.get("raw_requested", entry["requested"]))):
-                raise PlannerError("REPLAY_DIVERGED", "Генетическая последовательность не воспроизводится")
+            nonlocal selector_fallback, candidate_selector
             if "selected_indices" in entry:
                 asked = asked[np.asarray(entry["selected_indices"], dtype=int)]
             if entry.get("selector_fallback"):
                 selector_fallback = entry["selector_fallback"]
                 candidate_selector = None
                 algorithm.n_offsprings = population
+            for field, key in (("X", "repaired"), ("F", "F"), ("G", "G")):
+                asked.set(field, np.asarray(entry[key]))
+            algorithm.tell(infills=asked)
+
+        for entry in history:
+            asked = algorithm.ask()
+            if not np.array_equal(asked.get("X"), entry["pool"]):
+                raise PlannerError("REPLAY_DIVERGED", "Генетическая последовательность не воспроизводится")
             tell(asked, entry)
         references = {key for entry in history for key in entry["evaluations"]}
         measured_front = history_front(history) if candidate_selector_archive and candidate_selector is not None else []
@@ -356,47 +347,39 @@ class OuterOptimizer:
             asked = algorithm.ask()
             if asked is None or len(asked) == 0:
                 break
-            requested = asked.get("X").copy()
-            selection = None
+            pool = asked.get("X")
+            entry = {"pool": pool.tolist(), "repaired": [], "F": [], "G": [], "evaluations": []}
+            indices = range(len(pool))
             if candidate_selector is not None and len(asked) > population:
                 with preserve_random_state():
                     context = (measured_front,) if candidate_selector_archive else ()
-                    indices, details = candidate_selector(CandidateIntents(codec, requested), population, len(history), *context)
+                    indices, details = candidate_selector(CandidateIntents(codec, pool.copy()), population, len(history), *context)
                 if indices is None:
                     reason = details.get("fallback_reason") if isinstance(details, dict) else None
                     if not isinstance(reason, str) or not reason.strip():
                         raise PlannerError("OUTER_SELECTION_INVALID", "Отказ selector требует явной причины fallback_reason")
-                    selector_fallback = reason
-                    candidate_selector = None
-                    algorithm.n_offsprings = population
-                    # Не повторять ask и дорогие оценки уже пройденных поколений.
-                    # Это продолжение исходного алгоритма, без neural ranking.
-                    indices = list(range(population))
+                    entry["selector_fallback"] = reason
+                    indices = range(population)
                 if (len(indices) != population or len(indices) != len(set(indices)) or
                         any(not isinstance(i, (int, np.integer)) or not 0 <= i < len(asked) for i in indices)):
                     raise PlannerError("OUTER_SELECTION_INVALID", "Selector должен вернуть population уникальных индексов offspring")
-                selection = {"raw_requested": requested.tolist(), "selected_indices": [int(i) for i in indices], "selection": details}
-                if selector_fallback:
-                    selection["selector_fallback"] = selector_fallback
-                asked = asked[np.asarray(indices, dtype=int)]
-                requested = asked.get("X").copy()
-            repaired, objectives, constraints, keys = [], [], [], []
-            for vector in requested:
+                indices = [int(i) for i in indices]
+                entry.update(selected_indices=indices, selection=details)
+            for index in indices:
                 if control:
                     control()
+                vector = pool[index]
                 evaluation, key = cache.evaluate(codec.decode(vector), evaluator)
-                repaired.append(codec.repaired(vector, evaluation).tolist())
+                entry["repaired"].append(codec.repaired(vector, evaluation).tolist())
                 # Недопустимый кандидат исключается по G, а не выдуманной science penalty.
-                objectives.append(_minimize(evaluation.objectives, specs) if evaluation.feasible else [0.] * len(specs))
-                constraints.append([0.] if evaluation.feasible else [1.])
-                keys.append(key)
-            entry = {"requested": requested.tolist(), "repaired": repaired, "F": objectives,
-                     "G": constraints, "evaluations": keys, **(selection or {})}
+                entry["F"].append(_minimize(evaluation.objectives, specs) if evaluation.feasible else [0.] * len(specs))
+                entry["G"].append([0.] if evaluation.feasible else [1.])
+                entry["evaluations"].append(key)
+                references.add(key)
             tell(asked, entry)
             history.append(entry)
             if candidate_selector_archive and candidate_selector is not None:
-                measured_front = history_front([history[-1]], initial=measured_front)
-            references.update(keys)
+                measured_front = history_front([entry], initial=measured_front)
             atomic_json(path, {"identity": identity, "history": history, "versions": cache.versions})
             if progress:
                 progress({"generation": len(history), "budget": generations, "evaluations": len(references)})
@@ -413,7 +396,7 @@ class OuterOptimizer:
                   "candidate_selector": selector_contract,
                   "selector_fallback": selector_fallback,
                   "screening_rounds": sum("selection" in entry and not entry.get("selector_fallback") for entry in history),
-                  "screened_candidates": sum(len(entry.get("raw_requested", entry["requested"])) for entry in history)}
+                  "screened_candidates": sum(len(entry["pool"]) for entry in history)}
         atomic_json(directory / "result.json", result)
         return result
 

@@ -87,8 +87,6 @@ def check_server_input_paths(value, *, allowed_files=(), file_keys=()):
                 raise PlannerError("CONFIG_PATH_FORBIDDEN", "Проект не выбирает исполняемые файлы или серверные каталоги")
             if isinstance(nested, str) and (key.endswith(("_path", "_file", "_directory"))
                     or key in {"path", "filename"} or key in file_keys):
-                if key == "relative_path" and nested.startswith("objects/sha256/") and ".." not in nested:
-                    continue
                 if nested not in allowed_files:
                     raise PlannerError("CONFIG_PATH_FORBIDDEN", "Входной файл должен быть объявлен установленным плагином", field=key)
             check_server_input_paths(nested, allowed_files=allowed_files, file_keys=file_keys)
@@ -406,7 +404,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         project = store.open(project_id)
         with planner_factory(project, artifact_store=store) as planner:
             task = planner.registry.task(task_name)
-            if not task.READ_ONLY:
+            if not task.read_only:
                 raise PlannerError('TASK_NOT_READ_ONLY', 'Вычислительный шаг выполняется через очередь')
             arguments = dict(request.query_params)
             if set(arguments) & {'task', 'obj', 'operation', 'method', 'raise_on_error'}:
@@ -447,7 +445,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         user = authorize(request, "planner", mutation=True)
         body = await json_body(request)
         if type(body["archived"]) is not bool:
-            raise PlannerError("INPUT_INVALID", "archived должен быть логическим значением")
+            raise PlannerError("PROJECT_ARCHIVE_FLAG", "archived должен быть логическим значением")
         def change(project):
             project.get_item("metadata").archived = body["archived"]
         await run_in_threadpool(store.mutate, project_id, change, body["fingerprint"])
@@ -503,10 +501,10 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
                 or type(body.get('dry_run', False)) is not bool
                 or 'object_name' in body and not isinstance(body['object_name'], (str, type(None)))
                 or not body.get('dry_run') and not isinstance(body.get('fingerprint'), str)):
-            raise PlannerError('INPUT_INVALID', 'Неизвестные управляющие поля запроса операции')
+            raise PlannerError('OPERATION_REQUEST_INVALID', 'Неизвестные управляющие поля запроса операции')
         attributes = body.get("attributes", {})
         if not isinstance(attributes, dict) or "raise_on_error" in attributes:
-            raise PlannerError("INPUT_INVALID", "Аргументы операции должны быть JSON объектом без служебного поля raise_on_error")
+            raise PlannerError("OPERATION_REQUEST_INVALID", "Аргументы операции должны быть JSON объектом без служебного поля raise_on_error")
         descriptor = jobs.catalogue.resolve(operation, attributes)
         if 'http' not in descriptor.interfaces or not descriptor.permissions:
             raise PlannerError('OPERATION_FORBIDDEN', 'Операция не опубликована для HTTP')
@@ -692,7 +690,7 @@ def create_app(data_root=None, *, allow_insecure_lan=None, allowed_hosts=None, a
         elif set(body) == {'role', 'active'}:
             await run_in_threadpool(auth.set_access, username, body["role"], body["active"], user["username"])
         else:
-            raise PlannerError('INPUT_INVALID', 'Укажите новое имя, новый пароль или права доступа')
+            raise PlannerError('USER_CHANGE_EMPTY', 'Укажите новое имя, новый пароль или права доступа')
         return {"ok": True}
 
     @app.delete('/api/admin/users/{username}')

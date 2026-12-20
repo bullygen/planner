@@ -4,6 +4,7 @@
 и телеметрия не десериализуются; физические модели и обучение не запускаются.
 """
 
+from planner.domain import TrainingRun
 import os
 import platform
 from copy import deepcopy
@@ -167,7 +168,7 @@ def attach_training_result(planner, run):
     return run
 
 
-@project_task('training_result', ('trainingrun',), (DataProduct,),
+@project_task('training_result', (TrainingRun,), (DataProduct,),
     parameters_schema=object_schema({'benchmarks': {'type': 'array', 'maxItems': 2,
         'items': {'type': 'string', 'minLength': 1}}}, error_code='1018_REPORT_ARGUMENT_INVALID'))
 def TrainingResult(context, obj, attributes):

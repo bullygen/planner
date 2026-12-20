@@ -67,6 +67,15 @@ def require_catalogue(product):
     return product
 
 
+def _duration(interval, quantum, rng, *, publishing=False):
+    first, last = math.ceil(interval[0] / quantum), math.floor(interval[1] / quantum)
+    if first > last:
+        if publishing:
+            raise PlannerError('CATALOGUE_CONFIG', 'Диапазон экспозиции не содержит точек заданной сетки')
+        raise PlannerError('TIME_INVALID', 'Диапазон экспозиции не содержит отсчётов сетки')
+    return float(rng.integers(first, last + 1) * quantum)
+
+
 def generate_science_catalogue(*, count, name='science-catalogue', seed=42,
                                exclusion_radius_deg=0., too_fraction=0., time_quantum_s=1., modes=None, duration_ranges_s=None,
                                calibration_catalogue_ref=None):
@@ -76,21 +85,14 @@ def generate_science_catalogue(*, count, name='science-catalogue', seed=42,
         raise PlannerError('CATALOGUE_CONFIG', 'Нужны целый неотрицательный seed и положительный шаг времени')
     if calibration_catalogue_ref is not None and (not isinstance(calibration_catalogue_ref, str) or not calibration_catalogue_ref):
         raise PlannerError('CATALOGUE_CONFIG', 'Ссылка каталога — непустое имя объекта либо null')
-    rows = generate_catalogue(count=count, seed=seed, exclusion_radius_deg=exclusion_radius_deg, too_fraction=too_fraction, modes=modes, duration_ranges_s=duration_ranges_s)
+    sources = generate_catalogue(count=count, seed=seed, exclusion_radius_deg=exclusion_radius_deg, too_fraction=too_fraction, modes=modes, duration_ranges_s=duration_ranges_s)
     # Отдельный воспроизводимый поток для длительностей, без связи с порядком целей L2.
     rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(1)[0])
-    sources = []
-    for row in rows:
-        row = deepcopy(row)
-        duration_range = row['duration_range_s']
-        duration = None
-        if duration_range is not None:
-            low, high = math.ceil(duration_range[0]/time_quantum_s), math.floor(duration_range[1]/time_quantum_s)
-            if low > high:
-                raise PlannerError('CATALOGUE_CONFIG', 'Диапазон экспозиции не содержит точек заданной сетки')
-            duration = float(rng.integers(low, high+1) * time_quantum_s)
-        row.update(id=row.pop('source_id'), program=row.pop('mode'), is_too=row.pop('low_priority_too'), required_exposure_s=duration)
-        sources.append(row)
+    for row in sources:
+        interval = row['duration_range_s']
+        row.update(id=row.pop('source_id'), program=row.pop('mode'), is_too=row.pop('low_priority_too'),
+                   duration_range_s=deepcopy(interval),
+                   required_exposure_s=None if interval is None else _duration(interval, time_quantum_s, rng, publishing=True))
     configuration = {'schema_version': 'spacecraft-catalogue-1.0', 'seed': seed, 'n_sources': count,
         'ecliptic_pole_exclusion_deg': exclusion_radius_deg, 'too_fraction': too_fraction, 'time_quantum_s': time_quantum_s, 'modes': modes, 'duration_ranges_s': duration_ranges_s}
     data = {'schema_version': FORMAT, 'seed': seed, 'configuration': configuration,
@@ -189,11 +191,7 @@ source_ids выбирает подмножество, сохраняя прои�
                 raise PlannerError("TIME_INVALID", "Шаг планирования положителен")
             if source.get('duration_range_s') is None:
                 raise PlannerError('OBSERVATION_CONTRACT_MISSING', 'Задайте required_exposure_s либо диапазон экспозиции', source_id=source['source_id'])
-            low, high = source["duration_range_s"]
-            low, high = math.ceil(low / time_quantum_s), math.floor(high / time_quantum_s)
-            if low > high:
-                raise PlannerError("TIME_INVALID", "Диапазон экспозиции не содержит отсчётов сетки")
-            duration = float(rng.integers(low, high + 1) * time_quantum_s)
+            duration = _duration(source['duration_range_s'], time_quantum_s, rng)
         if not math.isfinite(horizon_s) or not 0 < duration <= horizon_s:
             raise PlannerError("OBSERVATION_INTERVAL_INVALID", "Экспозиция должна помещаться в горизонт")
         goals.add(observation_goal(source, duration_s=duration, contract=contract, orientation=orientation,

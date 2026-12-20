@@ -42,8 +42,10 @@ try {
       steps['block_' + level] = { operation: entry.contract.operation, obj: '@input',
         attributes: entry.contract.task ? { task: entry.contract.task } : {} };
     }
-    await configure({ type: 'PipelineDefinition', name: 'declared_flow', profile: { type: 'EngineProfile', name: 'project-engines',
-      outer: 'nsga', scheduler: 'gds', twin: 'soap', observation: 'ariadna_nominal', science: 'workflow_science' }, steps });
+    await configure({ type: 'ModelSnapshot', name: 'spacecraft', domain: 'spacecraft', epoch_utc: '2026-01-01T00:00:00Z',
+      horizon_s: 60, time_quantum_s: 1, profile: { type: 'EngineProfile', name: 'project-engines',
+        outer: 'nsga', scheduler: 'gds', twin: 'soap', observation: 'ariadna_nominal', science: 'workflow_science' } });
+    await configure({ type: 'PipelineDefinition', name: 'declared_flow', steps });
     await page.getByRole('button', { name: 'Документация', exact: true }).click();
     await page.getByRole('button', { name: 'Текущий проект', exact: true }).click();
     await expect(page.getByRole('region',{name:'Контекст текущего проекта'})).toHaveAttribute('data-revision',revision);

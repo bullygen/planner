@@ -82,7 +82,7 @@ assert math.isclose(sigma, math.sqrt(2))
 `profile.observation='solar_observation'` и `profile.science='solar_events'`.
 Настройки генератора находятся в `snapshot.config['science']['solar']`.
 Функция `configuration(snapshot)` возвращает `(config, registry)` после
-проверки настроек; `observer_schema()` предоставляет используемую схему.
+проверки настроек по схеме `solar-observer-1.0`.
 
 Конфигурация содержит `schema_version='solar-observer-1.0'`,
 `context` и `source_model`. Контекст описан ниже; его окно обязано

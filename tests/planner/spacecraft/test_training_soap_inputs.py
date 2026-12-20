@@ -20,7 +20,7 @@ from planner.plugins.training.graph_transformer.data.instance_contract import (
 )
 from planner.plugins.training.graph_transformer.environment.adapters import SpacecraftTrainingDomain
 from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter, SoapSimulator
-from planner.ports.simulator import SimulationStatus, SimulatorRequest
+from soap_adapter.contracts import SimulationStatus, SimulatorRequest
 from tests.planner.spacecraft.soap.test_soap_execution_contract import payload
 
 
@@ -48,8 +48,8 @@ def test_missing_hardware_parameter_is_rejected_before_install_or_execution(tmp_
     for operation in ('validate', 'propagate'):
         result = SoapAdapter(simulator).run(SimulatorRequest(simulator='soap', operation=operation, payload=source))
         assert result.status == SimulationStatus.INPUT_INVALID and not result.ok, operation
-        assert any(issue.code == '1219_SOAP_ERROR'
-                   and issue.source_code == '1461_reaction_wheels.parameters' and field in issue.message
+        assert any(issue["code"] == '1219_SOAP_ERROR'
+                   and issue["source_code"] == '1461_reaction_wheels.parameters' and field in issue["message"]
                    for issue in result.issues), operation
         assert source == original, operation
     prepared, _ = prepare_payload(source, source_dir=tmp_path, run_dir=tmp_path/'run', files_dir=tmp_path/'files')
@@ -74,11 +74,8 @@ def test_full_soap_input_survives_instance_cas_and_adapter_preparation(input_fac
     saved = read_instance(planner, publish_json(planner, 'training-instance', record))
     restored = restore_intent(saved)
     assert restored.to_dict() == original
-    assert saved['environment']['configuration']['soap_payload'] == source
-    assert saved['initial_state']['spacecraft'] == {key: source['spacecraft'][key] for key in
-        ('state_vector', 'quaternion', 'angular_velocity')}
-    assert saved['initial_state']['reaction_wheels']['0']['initial_speed'] == [1., -2., 3., -4.]
-    assert saved['resources'] == {}  # Ресурсная модель не выдумывается из SOAP.
+    assert saved['intent']['snapshot']['config']['soap_payload'] == source
+    assert restored.snapshot.config['soap_payload']['control_systems']['reaction_wheels']['parameters'][0]['initial_speed'] == [1., -2., 3., -4.]
     prepared, issues = prepare_payload(restored.snapshot.config['soap_payload'], source_dir=tmp_path,
         run_dir=tmp_path/'sandbox', files_dir=tmp_path/'files')
     assert not issues

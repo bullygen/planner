@@ -16,32 +16,28 @@ from planner.runtime.runs.results import publication_contract, validate_publicat
 
 
 class OperationCatalogue:
-    """Metadata indexed by public ID and MSB route, with no handler registry."""
+    """Metadata indexed by public ID, with no handler registry."""
 
     def __init__(self, descriptors=(), *, operation_guard=None):
         self._operation_guard = operation_guard
         self._pipeline_checks = {}
         self._descriptors = {}
-        self._routes = {}
         for descriptor in descriptors:
             self.register(descriptor)
 
     def register(self, descriptor, *, namespace=None):
         """Reject collisions and unnamespaced external verbs before publishing metadata."""
         self.check_registration(descriptor, namespace=namespace)
-        snapshot = deepcopy(descriptor)
-        self._descriptors[snapshot.id] = snapshot
-        self._routes[snapshot.operation, snapshot.task] = snapshot.id
+        self._descriptors[descriptor.id] = deepcopy(descriptor)
 
     def check_registration(self, descriptor, *, namespace=None):
         """Check a registration before MSB adds its handler; this method changes no state."""
         if not isinstance(descriptor, OperationDescriptor):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужен OperationDescriptor')
         if namespace is not None and (descriptor.provider_id != namespace or
-                descriptor.task is None and not descriptor.operation.startswith((namespace + '.', namespace + '__'))):
+                descriptor.role != 'task' and not descriptor.id.startswith((namespace + '.', namespace + '__'))):
             raise PlannerError('OPERATION_NAMESPACE_INVALID', 'Новая операция должна принадлежать namespace провайдера')
-        route = descriptor.operation, descriptor.task
-        if descriptor.id in self._descriptors or route in self._routes:
+        if descriptor.id in self._descriptors:
             raise PlannerError('OPERATION_DUPLICATE', 'Повторное описание операции', operation=descriptor.id)
 
     def resolve(self, operation, attributes):
@@ -51,11 +47,11 @@ class OperationCatalogue:
         task = attributes.get('task') if operation == 'run_task' else None
         if operation == 'run_task' and (not isinstance(task, str) or not task):
             raise PlannerError('TASK_REQUIRED', 'Выберите зарегистрированный шаг расчёта')
-        key = self._routes.get((operation, task))
-        if key is None:
+        descriptor = self._descriptors.get(task or operation)
+        if descriptor is None or (descriptor.role == 'task') != (task is not None):
             raise PlannerError('1491_TASK_UNAVAILABLE' if operation == 'run_task' else '0802_OPERATION_UNAVAILABLE',
                                'Операция не объявлена установленным провайдером')
-        descriptor = deepcopy(self._descriptors[key])
+        descriptor = deepcopy(descriptor)
         if self._operation_guard is not None:
             self._operation_guard(descriptor)
         return descriptor
@@ -73,8 +69,8 @@ class OperationCatalogue:
                                                  contract_version=contract_version)
         if operation in self._pipeline_checks:
             self._pipeline_checks[operation](subject, normalized, context)
-        if descriptor.task is not None:
-            normalized['task'] = descriptor.task
+        if descriptor.role == 'task':
+            normalized['task'] = descriptor.id
         if 'compute_budget' in attributes:
             from planner.runtime.compute_budget import validate_limits
             validate_limits(attributes['compute_budget'])
@@ -82,7 +78,7 @@ class OperationCatalogue:
         return descriptor, normalized
 
     def operation_names(self):
-        return {name for name, _ in self._routes}
+        return {item.operation for item in self._descriptors.values()}
 
     def declared_types(self):
         return {kind for item in self._descriptors.values()
@@ -186,7 +182,7 @@ class OperationBoundary:
             descriptor, normalized = self.catalogue.prepare(request.get('operation'), source, attributes,
                 context=self.manipulator, contract_version=request.get('contract_version'))
             parameters = {key: value for key, value in normalized.items()
-                          if key != 'compute_budget' and not (descriptor.task is not None and key == 'task')}
+                          if key != 'compute_budget' and not (descriptor.role == 'task' and key == 'task')}
             publications = {}
             token = publication_contract.set((self.manipulator, descriptor, source, parameters, publications))
             response = call_next({**request, 'obj': source, 'attributes': normalized})

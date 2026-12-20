@@ -8,7 +8,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from soap_adapter.simulator import SoapSimulator
-from planner.ports.simulator import SimulationStatus
+from soap_adapter.contracts import SimulationStatus
 
 FAKE_SOAP = r'''#!/usr/bin/env python3
 from datetime import datetime, timedelta
@@ -62,7 +62,7 @@ class FakeLifecycle:
             "previous": None,
         }
 
-    def ensure_ready(self, *, check_updates: bool = True):
+    def ensure_ready(self):
         return self.value
 
     def status(self):
@@ -78,10 +78,9 @@ class SimulatorHistoryTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / "data/Files").mkdir(parents=True)
         self.simulator = SoapSimulator(
-            auto_update=False,
             root=self.root,
             lifecycle=FakeLifecycle(self.root),
-         data_root=(self.root) / 'data')
+            data_root=self.root / 'data')
         self.payload = json.loads(
             (files("soap_adapter") / "examples/spectrr_short.json").read_text()
         )
@@ -89,13 +88,46 @@ class SimulatorHistoryTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_cached_api_uses_real_history(self):
+        from soap_adapter import SoapAdapter
+        from soap_adapter.cache import CachedSoapSimulator
+        adapter = SoapAdapter(CachedSoapSimulator(self.simulator, self.root / 'cache'))
+        original = adapter.validate(self.payload, native=False)
+        self.assertEqual(adapter.history()[0]['run_id'], original.run_id)
+        self.assertEqual(adapter.replay(original.run_id).parent_run_id, original.run_id)
+        with self.assertRaisesRegex(ValueError, '2254_SOAP_RUN_ID_INVALID'):
+            adapter.replay('bad')
+
+    def test_sequence_reports_missing_step_before_native_launch(self):
+        from soap_adapter import SoapAction
+        del self.payload['simulation']['step']
+        result = self.simulator.run_sequence(self.payload, [SoapAction.stop(0., 1.)])
+        self.assertEqual(result.status, SimulationStatus.INPUT_INVALID)
+        self.assertIn('1150_step', {issue.code for issue in result.issues})
+
+    def test_cache_miss_prepares_and_validates_once(self):
+        from unittest.mock import patch
+        from soap_adapter import simulator, cache, payload
+        wrapper = cache.CachedSoapSimulator(self.simulator, self.root / 'cache')
+        self.payload['simulation']['input_statistics'] = True
+        with patch.object(simulator, 'prepare_payload', wraps=payload.prepare_payload) as prepare, \
+                patch.object(cache, 'prepare_payload', wraps=payload.prepare_payload) as canonical, \
+                patch.object(simulator, 'validate_payload', wraps=payload.validate_payload) as validate:
+            result = wrapper.run_sequence(self.payload, [])
+        self.assertTrue(result.ok, result.issues)
+        self.assertEqual(validate.call_count, 1)
+        self.assertEqual(prepare.call_count + canonical.call_count, 1)
+        self.assertIn('0525_INTERACTIVE_INPUT_STATISTICS_DISABLED', {issue.code for issue in result.issues})
+        prepared = json.loads(Path(result.artifacts['input']).read_text())
+        self.assertTrue(all(Path(path).parent == result.run_directory for path in prepared['filenames']['output'].values()))
+
     def test_conflicting_actions_are_recorded_input_failure(self):
         """Ошибочный кандидат не обрывает цикл поиска более допустимого плана."""
         from soap_adapter import SoapAction
         result = self.simulator.run_sequence(self.payload, [SoapAction.stop(0., 2.), SoapAction.scan(2., 3., [0., 0., 1e-5])])
         self.assertFalse(result.ok)
         self.assertEqual(result.status, SimulationStatus.INPUT_INVALID)
-        self.assertEqual(result.issues[0].code, "0634_LOCAL_ACTION_INVALID")
+        self.assertEqual(result.issues[0].code, "24")
         stored = next(row for row in self.simulator.list_runs() if row["run_id"] == result.run_id)
         self.assertEqual(stored["status"], "INPUT_INVALID")
         self.assertEqual(stored['execution_mode'], 'uncompiled_actions')

@@ -50,7 +50,7 @@ def test_method_cannot_override_declared_pairing_seed():
     from planner.plugins.experiment.intent_experiment import IntentEvaluationFamily
     value = protocol_definition(); value['methods'][0]['configuration']['gds']['seed'] = 99
     with pytest.raises(PlannerError, match='EXPERIMENT_METHOD_INVALID'):
-        IntentEvaluationFamily().validate(ExperimentProtocol.from_dict(value))
+        IntentEvaluationFamily().validate(ExperimentProtocol(value))
 
 
 def test_worker_checks_one_cell_and_respects_custom_limits(tmp_path):
@@ -59,29 +59,28 @@ def test_worker_checks_one_cell_and_respects_custom_limits(tmp_path):
     from planner.plugins.experiment.experiments import ExperimentProtocol, protocol_product
     from planner.plugins.experiment.runs import execution
 
-    product = protocol_product(ExperimentProtocol.from_dict(definition()))
+    product = protocol_product(ExperimentProtocol(definition()))
     cell = dict(case_id='a1', method_id='candidate', seed=1)
     task = execution.RunExperimentCase
     planner = SimpleNamespace(run_directory=tmp_path, materialize=lambda p: p,
                               registry=SimpleNamespace(application_plugins=lambda: ()))
+    limits, requirements = task.limits(product, cell)
     request = dict(operation='run_task', object_name=product.name, execution_kind='worker',
-                   attributes=dict(cell, compute_budget=task.submission_budget(product, cell)),
-                   execution_requirements=task.execution_requirements(product, cell))
+                   attributes=dict(cell, compute_budget=limits),
+                   execution_requirements=requirements)
     (tmp_path / 'request.json').write_text(json.dumps(request))
     # No family is installed. Budget checks must finish before the lookup.
     with patch.object(execution, 'select_cell', wraps=execution.select_cell) as select:
         with pytest.raises(PlannerError, match='EXPERIMENT_FAMILY_UNAVAILABLE'):
-            task(planner).run_dataproduct(product, cell)
+            task.run(planner, product, cell)
         assert select.call_count == 1
 
-    class LargerBudget(task):
-        @classmethod
-        def submission_budget(cls, obj, attributes):
-            return super().submission_budget(obj, attributes) | {'cpu_count': 2}
-
+    request['attributes']['compute_budget']['cpu_count'] += 1
+    (tmp_path / 'request.json').write_text(json.dumps(request))
     with pytest.raises(PlannerError, match='TASK_BUDGET_CONFLICT'):
-        LargerBudget(planner).run_dataproduct(product, cell)
+        task.run(planner, product, cell)
+    request['attributes']['compute_budget']['cpu_count'] -= 1
     request['execution_requirements']['unexpected'] = 1
     (tmp_path / 'request.json').write_text(json.dumps(request))
     with pytest.raises(PlannerError, match='TASK_BUDGET_CONFLICT'):
-        task(planner).run_dataproduct(product, cell)
+        task.run(planner, product, cell)

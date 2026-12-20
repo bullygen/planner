@@ -26,7 +26,7 @@ from tests.fixtures.antenna import checked_plan, outage
 
 class LinearObservation:
     """Три независимых уравнения y=I θ+noise с заданной covariance 1 или 4."""
-    spec = EngineSpec(name='linear-fixture', kind='observation', plugin_id='linear-fixture',
+    spec = EngineSpec(name='linear-fixture', kind='observation',
                       plugin_version='1', implementation_digest='test', domains=['antennaarray'])
 
     def generate(self, execution, seed):
@@ -121,7 +121,7 @@ def test_configuration_rejected_before_nominal(monkeypatch, field, value):
     plan, registry = fixture(monkeypatch)
     config = configuration(); config[field] = value
     registry.engines['twin'].simulate_nominal = lambda *a, **kw: pytest.fail('Неверная конфигурация не должна запускать L3')
-    with pytest.raises(PlannerError): assess_antenna_recovery(plan, registry, config)
+    with pytest.raises(PlannerError, match='0987_RECOVERY_CONFIGURATION_INVALID'): assess_antenna_recovery(plan, registry, config)
 
 
 @pytest.mark.parametrize('field,value', [('probability', .5), ('probability', True), ('probability', float('nan')),
@@ -129,7 +129,8 @@ def test_configuration_rejected_before_nominal(monkeypatch, field, value):
 def test_invalid_case_is_not_silently_reweighted_or_ignored(monkeypatch, field, value):
     plan, registry = fixture(monkeypatch)
     config = configuration(); config['cases'][0][field] = value
-    with pytest.raises(PlannerError): validate_configuration(plan.snapshot, registry, config)
+    code = '0987_RECOVERY_CONFIGURATION_INVALID'
+    with pytest.raises(PlannerError, match=code): validate_configuration(plan.snapshot, registry, config)
 
 
 def test_actual_engine_requirements_and_adaptive_mode_are_explicit(monkeypatch):
@@ -190,7 +191,7 @@ def test_cancellation_reaches_caller_and_does_not_become_fault_probability(monke
         calls.append(1)
         if len(calls) == 5:
             raise JobInterrupted('CANCELLED')
-    with pytest.raises(JobInterrupted): assess_antenna_recovery(plan, registry, configuration(), control=stop)
+    with pytest.raises(JobInterrupted, match='CANCELLED'): assess_antenna_recovery(plan, registry, configuration(), control=stop)
 
 
 def test_exhausted_budget_after_repair_is_not_a_physical_outcome(monkeypatch, tmp_path):

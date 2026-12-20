@@ -120,7 +120,7 @@ def sweep(entry, change, score, *, x, y, values, maximize=False, directory=None)
     rows = []
     for value in values:
         if not isfinite(value):
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Укажите конечные значения ' + x)
+            raise PlannerError('STUDY_SERIES_INVALID', 'Укажите конечные значения ' + x)
         project = create_project(calculate)
         change(project, value)
         results = run_local_experiment(project, calculate, data_root=folder)

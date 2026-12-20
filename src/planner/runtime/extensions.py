@@ -148,7 +148,7 @@ def validate_plugins(plugins):
             if (not isinstance(binding, tuple) or len(binding) != 2
                     or not isinstance(binding[0], type) or not issubclass(binding[0], Super)
                     or not isinstance(binding[1], OperationDescriptor)
-                    or binding[1].task is not None
+                    or binding[1].role == 'task'
                     or binding[1].operation not in getattr(binding[0], 'VERBS', (binding[0].OPERATION,))
                     or (binding[1].provider_id, binding[1].provider_version) != (plugin.name, plugin.version)):
                 raise PlannerError('PLUGIN_OPERATION_INVALID', 'Нужны согласованные Super и контракт своего провайдера')
@@ -193,13 +193,11 @@ def validate_plugins(plugins):
             formats.add(format_id)
         for operation in plugin.tasks:
             from planner.ports.tasks import ProjectTask
-            registered = (issubclass(operation, ProjectTask) if isinstance(operation, type)
-                          else type(operation) is ProjectTask and callable(getattr(operation, 'function', None)))
-            if (not registered or not isinstance(operation.TASK, str) or not operation.TASK
-                    or type(operation.READ_ONLY) is not bool
-                    or operation.EXECUTION_KIND not in ('worker', 'trainer')):
-                raise PlannerError('PLUGIN_TASK_INVALID', 'Нужен ProjectTask с именем, READ_ONLY и очередью worker/trainer')
-            if operation.TASK in operations:
-                raise PlannerError('PLUGIN_TASK_DUPLICATE', 'Повторный шаг расчёта', operation=operation.TASK)
-            operations.add(operation.TASK)
+            if (not isinstance(operation, ProjectTask) or not callable(operation.function)
+                    or not isinstance(operation.name, str) or not operation.name
+                    or type(operation.read_only) is not bool or operation.execution_kind not in ('worker', 'trainer')):
+                raise PlannerError('PLUGIN_TASK_INVALID', 'Объявите шаг через project_task с именем и очередью worker или trainer')
+            if operation.name in operations:
+                raise PlannerError('PLUGIN_TASK_DUPLICATE', 'Повторный шаг расчёта', operation=operation.name)
+            operations.add(operation.name)
     return result

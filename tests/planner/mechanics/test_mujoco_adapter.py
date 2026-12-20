@@ -27,7 +27,7 @@ def test_real_mujoco_is_used_in_planning_check_and_execution(module, monkeypatch
     probes = result.schedule.diagnostics['external_dynamics']['native_prefix_evaluations']
     assert probes >= 2
     assert selected.native_runs == probes + 2  # Проверка полного плана и итоговое исполнение.
-    assert result.schedule.diagnostics['dynamic_twin']['plugin_id'] == selected.spec.plugin_id
+    assert result.schedule.diagnostics['dynamic_twin']['name'] == selected.spec.name
     assert result.twin.provenance['library_version'] == mujoco.__version__
     assert len(result.twin.executed_actions) == 2
     assert intent.to_dict() == before
@@ -116,7 +116,7 @@ def test_single_bridge_keeps_nonzero_control_transitions_in_the_final_plan(modul
                 resources=['drive'], parameters={'torque_nm': 0.})
             return context.decision(.05, action=command)
         execution = context.simulate(query.schedule, forecast=True)
-        return context.decision(query.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
+        return context.decision(query.goal.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
     intent = module.example_intent()
     planner = planner_for(module, intent)
     planner.registry.engines['scheduler', 'example-mujoco-gds'] = GdsScheduler(
@@ -133,9 +133,9 @@ def test_oracle_cannot_confirm_an_operation_without_a_real_model_result(module):
     from types import SimpleNamespace
     from planner.integration import GdsOracleAdapter
     intent = module.example_intent()
-    adapter = GdsOracleAdapter(lambda query, context: context.decision(query.duration_s))
+    adapter = GdsOracleAdapter(lambda query, context: context.decision(query.goal.duration_s))
     context = adapter.prepare(intent.snapshot, intent.goals.get_items(), twin=module.MujocoTwin(),
-        origin_s=0., planning_quantum_s=.05, prefix=None, forecast_end_s=1.,
+        origin_s=0., prefix=None, forecast_end_s=1.,
         constraint_goals=intent.goals.get_items())
     with pytest.raises(PlannerError, match='ORACLE_RESULT_UNCONFIRMED'):
         context.operation(SimpleNamespace(after=0, state=[1., 0.], start_seconds=0.))

@@ -58,12 +58,13 @@ def test_known_icrf_geometry_preserves_analytic_direction_and_angles():
 @pytest.mark.parametrize("snapshot_name", ["antennaarray", "spacecraft", "svlbi"])
 def test_gds_rejects_unknown_source_frame_before_allocating_problem(snapshot_name, monkeypatch):
     import planner.plugins.scheduler.optimization.gds_adapter as adapter
-    monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
     from tests.planner.fixtures.factory import demo
     intent = demo(snapshot_name, scan_count=1)
     intent.snapshot.config["sources"][0]["frame"] = "GCRS"
+    scheduler = GdsScheduler()
+    monkeypatch.setattr(adapter.gds, "Problem", lambda *_: pytest.fail("Native problem must not be allocated"))
     with pytest.raises(PlannerError, match="SOURCE_FRAME_UNSUPPORTED"):
-        GdsScheduler().compile(intent)
+        scheduler.compile(intent)
 
 
 def test_l3_and_l4_reject_source_before_states_or_science_arrays():

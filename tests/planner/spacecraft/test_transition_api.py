@@ -53,7 +53,7 @@ def test_native_duration_uses_declared_roundoff_without_changing_raw_values(tmp_
     row = {'mode':'slew', 'start_time_utc':value.snapshot.epoch_utc, 'isObserved':True,
            'duration_s':requested, 'sd_time_s':reported}
     path.write_text(json.dumps({'schema_version':'soap-action-outcomes-1.0', 'records':[row]}))
-    errors, hints, measurements = action_duration_feedback(plan, SimpleNamespace(artifacts={'action_outcomes':str(path)}))
+    errors, hints, measurements = action_duration_feedback(plan, SimpleNamespace(native_artifacts={'action_outcomes':str(path)}))
     assert [e.code for e in errors] == ([] if code is None else [code])
     if code != '1217_SOAP_DURATION_OUTPUT_INVALID':
         assert measurements[0]['requested_duration_s'] == requested
@@ -92,7 +92,7 @@ class MeasuredFixture(ReplayFixture):
                     "isObserved": True, "duration_s": action.duration_s, "sd_time_s": self.required})
         outcomes = self.root / f"outcomes-{len(self.calls)}.json"
         outcomes.write_text(json.dumps({"schema_version": "soap-action-outcomes-1.0", "records": native_rows}))
-        errors, hints, measurements = action_duration_feedback(schedule, SimpleNamespace(artifacts={"action_outcomes": str(outcomes)}))
+        errors, hints, measurements = action_duration_feedback(schedule, SimpleNamespace(native_artifacts={"action_outcomes": str(outcomes)}))
         result.feedback.violations.extend(errors)
         result.feedback.realized_durations = hints
         result.success = result.success and not errors and self.status == "SUCCESS"
@@ -140,6 +140,14 @@ def test_json_transition_preserves_full_input_and_reports_measured_scope(tmp_pat
     assert report["recheck_full_plan_required"] and report["required_auxiliary_actions"] == []
     assert report["twin_evaluations"] == 1
     Draft202012Validator(transition_schema(RESULT_FORMAT)).validate(report)
+
+
+def test_evidence_keeps_native_receipt_without_serializing_the_entire_schedule(tmp_path):
+    value = source()
+    callbacks = SpacecraftCallbacks(value.snapshot, value.goals.get_items(), MeasuredFixture(tmp_path))
+    result = callbacks.replay([(-1, 0., 2.)], 2., evidence=True)
+    assert result["evidence"]["run_id"] == "literal-1"
+    assert "schedule" not in result
 
 
 def test_nonzero_time_replays_prefix_without_resetting_base_state(tmp_path):
@@ -214,7 +222,7 @@ def test_measured_duration_reaches_existing_gds_repair(tmp_path):
 def _check_fresh_cache(tmp_path, monkeypatch, *, bound):
     from soap_adapter.cache import CachedSoapSimulator
     from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
-    from planner.ports.simulator import SimulationResult, SimulationStatus
+    from soap_adapter.contracts import SimulationResult, SimulationStatus
 
     calls = []
     def run_sequence(*args, **kwargs):

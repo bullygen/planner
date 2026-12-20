@@ -97,7 +97,7 @@ def test_scoped_token_uses_current_field_projection_membership_and_account_state
 def test_bearer_job_runs_after_client_close_and_records_agent_identity(server):
     from aps_app.jobs.worker import run_worker
 
-    from planner.domain import EngineProfile, PipelineDefinition
+    from planner.domain import PipelineDefinition
 
     app, users = server
     owner = users['owner']
@@ -105,7 +105,7 @@ def test_bearer_job_runs_after_client_close_and_records_agent_identity(server):
     assert owner.post(url + '/branches', json={'revision': project['revision'], 'branch_id': 'work'}).status_code == 200
     revision = project['revision']
     data = {'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 9}}
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     for entity in (data, graph):
         response = owner.post(url + '/branches/work/configure', json={'base_revision': revision, 'entity': entity})

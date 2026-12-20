@@ -5,7 +5,7 @@ import json
 import pytest
 
 from aps_app.jobs.worker import run_worker
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 from planner.domain.jobs.publications import validate_publications
 
 from .test_project_http import clients
@@ -22,7 +22,7 @@ def experiment(clients):
     root = '/api/v1/projects/' + project
     owner.post(root + '/personal-branch', json={}).raise_for_status()
     data = {'type': 'DataProduct', 'name': 'input', 'format_id': 'test', 'data': {'value': 4}}
-    graph = PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'), steps={
+    graph = PipelineDefinition(name='graph', steps={
         'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
     for item in (data, graph):
         revision = owner.post(root + '/branches/work/configure',

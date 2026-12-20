@@ -1,24 +1,9 @@
-"""Training: снимки физического входа штатных antennaarray и spacecraft/svlbi.
-
-Каждый binding указывает на исходное значение ExperimentIntent. Здесь нет
-симуляции, производных метрик или подстановки неизвестных физических величин.
-"""
-
+"""Признаки состояния и планировщики учебных задач."""
 
 from planner.plugins.training.graph_transformer.environment.antenna import features as antenna
 from planner.plugins.training.graph_transformer.environment.masks import builtin_hard_mask
 from planner.plugins.training.graph_transformer.environment.spacecraft import features as spacecraft
 from planner.plugins.training.graph_transformer.model.graph import common_graph
-
-
-def binding(field, path, source):
-    """Пути состоят из ключей JSON и целых индексов; единицы не преобразуются."""
-    return {'field': field, 'path': path, 'source': source}
-
-
-def config_bindings(configuration, keys, field, *, prefix=()):
-    """Сохранить только явно присутствующие значения, включая явный null."""
-    return [binding(field, [key], ['snapshot', 'config', *prefix, key]) for key in keys if key in configuration]
 
 
 class BuiltinTrainingDomain:
@@ -67,20 +52,6 @@ class BuiltinTrainingDomain:
 class AntennaTrainingDomain(BuiltinTrainingDomain):
     """Только antennaarray: станции, наземные приводы и checkpoint наблюдений."""
 
-    def input_bindings(self, intent):
-        """Сохранить station inventory и исходное либо подтверждённое resume state."""
-        config = intent.snapshot.config
-        rows = config_bindings(config, ('stations', 'resource_limits', 'resource_demands'), 'resources')
-        checkpoint = config.get('antenna_execution')
-        if checkpoint is not None:
-            rows += [binding('initial_state', [key], ['snapshot', 'config', 'antenna_execution', key])
-                     for key in ('resume_s', 'resume_states')]
-        else:
-            for index, station in enumerate(config['stations']):
-                rows.append(binding('initial_state', ['stations', station['station_id']],
-                                    ['snapshot', 'config', 'stations', index, 'initial_state']))
-        return rows
-
     def initial_features(self, snapshot):
         """Ресурсы космического аппарата для наземной сети не импортируются."""
         return antenna.state_features(snapshot.config)
@@ -93,27 +64,7 @@ class AntennaTrainingDomain(BuiltinTrainingDomain):
 class SpacecraftTrainingDomain(BuiltinTrainingDomain):
     """Только spacecraft/svlbi: входы SOAP, состояния АКБ/SSD/тепла/топлива."""
 
-    IMPLEMENTATION_FILES = BuiltinTrainingDomain.IMPLEMENTATION_FILES | {'physical_labels': '../metrics/spacecraft/labels.py'}
-
-    def input_bindings(self, intent):
-        """Показать заданные состояния без интегрирования, преобразования единиц и defaults."""
-        config = intent.snapshot.config
-        rows = config_bindings(config, ('resources', 'resource_limits', 'resource_demands'), 'resources')
-        body = config['soap_payload']['spacecraft']
-        rows += [binding('initial_state', ['spacecraft', key], ['snapshot', 'config', 'soap_payload', 'spacecraft', key])
-                 for key in ('state_vector', 'quaternion', 'angular_velocity') if key in body]
-        wheels = config['soap_payload'].get('control_systems', {}).get('reaction_wheels', {}).get('parameters', [])
-        rows += [binding('initial_state', ['reaction_wheels', str(index), 'initial_speed'],
-                         ['snapshot', 'config', 'soap_payload', 'control_systems', 'reaction_wheels', 'parameters', index, 'initial_speed'])
-                 for index, wheel in enumerate(wheels) if 'initial_speed' in wheel]
-        resources = config.get('resources', {})
-        for group, field in (('battery', 'initial_charge_ah'), ('storage', 'initial_used_bytes'), ('thermal', 'initial_temperature_k')):
-            if resources.get(group) is not None and field in resources[group]:
-                rows.append(binding('initial_state', [group, field], ['snapshot', 'config', 'resources', group, field]))
-        for field in ('initial_propellant_kg', 'cryocooler_available'):
-            if field in resources:
-                rows.append(binding('initial_state', [field], ['snapshot', 'config', 'resources', field]))
-        return rows
+    IMPLEMENTATION_FILES = {'physical_labels': '../metrics/spacecraft/labels.py'}
 
     def native_calls(self, counted_twin):
         """Для spacecraft/svlbi вызов данного twin включает native SOAP."""
@@ -138,14 +89,12 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
     def prepare_rollout(self, planner, twin, intent, validations, label):
         """Только КА/SVLBI: preflight шаблона на конкретной версии twin данного batch."""
         from planner.errors import PlannerError
-        from planner.ports.simulator import SimulatorRequest
         from planner.storage.local_project_store import digest
         payload = intent.snapshot.config['soap_payload']
         template_hash = digest(payload)
         key = digest({'template': template_hash, 'twin': label['provenance']['runtime_engines']['twin']['passport']})
-        validation = validations.get(key, lambda: twin.adapter.run(
-            SimulatorRequest(simulator='soap', operation='validate', payload=payload, options={'native': True}),
-            cancelled=getattr(twin, 'cancelled', None)).to_dict())
+        validation = validations.get(key, lambda: twin.adapter.validate(
+            payload, native=True, cancelled=getattr(twin, 'cancelled', None)).native_dict())
         label['provenance'].update(soap_template_hash=template_hash, soap_payload_hash=None, validation=validation)
         if not validation['ok']:
             raise PlannerError('SOAP_TEMPLATE_INVALID', 'Native validation template завершилась неудачей')
@@ -199,6 +148,6 @@ class SpacecraftTrainingDomain(BuiltinTrainingDomain):
         from types import SimpleNamespace
         result = getattr(twin, 'last_native_result', None)
         if result is not None:
-            label['provenance']['execution'] = {'soap_result': result.to_envelope(simulator='soap').to_dict()}
+            label['provenance']['execution'] = {'soap_result': result.to_dict()}
             self.retain_rollout_outputs(planner, SimpleNamespace(provenance=label['provenance']['execution']),
                                         label, retain_raw=True)

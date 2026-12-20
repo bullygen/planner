@@ -24,12 +24,12 @@ def project_digest(files):
 
 def project_paths(directory):
     if directory.is_symlink():
-        raise RuntimeError('Reference project cannot be a symlink: ' + str(directory))
+        raise RuntimeError('2461_BUILD_REFERENCE_SYMLINK: Reference project cannot be a symlink: ' + str(directory))
     paths = sorted(path for path in directory.iterdir() if path.name != '__pycache__')
     if not {'main.py', 'world.py'} <= {path.name for path in paths}:
-        raise RuntimeError('Incomplete tutorial project: ' + str(directory))
+        raise RuntimeError('2459_BUILD_REFERENCE_INCOMPLETE: Incomplete tutorial project: ' + str(directory))
     if any(path.is_symlink() or not path.is_file() or path.suffix != '.py' for path in paths):
-        raise RuntimeError('Expected regular Python project files: ' + str(directory))
+        raise RuntimeError('2458_BUILD_REFERENCE_FILE: Expected regular Python project files: ' + str(directory))
     return paths
 
 
@@ -80,10 +80,10 @@ def build():
     records, payloads, projects = [], {}, {}
     for path in files:
         if path.is_symlink():
-            raise RuntimeError('Reference sources cannot be symlinks: ' + str(path))
+            raise RuntimeError('2461_BUILD_REFERENCE_SYMLINK: Reference sources cannot be symlinks: ' + str(path))
         raw = path.read_bytes()
         if len(raw) > 2 * 1024**2:
-            raise RuntimeError('Reference source exceeds 2 MiB: ' + str(path))
+            raise RuntimeError('2460_BUILD_REFERENCE_SIZE: Reference source exceeds 2 MiB: ' + str(path))
         content = raw.decode('utf-8')
         identifier = path.relative_to(ROOT).as_posix()
         checksum = hashlib.sha256(raw).hexdigest()
@@ -111,7 +111,7 @@ def build():
     checkout = (ROOT / '.git').exists()
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip() if checkout else os.environ.get('APS_BUILD_GIT_COMMIT')
     if not checkout and commit is not None and not re.fullmatch(r'[a-f0-9]{40}', commit):
-        raise RuntimeError('Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
+        raise RuntimeError('2286_BUILD_COMMIT_INVALID: Invalid APS_BUILD_GIT_COMMIT in the reference snapshot')
     manifest = {'format_id': 'aps-reference-book-1.0',
         'source_commit': commit,
         'source_dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--', 'README.md', 'LICENSE', 'docs', ':(exclude)docs/agents',
@@ -133,5 +133,5 @@ def build():
 
 if __name__ == '__main__':
     if 'aps-local-check-' not in Path('/proc/self/cgroup').read_text():
-        raise SystemExit('Run through scripts/local_check.py')
+        raise SystemExit('2480_CHECK_GUARD_REQUIRED: Run through scripts/local_check.py')
     build()

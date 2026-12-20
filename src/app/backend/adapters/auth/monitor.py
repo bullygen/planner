@@ -15,7 +15,7 @@ from planner.errors import PlannerError
 def presence(auth, user, tab, project_id):
     if (not isinstance(tab, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', tab)
             or project_id is not None and (not isinstance(project_id, str) or not 1 <= len(project_id) <= 128)):
-        raise PlannerError('INPUT_INVALID', 'Проверьте вкладку и проект')
+        raise PlannerError('MONITOR_TAB_INVALID', 'Проверьте вкладку и проект')
     now = auth.clock()
     session = user['session_hash']
     with auth.database.transaction(write=True) as db:
@@ -31,7 +31,7 @@ def presence(auth, user, tab, project_id):
                 projects.c.ready == 1, members.c.user_id == user['user_id'], members.c.project_id == project_id)):
             raise PlannerError('PROJECT_NOT_FOUND', 'Проект не найден или недоступен')
         if db.scalar(select(func.count()).select_from(session_projects).where(scope)) >= 64:
-            raise PlannerError('INPUT_INVALID', 'Закройте лишние вкладки проекта')
+            raise PlannerError('MONITOR_TAB_LIMIT', 'Закройте лишние вкладки проекта')
         db.execute(insert(session_projects).values(session=session, tab=tab, project_id=project_id, expires=now + 90))
 
 

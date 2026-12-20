@@ -8,31 +8,25 @@ from planner.domain import DataProduct, ExperimentIntent, OptimizationResult, Pi
 from planner.errors import PlannerError
 from planner.plugins.experiment.experiment_system import SYSTEM_FORMAT, rename_references, system_product, system_schema
 from planner.plugins.experiment.design.bindings import BINDINGS_FORMAT, bind_system
-from planner.plugins.experiment.design.variables import DESIGN_KEY
+from planner.plugins.experiment.design.variables import DESIGN_KEY, design_schema
 from planner.plugins.experiment.design.search import SystemDesignEvaluator, checked_candidate
 from planner.ports.operation import object_schema
 from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest, safe_path
 
 
-@project_task("optimize_experiment_system", ('dataproduct',), (OptimizationResult,),
-    parameters_schema=object_schema({'variables': {'type': 'array'}, 'engine': {'type': 'string', 'minLength': 1},
-        'mode': {'enum': ['pareto', 'extrema']}, 'parameters': {'type': 'object'},
-        'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}}),
-    input_formats={"dataproduct": (SYSTEM_FORMAT, BINDINGS_FORMAT)})
+@project_task("optimize_experiment_system", (DataProduct,), (OptimizationResult,),
+    parameters_schema=object_schema(design_schema()["properties"]),
+    input_format_variants={"DataProduct": (SYSTEM_FORMAT, BINDINGS_FORMAT)})
 def OptimizeExperimentSystem(context, obj, attributes):
     """Исследовать объявленные параметры и участников исходного состава."""
     obj = context.planner.materialize(obj)
     definition = obj.data if obj.format_id == SYSTEM_FORMAT else obj.data.get("system", {})
     settings = definition.get("optimization", {})
-    if not isinstance(settings, dict) or settings.keys() - context.PARAMETERS_SCHEMA["properties"].keys():
-        raise PlannerError("SYSTEM_DESIGN_INVALID", "Неверные поля настройки поиска")
-    attributes = {**deepcopy(settings), **attributes}
+    attributes = {**settings, **attributes}
     if context.planner.run_directory is None:
         raise PlannerError("RUN_DIRECTORY_REQUIRED", "Для сохраняемого поиска нужен каталог расчёта")
     mode = attributes.get("mode", "pareto")
-    if mode not in ("pareto", "extrema"):
-        raise PlannerError("SYSTEM_DESIGN_INVALID", "Поиск состава поддерживает pareto и extrema")
     bound = (
         bind_system(context.planner, obj)
         if obj.format_id == SYSTEM_FORMAT
@@ -89,7 +83,6 @@ def OptimizeExperimentSystem(context, obj, attributes):
                     artifacts.append(ref)
                     published[sha] = ref.sha256
                 point["candidate_artifact"] = published[sha]
-    from planner.plugins.experiment.forms.design import design_descriptions
     from planner.plugins.scheduler.planning_metrics import METRIC_TITLES
 
     criteria = deepcopy(evaluator.intent.snapshot.config["objectives"])
@@ -148,10 +141,10 @@ def design_candidate(planner, result, index=0, *, objective=None):
         raw = safe_path(
             Path(planner.run_directory), f"system-design/{key}/candidates/{sha}.json"
         ).read_bytes()
-    return checked_candidate(raw, point, point["candidate_sha256"])
+    return checked_candidate(planner, raw, point, point["candidate_sha256"])
 
 
-@project_task("select_experiment_design", ('optimizationresult',), (DataProduct,),
+@project_task("select_experiment_design", (OptimizationResult,), (DataProduct,),
     parameters_schema=object_schema({'index': {'type': 'integer', 'minimum': 0},
                                        'objective': {'type': ['string', 'null']}}),
     publication_types=(ExperimentIntent, PipelineDefinition))
@@ -169,7 +162,7 @@ def SelectExperimentDesign(context, obj, attributes):
             'name': workflow.name, 'hash': bound_data['workflow']['hash']}
     renames = {}
     prepared = []
-    for name in payload["inputs"]:
+    for name in bound_data["inputs"]:
         source, _ = restore_model(context.planner, bound_data, name)
         source.provenance["system_design_input"] = {
             "input_ref": name,
@@ -179,10 +172,64 @@ def SelectExperimentDesign(context, obj, attributes):
         prepared.append((name, source))
     for name, source in prepared:
         renames[name] = context.keep(source).name
-    definition = deepcopy(payload["system"])
+    definition = bound_data["system"]
     if workflow is not None:
         definition['workflow_ref'] = context.keep(workflow).name
     rename_references(definition, renames)
     product = system_product("selected-design", definition)
     product.provenance[DESIGN_KEY] = deepcopy(payload["evaluation"]["provenance"][DESIGN_KEY])
     return context.keep(product)
+
+
+def design_descriptions(planner, snapshots, variables, system_schema):
+    """Единицы берутся из объявленной формы или параметров модуля; неизвестные не выводятся из имени."""
+    from planner.runtime.catalogue.input_forms import forms
+
+    available = forms(planner.registry.application_plugins())
+
+    def describe(target):
+        path = target["path"]
+        if target.get("input_ref") is None:
+            schema = system_schema
+        else:
+            source = snapshots[target["input_ref"]]
+            form = available.get(source.get("provenance", {}).get("input_form"))
+            schema = form.schema if form else {}
+            if "module_parameters" in path:
+                index = path.index("module_parameters")
+                profile = source.get('snapshot', {}).get("profile", {})
+                roles = [
+                    role
+                    for role in ("twin", "observation", "science")
+                    if profile.get(role) == path[index + 1]
+                ]
+                if len(roles) == 1:
+                    schema = planner.registry.get(roles[0], path[index + 1]).spec.capabilities.get(
+                        "parameters_schema", {}
+                    )
+                    path = path[index + 2 :]
+        for key in path:
+            if not isinstance(schema, dict):
+                schema = {}
+                break
+            if type(key) is int:
+                prefix = schema.get("prefixItems", [])
+                schema = prefix[key] if key < len(prefix) else schema.get("items", {})
+            else:
+                schema = schema.get("properties", {}).get(key, schema.get("additionalProperties", {}))
+        return {
+            **deepcopy(target),
+            "title": schema.get("title") if isinstance(schema, dict) else None,
+            "unit": schema.get("x-unit") if isinstance(schema, dict) else None,
+        }
+
+    result = {}
+    for spec in variables:
+        fields = [describe(target) for target in spec.get("targets", [])]
+        units = {field["unit"] for field in fields}
+        result[spec["name"]] = {
+            "fields": fields,
+            "unit": next(iter(units)) if len(units) == 1 else None,
+            "kind": spec["kind"],
+        }
+    return result

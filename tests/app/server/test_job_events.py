@@ -9,7 +9,7 @@ from aps_app.jobs.queue.store import SQLQueueStore
 from aps_app.projects.service import ProjectService
 from sqlalchemy import func, select
 
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 from planner.errors import PlannerError
 from planner.storage.local_project_store import ProjectStore
 
@@ -23,8 +23,7 @@ def managed(database, tmp_path):
     project, revision = created['project_id'], created['revision']
     service.fork(project, revision, 'work', 'owner')
     for entity in (DataProduct(name='input', format_id='fixture', data={'value': 7}),
-            PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-                               steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
+            PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
         revision = service.configure(project, 'work', 'owner', base_revision=revision, entity=entity.to_dict())['revision']
     arguments = {'revision': revision, 'operation': 'run_pipeline', 'object_name': 'graph',
                  'attributes': {'bindings': {'input': 'input'}}, 'request_key': 'initial'}

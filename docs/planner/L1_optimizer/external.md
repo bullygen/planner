@@ -197,7 +197,7 @@ modes = engine.spec.capabilities['optimizer_modes']
 assert set(modes) == {'pareto'}
 assert set(modes['pareto']['properties']) == {'maxiter', 'popsize'}
 assert engine.spec.kind == 'outer'
-print(engine.spec.plugin_id)
+print(engine.spec.name)
 ```
 
 Второй пример дважды запускает оптимизацию на одних входах.

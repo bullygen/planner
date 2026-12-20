@@ -245,8 +245,11 @@ def test_goal_declaration_survives_storage_and_permits_both_chronological_orders
     proposal = intent(2)
     declared = ['scan-1', 'scan-0']
     proposal.provenance['system_program'] = {'goal_declaration_order': declared}
-    problem, goals = GdsScheduler(physical_checks=False).compile(proposal, _execution_order=True)
-    assert [g.name for g in goals] == declared
+    solver = GdsScheduler(physical_checks=False)
+    plan = solver.plan(proposal)
+    assert [g['goal'] for g in plan.diagnostics['gds_search_view']['goals']] == declared
+    problem, goals = solver.compile(proposal)
+    assert [g.name for g in goals] == [g.name for g in proposal.goals.get_items()]
     native = problem.compile()
     for starts in ([0., 4.], [4., 0.]):
         indices = [at(domain, start) for domain, start in zip(native.domains, starts, strict=True)]

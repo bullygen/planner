@@ -21,13 +21,13 @@ PROJECT = 'tiny-antenna-study'
 def protocol_definition(path):
     """The complete open user protocol is supplied explicitly, not chosen by this runner."""
     if path is None:
-        raise ValueError('prepare requires --protocol with a complete user-authored protocol JSON')
+        raise ValueError('2547_STUDY_PROTOCOL_REQUIRED: prepare requires --protocol with a complete user-authored protocol JSON')
     return json.loads(path.read_text())
 
 
 def prepare(root, protocol):
     if root.exists() and any(root.iterdir()):
-        raise ValueError('prepare requires an empty data root; existing projects are never overwritten')
+        raise ValueError('2548_STUDY_ROOT_OCCUPIED: prepare requires an empty data root; existing projects are never overwritten')
     store = ProjectStore(root)
     planner = MissionPlanner(store.create(PROJECT), artifact_store=store)
     frozen = planner.run_task(planner.project, task='freeze_experiment_protocol', protocol=protocol_definition(protocol))
@@ -46,7 +46,7 @@ def prepare(root, protocol):
 def execute(root, index):
     study = json.loads((root / 'study-index.json').read_text())
     if not 0 <= index < len(study['jobs']):
-        raise ValueError('index is outside the saved matrix')
+        raise ValueError('2546_STUDY_JOB_INDEX: index is outside the saved matrix')
     jobs = JobManager(ProjectStore(root))
     job = jobs.get(study['jobs'][index])
     if job['status'] == 'QUEUED':

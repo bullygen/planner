@@ -129,10 +129,9 @@ def test_super_dispatches_existing_base_handler_for_new_subclass():
 def test_replay_configured_graph_and_literal_at_strings():
     from copy import deepcopy
     from planner import MissionPlanner
-    from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+    from planner.domain import DataProduct, MissionProject, PipelineDefinition
 
-    graph = PipelineDefinition(name='workflow', profile=EngineProfile(name='profile'),
-        steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
+    graph = PipelineDefinition(name='workflow', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
     with MissionPlanner(MissionProject(name='example'), plugins=()) as source:
         data = DataProduct(name='input', format_id='user', data={'tags': ['@configure_1', '@@raw']})
         for item in (data, graph):
@@ -144,3 +143,20 @@ def test_replay_configured_graph_and_literal_at_strings():
             assert replica.project.to_dict() == source.project.to_dict()
             assert [r['attributes'] for r in replica.history()] == [r['attributes'] for r in journal]
         assert journal == saved
+
+
+def test_binding_preserves_local_goal_time_and_soft_penalty():
+    from planner.domain.formula_constraints import bind_formula, formula_satisfied
+    from planner.domain.preferences import action_suitability, bind_preference
+
+    goals = {'local': 'placed'}
+    expression = {'kind': 'formula', 'source': 'start >= 2', 'goal_ids': ['local']}
+    hard = bind_formula({'kind': 'hard', 'expression': expression}, goals, reference='required', origin_s=17.)
+    soft = bind_preference({'kind': 'soft', 'expression': expression | {'unsatisfied_suitability': .2},
+        'units': {'suitability': '1'}}, goals, reference='preferred', origin_s=17.)
+    assert hard.goal_ids == soft.goal_ids == ('placed',)
+    for start, required, score in ((18., False, .2), (19., True, 1.)):
+        attributes = dict(start_s=start, duration_s=1., parameters={})
+        assert formula_satisfied(hard, **attributes) is required
+        assert action_suitability(soft, **attributes) == score
+    assert type(soft) is type(hard)

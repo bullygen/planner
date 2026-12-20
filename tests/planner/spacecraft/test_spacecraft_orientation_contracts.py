@@ -17,7 +17,7 @@ from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.twin.spacecraft.equipment.geometry import geometry_trace
 from planner.plugins.twin.spacecraft.soap_twin import SoapTwin
 from soap_adapter.outputs import parse_timestamp
-from planner.ports.simulator import SimulationResult, SimulationStatus
+from soap_adapter.contracts import SimulationResult, SimulationStatus
 from tests.fixtures.spacecraft import demo_intent
 
 

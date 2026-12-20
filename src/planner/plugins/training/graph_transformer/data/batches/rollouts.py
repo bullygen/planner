@@ -39,6 +39,9 @@ from planner.storage.local_project_store import atomic_json, digest
 from planner.storage.payloads import externalize, hydrate
 
 
+_LABEL_ERRORS = ('LABEL_', 'PHYSICAL_LABEL_', 'SCIENCE_LABEL_', 'PROPELLANT_SOURCE_REQUIRED')
+
+
 def _evaluation_error(error, engines):
     """Keep the original APS status or identify the failed external call."""
     if isinstance(error, PlannerError):
@@ -242,7 +245,7 @@ def simulate_batch(planner, teachers, *, workers=1, diagnostic_every=0):
                 if twin is not None and retain_failure is not None:
                     retain_failure(planner, twin, label)
                 control.check()
-                if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith('LABEL_SOURCE_')):
+                if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or error.symbol.startswith(_LABEL_ERRORS)):
                     raise
                 label.update(status='evaluation_error', error=_evaluation_error(error, engines))
             unchanged(adapter, adapter_version)
@@ -379,7 +382,7 @@ def run_science_batch(planner, teachers, *, enabled=True, workers=1):
             except Exception as error:
                 control.check()
                 if isinstance(error, PlannerError) and (error.code in PROVENANCE_ERRORS or
-                        error.symbol.startswith('LABEL_SOURCE_') or error.code == '1561_TRAINING_SCIENCE_INVALID'):
+                        error.symbol.startswith(_LABEL_ERRORS) or error.code == '1561_TRAINING_SCIENCE_INVALID'):
                     raise
                 label.update(status='evaluation_error', error=_evaluation_error(error, engines))
             unchanged(observation, engines['observation']['passport'], intent.snapshot)

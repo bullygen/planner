@@ -66,9 +66,10 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
     goals = result.goals.get_all()
     from planner.domain.plans.concurrent_resources import ConcurrentResources
     resource_policy = ConcurrentResources(snapshot.config)
+    auxiliaries = None
     if resource_policy.explicit and snapshot.domain in {'spacecraft', 'svlbi'}:
         from planner.plugins.scheduler.spacecraft.program.parallel import validate_lanes
-        validate_lanes(result.actions)
+        auxiliaries = validate_lanes(result.actions)
     if snapshot.domain == 'spacecraft':
         from planner.plugins.scheduler.spacecraft.program.predicates import validate_predicate_bindings
         try:
@@ -89,7 +90,7 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
     by_name, activities = {}, {}
     locked = snapshot.config.get("locked_actions", [])
     fixed_names = {a["name"] for a in locked}
-    for action in result.actions:
+    for index, action in enumerate(result.actions):
         if action.name in by_name:
             fail("0005_ACTION_DUPLICATE", "Повторное имя действия", action)
         else:
@@ -99,8 +100,8 @@ def inspect_structure(result, *, revalidate_block_configuration=False, allow_pen
         pending = False
         if allow_pending_auxiliary and snapshot.domain in {'spacecraft', 'svlbi'}:
             from planner.plugins.scheduler.spacecraft.program.parallel import auxiliary, validate_auxiliary
-            pending = auxiliary(action)
-            if pending:
+            pending = index in auxiliaries if auxiliaries is not None else auxiliary(action)
+            if pending and auxiliaries is None:
                 validate_auxiliary(action)
         if action.get_end_s() > snapshot.horizon_s + 1e-8 and not pending:
             fail("0485_HORIZON", "Действие выходит за горизонт", action)

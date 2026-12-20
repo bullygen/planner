@@ -54,7 +54,7 @@ def bind_inputs(engine, inputs):
     bound = method(inputs)
     if bound is engine or any(
         getattr(bound.spec, key) != getattr(engine.spec, key)
-        for key in ("plugin_id", "kind", "implementation_digest")
+        for key in ("name", "kind", "implementation_digest")
     ):
         raise PlannerError("RUNTIME_INPUTS_INVALID", "Нужна отдельная привязка той же модели")
     check_inputs(inputs, identities)

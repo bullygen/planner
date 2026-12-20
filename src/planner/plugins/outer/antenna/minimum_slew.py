@@ -36,24 +36,25 @@ class MinimumSlew:
             if action.name in scans or not action.resources or len(set(action.resources)) != len(action.resources):
                 raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Нужны уникальные сканы и участвующие станции")
             scans[action.name] = {"pending": set(action.resources), "duration_s": 0., "path_deg": 0.}
+
+        def measured(row, field, unit):
+            if field not in row:
+                raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Нет физического времени/пути перенаведения", field=field)
+            value = convert_value(row[field], execution.telemetry_units.get(field), unit, field=field)
+            if value < 0:
+                raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Время/путь не могут быть отрицательными", field=field)
+            return value
+
         for row in execution.telemetry:
-            key = row.get("action_id")
-            if key not in scans:
+            scan = scans.get(row.get("action_id"))
+            if scan is None:
                 continue
-            scan = scans[key]
             station = row.get("station_id")
             if station not in scan["pending"]:
-                raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Повторная или посторонняя станция в трассе скана", action_id=key)
-            values = {}
-            for field, unit in (("slew_duration_s", "s"), ("slew_path_deg", "deg")):
-                if field not in row:
-                    raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Нет физического времени/пути перенаведения", field=field)
-                values[field] = convert_value(row[field], execution.telemetry_units.get(field), unit, field=field)
-                if values[field] < 0:
-                    raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Время/путь не могут быть отрицательными", field=field)
+                raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Повторная или посторонняя станция в трассе скана", action_id=row["action_id"])
             scan["pending"].remove(station)
-            scan["duration_s"] = max(scan["duration_s"], values["slew_duration_s"])
-            scan["path_deg"] += values["slew_path_deg"]
+            scan["duration_s"] = max(scan["duration_s"], measured(row, "slew_duration_s", "s"))
+            scan["path_deg"] += measured(row, "slew_path_deg", "deg")
         if any(scan["pending"] for scan in scans.values()):
             raise PlannerError("MINIMUM_SLEW_TRACE_INVALID", "Трасса не содержит все участвующие станции")
         return {"metrics": {

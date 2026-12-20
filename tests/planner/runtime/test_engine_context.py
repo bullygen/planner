@@ -16,7 +16,7 @@ class CounterTwin:
         self.context = context
         self.calls = []
         self.closed = False
-        self.spec = EngineSpec(name='counter', kind='twin', plugin_id='counter', plugin_version='1',
+        self.spec = EngineSpec(name='counter', kind='twin', plugin_version='1',
             domains=['laboratory'], implementation_digest='1'*64)
 
     def close(self):
@@ -31,6 +31,7 @@ def test_two_project_runs_receive_distinct_factory_instances_and_contexts(tmp_pa
     plugin = ApplicationPlugin(name='laboratory', engine_factories=(EngineFactory('twin', 'counter', factory),))
     first = MissionPlanner(MissionProject(name='one'), plugins=(plugin,), run_directory=tmp_path/'one')
     a = first.registry.get('twin', 'counter');a.calls.append('first run')
+    assert not {'plugin_id', 'config'} & a.spec.to_dict().keys()
     second = MissionPlanner(MissionProject(name='two'), registry=first.registry, run_directory=tmp_path/'two')
     b = second.registry.get('twin', 'counter')
     assert b is not a and b.calls == [] and a.calls == ['first run']
@@ -50,6 +51,7 @@ def test_context_dispatches_through_msb_without_owning_the_planner():
     planner.project.add_item(window)
     value = context.invoke('inspect', window, get='start_s')
     assert value == 2.
+    assert not hasattr(context, 'inspect')
     owner = ref(planner)
     del planner
     gc.collect()
@@ -71,28 +73,20 @@ def test_singleton_return_is_rejected_even_after_the_first_context_closes():
     assert not second.engines
 
 
-def test_legacy_explicit_instances_are_copied_instead_of_shared():
-    class Legacy:
-        def __init__(self):
-            self.values=[]
-            self.spec=EngineSpec(name='legacy',kind='twin',plugin_id='legacy',domains=['laboratory'],
-                                 plugin_version='1', implementation_digest='1'*64)
-    template=EngineRegistry(plugins=());engine=Legacy();template.register(engine)
-    first=MissionPlanner(MissionProject(name='one'),registry=template)
-    second=MissionPlanner(MissionProject(name='two'),registry=template)
-    first.registry.get('twin','legacy').values.append(1)
-    assert not second.registry.get('twin','legacy').values and not engine.values
-
-
-def test_uncopyable_legacy_state_requires_a_factory():
+def test_configured_engine_must_isolate_mutable_run_state():
     from threading import Lock
-    class Legacy:
-        spec=EngineSpec(name='locked',kind='twin',plugin_id='locked',domains=['laboratory'],
-                        plugin_version='1', implementation_digest='1'*64)
-        def __init__(self):self.lock=Lock()
-    template=EngineRegistry(plugins=());template.register(Legacy())
-    with pytest.raises(PlannerError,match='ENGINE_FACTORY_REQUIRED'):
-        MissionPlanner(MissionProject(name='one'),registry=template)
+
+    template = EngineRegistry(plugins=())
+    engine = CounterTwin(template.context)
+    template.register(engine)
+    with MissionPlanner(MissionProject(name='one'), registry=template) as first, \
+            MissionPlanner(MissionProject(name='two'), registry=template) as second:
+        first.registry.get('twin', 'counter').calls.append('measured')
+        assert not second.registry.get('twin', 'counter').calls and not engine.calls
+
+    engine.lock = Lock()
+    with pytest.raises(PlannerError, match='ENGINE_FACTORY_REQUIRED'):
+        MissionPlanner(MissionProject(name='three'), registry=template)
 
 
 def test_factory_identity_mismatch_is_rejected_before_registration():
@@ -182,7 +176,7 @@ def test_manifest_releases_only_its_own_engines(monkeypatch):
                                engine_factories=(EngineFactory('twin', 'counter', make),))
     monkeypatch.setattr(extensions, 'installed_plugins', lambda: (plugin,))
     with MissionPlanner(MissionProject(name='lab'), plugins=(plugin,)) as planner:
-        assert planner.engine_context.software_manifest()['engines'][0]['spec']['plugin_id'] == 'counter'
+        assert planner.engine_context.software_manifest()['engines'][0]['spec']['name'] == 'counter'
         assert len(created) == 1 and not created[0].closed
         assert software_manifest(data_root='standalone')['plugin_inputs'] == {'laboratory': 'standalone'}
         with pytest.raises(ValueError, match='missing input'):

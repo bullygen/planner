@@ -26,7 +26,7 @@ def test_streamed_inputs_verify_bytes_apply_current_acl_and_preserve_copies(clie
     for name in ('/observing/night.cat', '../night.cat', 'station//night.cat', 'station/./night.cat',
                  'C:/night.cat', 'station\\night.cat', 'station/'):
         bad = owner.post(root + '/inputs', params={'size_bytes':1,'filename':name}, content=b'x')
-        assert bad.status_code == 400 and bad.json()['code'].endswith('_INPUT_INVALID')
+        assert bad.status_code == 400 and bad.json()['code'] == '2570_INPUT_FILE_NAME'
     from urllib.parse import unquote
     response = owner.put(route, params=params, content=content).raise_for_status()
     assert unquote(response.headers['X-APS-Input-Name']) == 'stations.cat'
@@ -89,7 +89,7 @@ def test_pending_uploads_reserve_quota_and_recheck_permission_at_finish(service)
     payloads = [b'first measurement', b'other measurement']
     with ThreadPoolExecutor(max_workers=2) as workers:
         results = list(workers.map(publish, payloads))
-    assert sum(result.endswith('_INPUT_INVALID') for result in results) == 1, results
+    assert results.count('2571_INPUT_NAME_OCCUPIED') == 1, results
     rows = input_catalogue(service,project,'owner',after='',limit=5)['inputs']
     assert len(rows) == 1 and rows[0]['filename'] == 'night/C04.cat'
     for payload in payloads:

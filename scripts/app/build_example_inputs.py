@@ -30,7 +30,7 @@ def main():
             data = module['make_variant'](**options, **({'file_refs': refs} if refs else {})).to_dict()
             data['name'] = title
             if {ref.sha256 for ref in artifact_references(data)} != {ref['sha256'] for ref in refs.values()}:
-                raise ValueError(f'{name}: проверьте набор научных файлов коллекции')
+                raise ValueError(f'2450_BUILD_EXAMPLE_INPUTS: {name}: проверьте набор научных файлов коллекции')
             raw = json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()
             target = args.output / (name + '.json.gz')
             target.write_bytes(gzip.compress(raw, mtime=0))

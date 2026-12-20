@@ -26,7 +26,7 @@ def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_
     project.add_item(product)
     store.save(project.name, project)
     jobs = JobManager(store, plugins=(PLUGIN,))
-    job = jobs.enqueue(project.name, 'run_task', product.name, {'task': ReadSensor.TASK}, 'test', project.fingerprint())
+    job = jobs.enqueue(project.name, 'run_task', product.name, {'task': ReadSensor.name}, 'test', project.fingerprint())
     claim = jobs.claim(job_id=job['id'])
     run_controller.execute_job(store.root, job['id'], claim['token'])
     final = jobs.get(job['id'])
@@ -34,4 +34,4 @@ def test_worker_completes_without_builtin_engines_or_simulator_installation(tmp_
     assert store.open(project.name).get_item(final['result_name']).data == {'value': 1., 'fixture': True}
     manifest = json.loads((store.project_path(project.name) / 'runs' / job['id'] / 'manifest.json').read_text())
     assert manifest['versions']['plugin_inputs'] == {}
-    assert {row['spec']['plugin_id'] for row in manifest['versions']['engines']} == {'laboratory'}
+    assert {row['spec']['name'] for row in manifest['versions']['engines']} == {'laboratory'}

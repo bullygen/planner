@@ -351,7 +351,8 @@ with TemporaryDirectory() as directory:
 не поддерживается.
 
 `design_candidate(planner, result, index=0, objective=None)` возвращает
-`system`, `inputs`, `bindings`, `values`, `project`, `evaluation`.
+`bindings`, `values`, `project`, `evaluation`. Исходный состав и входы доступны
+через `saved["bindings"]["data"]["system"]` и `saved["bindings"]["data"]["inputs"]`.
 `evaluation` — сохранённая физическая оценка. `project` содержит в том числе
 результаты отдельных двойников составного опыта, на которые ссылается общий
 ответ. Это данные одного варианта; обращение к ним не запускает физику повторно.

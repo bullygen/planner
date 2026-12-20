@@ -18,6 +18,7 @@ def test_one_model_input_is_stored_once_for_all_stations_and_target():
     planner, source, product = prepared()
     before = source.to_dict()
     bound = bind_system(planner,product)
+    assert 'assignments' not in bound.data and 'bindings_complete' not in bound.data
     data = read_bound_system(bound,require_complete=True)
     assert len(data['inputs']) == 1 and len(data['assignments']) == 4
     assert data['stateful_inputs'] == [source.name] and not data['reference_inputs']
@@ -72,6 +73,7 @@ def test_static_target_can_be_shared_but_conflicting_coordinates_are_rejected():
     value = deepcopy(product.data)
     value['model_bindings'].append({**value['model_bindings'][-1],'input_ref':other.name})
     bound = bind_system(planner,system_product('shared-target',value))
+    assert 'assignments' not in bound.data and 'bindings_complete' not in bound.data
     data = read_bound_system(bound,require_complete=True)
     assert data['reference_inputs'] == [other.name]
     other.snapshot.config['sources'][0]['ra_rad'] = (other.snapshot.config['sources'][0]['ra_rad'] + .1) % 6.283185307179586
@@ -93,8 +95,8 @@ def test_missing_roles_and_unclaimed_model_states_remain_explicit():
         read_bound_system(bound,require_complete=True)
     bound.data['bindings_complete'] = True
     bound.provenance['binding_hash'] = digest(bound.data)
-    with pytest.raises(PlannerError,match='SYSTEM_BINDING_CHANGED'):
-        read_bound_system(bound)
+    with pytest.raises(PlannerError,match='SYSTEM_BINDINGS_INCOMPLETE'):
+        read_bound_system(bound, require_complete=True)
 
 
 def test_msb_task_uses_same_binding_and_lazy_payload_is_materialized(tmp_path):

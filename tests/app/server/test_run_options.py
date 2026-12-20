@@ -80,7 +80,7 @@ def test_http_budget_and_environment_survive_policy_change_and_lost_acknowledgem
     registry, manifest = publish_current(app)
     assert owner.post(url + '/branches', json={'revision': revision, 'branch_id': 'work'}).status_code == 200
     for entity in ({'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 7}},
-            {'type': 'PipelineDefinition', 'name': 'graph', 'profile': {'type': 'EngineProfile', 'name': 'explicit'},
+            {'type': 'PipelineDefinition', 'name': 'graph',
              'steps': {'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}}):
         accepted = owner.post(url + '/branches/work/configure', json={'base_revision': revision, 'entity': entity})
         assert accepted.status_code == 200, accepted.text

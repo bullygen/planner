@@ -18,7 +18,7 @@ from soap_adapter.payload import (
     validate_payload,
     with_actions,
 )
-from planner.ports.simulator import SimulationStatus
+from soap_adapter.contracts import SimulationStatus
 import pytest
 
 EXAMPLE = files("soap_adapter").joinpath("examples/spectrr_short.json")
@@ -123,18 +123,18 @@ class PayloadTests(unittest.TestCase):
                            ("propellant_mass_kg", -1.), ("max_thrust_n", 0.), ("mass", 2.)]:
             broken = deepcopy(self.payload)
             broken["control_systems"]["pulse_engines"]["parameters"][0][key] = value
-            self.assertIn("1451_pulse_engines.parameters", {i.code for i in validate_payload(broken)})
+            self.assertIn("2233_SOAP_EXHAUST_VELOCITY" if key == "effective_exhaust_velocity_body_m_s" else "2266_SOAP_THRUSTER_PARAMETERS", {i.code for i in validate_payload(broken)})
         for key in engine:
             broken = deepcopy(self.payload)
             del broken["control_systems"]["pulse_engines"]["parameters"][0][key]
-            self.assertIn("1451_pulse_engines.parameters", {i.code for i in validate_payload(broken)})
+            self.assertIn("2266_SOAP_THRUSTER_PARAMETERS", {i.code for i in validate_payload(broken)})
 
     def test_wheel_inertia_must_describe_supported_physical_rotor(self) -> None:
         self.assertEqual(validate_payload(self.payload), ())
         for moments in ([.001, .001, .02388], [.013, .014, .02388], [0., 0., .01]):
             broken = deepcopy(self.payload)
             broken["control_systems"]["reaction_wheels"]["parameters"][0]["inertia"] = moments
-            self.assertIn("1461_reaction_wheels.parameters", {i.code for i in validate_payload(broken)})
+            self.assertIn("2270_SOAP_WHEEL_SYMMETRY" if moments[0] != moments[1] else "1630_WHEEL_INERTIA_INVALID", {i.code for i in validate_payload(broken)})
 
 
 class IssueCatalogueTests(unittest.TestCase):

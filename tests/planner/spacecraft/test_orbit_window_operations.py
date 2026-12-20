@@ -9,6 +9,7 @@ from planner.plugins.twin.spacecraft.soap_adapter.orbit_files import artifact_or
 from planner import MissionPlanner
 from planner.runtime.registry import default_registry
 from planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, ScienceEvaluation
+from planner.plugins.outer.spacecraft.orbit_windows import materialize_window
 from tests.fixtures.interferometry import demo_intent
 from planner.storage.local_project_store import ProjectStore
 from tests.planner.spacecraft.test_orbit_files import orbit_fixture
@@ -36,6 +37,7 @@ def workflow(tmp_path):
 def test_search_and_materialize_preserve_template_and_store_portable_orbit(workflow):
     planner, store, intent, search = workflow
     before = intent.to_dict()
+    template = search.to_dict()
     assert len(search.candidates) == 3
     assert not intent.snapshot.profile.observation and not intent.snapshot.profile.science
     assert search.parameters['source_id'] == search.context['source_id']
@@ -50,6 +52,10 @@ def test_search_and_materialize_preserve_template_and_store_portable_orbit(workf
     payload = artifact_orbit_payload(config["soap_payload"], config["prepared_orbit"], store, planner.project.name)
     assert Path(payload["simulation"]["orbit_file"]).is_file()
     assert ExperimentIntent.from_dict(variant.to_dict()).to_dict() == variant.to_dict()
+    first = variant.to_dict()
+    other = materialize_window(search, store, planner.project.name, candidate_index=2, soap_step_s=2.)
+    assert other.snapshot.epoch_utc == search.candidates[2]['epoch_utc']
+    assert variant.to_dict() == first and search.to_dict() == template
 
 
 def test_export_import_relocates_orbit_without_changing_snapshot(workflow, tmp_path):

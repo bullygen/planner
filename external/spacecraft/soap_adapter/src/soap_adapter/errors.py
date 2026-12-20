@@ -11,3 +11,11 @@ class SoapAdapterError(ValueError):
     def to_dict(self) -> dict:
         """Вернуть безопасное представление без traceback и секретов."""
         return {"code": self.code, "message": self.message, "details": self.details}
+
+
+class SoapUnavailableError(RuntimeError):
+    """The selected installation cannot execute or be restored."""
+
+    def __init__(self, code: str, message: str):
+        self.code, self.message = code, message
+        super().__init__(f"{code}: {message}")

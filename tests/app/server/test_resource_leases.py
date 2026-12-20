@@ -25,10 +25,10 @@ def pool(queue, name='host', *, cpu=4, ram=400, count=4, **options):
 def submit(queue, *, cpu=2, ram=100, owner='user', project='project', kind='worker', executor=None):
     identifier = uuid.uuid4().hex
     attributes = {'compute_budget': DEFAULT_LIMITS | {'cpu_count': cpu, 'rss_bytes': ram}}
-    request = {'job_id': identifier, 'project_id': project, 'owner': owner, 'attributes': attributes,
+    request = {'name': identifier, 'project_id': project, 'owner': owner, 'attributes': attributes,
         'operation': 'run_pipeline', 'object_name': 'graph', 'execution_kind': kind, 'project_fingerprint': 'fixture',
-        'idempotency_key': 'b'*64, 'engine_digest': 'a'*64, 'execution_requirements': {'executor': executor} if executor else {}}
-    queue.insert_job(request)
+        'engine_digest': 'a'*64, 'execution_requirements': {'executor': executor} if executor else {}}
+    queue.insert_job(request, 'b'*64)
     return identifier, request
 
 

@@ -5,21 +5,11 @@
 отдельные L3/routine contracts; имя simulator_dependent не добавляет state.
 """
 
-from dataclasses import dataclass
 
 from planner.domain.rules.expressions import evaluate_expression, validate_expression
-from planner.domain.rules.goal_references import bound_block_rules, snapshot_rules
+from planner.domain.rules.goal_references import BoundRule, bound_block_rules, snapshot_rules
 from planner.errors import PlannerError
 from planner.ports.runtime_budget import check_budget
-
-
-@dataclass(frozen=True)
-class FormulaConstraint:
-    """Предикат, его область целей и начало локальной временной оси."""
-    reference: str
-    source: str
-    goal_ids: tuple[str, ...]
-    origin_s: float = 0.
 
 
 def bind_formula(raw, goal_map, *, reference, origin_s=0., sandbox=True):
@@ -43,14 +33,14 @@ def bind_formula(raw, goal_map, *, reference, origin_s=0., sandbox=True):
     units = rule.get('units', {})
     if not isinstance(units, dict) or any(units.get(key, 's') != 's' for key in ('start', 'duration')):
         raise PlannerError('CONSTRAINT_UNITS', 'start и duration передаются в SI-секундах', constraint=reference)
-    return FormulaConstraint(reference, source, tuple(goal_map[key] for key in ids), origin_s)
+    return BoundRule(reference, dict(expression), tuple(goal_map[key] for key in ids), origin_s, rule.get('name', reference))
 
 
 def formula_satisfied(rule, *, start_s, duration_s, parameters):
     """Только bool; ошибка ввода не превращается в false, неизвестный state — не ноль."""
     check_budget()
     try:
-        value = evaluate_expression(rule.source, {'start': start_s - rule.origin_s,
+        value = evaluate_expression(rule.expression['source'], {'start': start_s - rule.origin_s,
                                                  'duration': duration_s, 'parameters': parameters})
     except (PlannerError, ArithmeticError, ValueError, TypeError, KeyError, IndexError) as error:
         raise PlannerError('CONSTRAINT_EXPRESSION_INVALID', 'Не удалось вычислить обязательную формулу',

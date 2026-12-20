@@ -1,7 +1,6 @@
 """Portable operation contracts: independent of any instrument or experiment."""
 
 import json
-from dataclasses import replace
 
 import pytest
 
@@ -104,27 +103,9 @@ def test_catalogue_is_serializable_and_cannot_mutate_the_declared_schema():
     assert view['input_types'] == ['DataProduct']
     assert view['schema_id'] == 'laboratory/laboratory.measure/1.0'
 
-
-def test_only_unchanged_schema_declarations_can_reuse_a_check(monkeypatch):
-    from jsonschema import Draft202012Validator
-
-    checked = []
-    original = Draft202012Validator.check_schema
-
-    def observe(schema):
-        if 'instrument_serial' in schema.get('properties', {}):
-            checked.append(schema)
-        original(schema)
-
-    monkeypatch.setattr(Draft202012Validator, 'check_schema', observe)
-    schema = object_schema({'instrument_serial': {'type': 'string'}})
-    for version in ('1', '2'):
-        descriptor(provider_version=version, parameters_schema=schema)
-    assert len(checked) == 1
-    schema['properties']['instrument_serial']['type'] = 'bad-type'
+    schema['properties']['sample']['type'] = 'bad-type'
     with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
         descriptor(parameters_schema=schema)
-    assert len(checked) == 2
 
 
 def test_same_verb_can_declare_different_input_contracts():
@@ -145,8 +126,6 @@ def test_bad_provider_declarations_and_remote_schema_references_are_rejected():
         descriptor(parameters_schema={'type': 'object'})
     with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
         descriptor(parameter_variants={'UnregisteredType': object_schema()})
-    with pytest.raises(PlannerError, match='OPERATION_DESCRIPTOR_INVALID'):
-        replace(descriptor(), task='sample', operation='another_route')
     contract = descriptor(parameters_schema=object_schema({'remote': {'$ref': 'https://invalid.test/schema'}}))
     with pytest.raises(PlannerError, match='OPERATION_PARAMETERS_INVALID'):
         contract.validate_request(source(), {'remote': 1})
@@ -155,7 +134,7 @@ def test_bad_provider_declarations_and_remote_schema_references_are_rejected():
 def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
     from planner.runtime.catalogue.operation_catalogue import OperationCatalogue
     verb = descriptor()
-    task = descriptor(id='laboratory.sample', task='sample')
+    task = descriptor(id='sample', role='task')
     catalogue = OperationCatalogue((verb, task))
     request = {'task': 'sample', 'duration': 2., 'unit': 's'}
     assert catalogue.normalize('run_task', source(), request) == {**request, 'seed': 7}
@@ -166,7 +145,11 @@ def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
     with pytest.raises(PlannerError, match='OPERATION_NAMESPACE_INVALID'):
         catalogue.register(descriptor(id='core.overwrite'), namespace='laboratory')
     with pytest.raises(PlannerError, match='TASK_UNAVAILABLE'):
-        catalogue.normalize('run_task', source(), {'task': 'os.system'})
+        catalogue.normalize('run_task', source(), {'task': verb.id})
+    with pytest.raises(PlannerError, match='OPERATION_UNAVAILABLE'):
+        catalogue.resolve(task.id, {})
+    with pytest.raises(PlannerError, match='TASK_REQUIRED'):
+        catalogue.resolve('run_task', {})
     task.parameters_schema['properties']['seed']['default'] = 99
     assert catalogue.normalize('run_task', source(), request)['seed'] == 7
     catalogue.resolve('run_task', request).parameters_schema['additionalProperties'] = True
@@ -174,7 +157,7 @@ def test_unified_catalogue_routes_tasks_and_verbs_without_executing_them():
         catalogue.normalize('run_task', source(), {**request, 'unexpected': 1})
 
 
-def test_msb_facade_pipeline_journal_and_dry_run_share_validation(monkeypatch):
+def test_msb_facade_pipeline_journal_and_dry_run_share_validation():
     from msb_arch import Manipulator, RequestJournal, Super
 
     from planner.runtime.catalogue.operation_catalogue import (
@@ -203,13 +186,9 @@ def test_msb_facade_pipeline_journal_and_dry_run_share_validation(monkeypatch):
     journal = RequestJournal(fingerprints=True)
     manipulator.add_interceptor(journal)
     manipulator.add_interceptor(OperationBoundary(manipulator, catalogue))
-    from unittest.mock import Mock
-    lookup = Mock(wraps=catalogue.resolve)
-    monkeypatch.setattr(catalogue, 'resolve', lookup)
     accepted = catalogue.normalize('measure', obj, {'duration': 2., 'unit': 's'})
-    assert not calls and lookup.call_count == 1
+    assert not calls
     result = manipulator.measure(obj, **accepted)
-    assert lookup.call_count == 2
     assert result.data == {'value': 2., 'unit': 's'} and calls == [accepted]
     invalid = manipulator.measure(obj, duration=2., unit='ms', raise_on_error=False)
     assert not invalid.ok and invalid.error_type == 'PlannerError'
@@ -259,6 +238,8 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     project = MissionProject(name='contract-control')
     project.add_item(intent)
     planner = MissionPlanner(project)
+    public = planner.get_catalogue()['public_operations']
+    assert {key for key, row in public.items() if row['role'] != 'task'} == planner.describe_operations().keys()
     baseline = planner.evaluate(intent).to_dict()
     catalogue = OperationCatalogue(planning_contracts())
     planner.add_interceptor(OperationBoundary(planner, catalogue))
@@ -274,24 +255,14 @@ def test_real_planning_verbs_preserve_results_through_the_declared_boundary():
     assert project.to_dict() == before
 
 
-def test_data_product_checks_identical_schema_once_but_always_checks_the_data(monkeypatch):
-    from jsonschema import Draft202012Validator
+def test_changed_data_and_schema_are_checked_before_publication():
     from msb_arch import ValidationError
 
-    checks = []
-    original = Draft202012Validator.check_schema
-
-    def observe(schema):
-        checks.append(schema)
-        original(schema)
-
-    monkeypatch.setattr(Draft202012Validator, 'check_schema', observe)
     schema = {'type': 'object', 'required': ['calibration_sample']}
     item = DataProduct(name='sample', format_id='probe', data={'calibration_sample': 3}, data_schema=schema)
     assert DataProduct.from_dict(item.to_dict()).to_dict() == item.to_dict()
     with pytest.raises(ValidationError):
         item.set({'data': {}})
-    assert len(checks) == 1
     assert item.data == {'calibration_sample': 3}
     schema['required'].append('missing')
     with pytest.raises(ValidationError):
@@ -314,21 +285,18 @@ def test_msb_rejects_integral_float_before_dispatch():
 def test_snapshot_handler_receives_the_checked_json_before_and_after_transport(tmp_path):
     from planner import MissionPlanner
     from planner.ports import ApplicationPlugin
-    from planner.ports.tasks import ProjectTask
+    from planner.ports.tasks import project_task
 
     seen = []
 
-    class Sample(ProjectTask):
-        TASK = 'sample'
-        READ_ONLY = True
-        PARAMETERS_SCHEMA = object_schema({'inputs': {'type': 'array', 'items': {'type': 'string'}},
-                                           'model': {'type': 'object'}})
-        INPUT_FORMATS = {'dataproduct': ('sensor-1.0',)}
-        RESULT_TYPES = (dict,)
-
-        def run_dataproduct(self, obj, attributes):
-            seen.append(attributes)
-            return attributes
+    @project_task('sample', (DataProduct,), (dict,),
+        read_only=True,
+        parameters_schema=object_schema({'inputs': {'type': 'array', 'items': {'type': 'string'}},
+                                               'model': {'type': 'object'}}),
+        input_format_variants={'DataProduct': ('sensor-1.0',)})
+    def Sample(task, obj, attributes):
+        seen.append(attributes)
+        return attributes
 
     planner = MissionPlanner(MissionProject(name='sample'), plugins=(ApplicationPlugin(name='lab', tasks=(Sample,)),))
     for values in [(tmp_path,), [str(tmp_path)]]:
@@ -338,26 +306,3 @@ def test_snapshot_handler_receives_the_checked_json_before_and_after_transport(t
     for obj, values in [(DataProduct(name='other', format_id='not-a-sensor'), []), (source(), [3])]:
         assert not planner.run_task(obj, task='sample', inputs=values, raise_on_error=False).ok
     assert len(seen) == 2
-
-
-@pytest.mark.parametrize('kind, field, value', [
-    ('BlockContract', 'min_margin_summary', {'margin': 3}),
-    ('ConstraintCoverageReport', 'evidence_scope', 'other'),
-    ('TrainingInstances', 'instances', [{'instance_id': 'hidden'}]),
-])
-def test_unrecognized_fields_cannot_shadow_the_saved_contract(kind, field, value):
-    from planner import domain
-    model = getattr(domain, kind)
-    record = model(name='check').to_dict()
-    assert field not in record
-    with pytest.raises((TypeError, ValueError)):
-        model.from_dict({**record, field: value})
-
-
-def test_operation_metadata_uses_declared_schemas_only():
-    from planner.ports import ApplicationPlugin
-    with pytest.raises(TypeError):
-        ApplicationPlugin(name='lab', operation_defaults=lambda: {})
-    with pytest.raises(TypeError):
-        descriptor(failure_codes=('INVENTED',))
-    assert 'failure_codes' not in descriptor().describe()

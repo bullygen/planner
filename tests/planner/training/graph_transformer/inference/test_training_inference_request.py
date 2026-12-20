@@ -8,6 +8,7 @@ import torch
 
 from planner.domain import Action
 from planner.errors import PlannerError
+from msb_arch.errors import HandlerError
 from planner.plugins.training.graph_transformer.inference import engine as inference
 from planner.plugins.training.graph_transformer.inference import inference_request
 from planner.plugins.training.graph_transformer.inference.inference_context import make_context
@@ -35,10 +36,11 @@ def protocol(policy_fixture, monkeypatch):
     monkeypatch.setattr(inference, 'value_prediction', value_prediction)
     def request(prefix=(), *, features=None):
         return {'schema_version': 'planner-inference-request-1.0', 'model_id': 'literal',
-            'snapshot': data.intent.to_dict(), **make_context(data.planner, data.intent, prefix, features=features),
+            **make_context(data.planner, data.intent, prefix, features=features),
             'search': {'mode': 'beam', 'beam_width': 2, 'top_k': 2},
             'fallback': {'engine': 'laboratory-baseline', 'on_ood': True, 'on_failure': True}}
     data.request = request
+    data.infer = lambda request: inference_request.inference_response(data.planner.propose(data.intent, request=request))
     return data
 
 
@@ -46,7 +48,7 @@ def test_public_request_runs_real_decoder_and_returns_named_json(protocol):
     data = protocol
     request = data.request()
     before = deepcopy(request)
-    response = inference_request.infer_request(data.planner, request)
+    response = data.infer(request)
     assert request == before and response['schema_version'] == 'planner-inference-response-1.0'
     assert [row['goal_id'] for row in response['plan']] == ['z', 'a']
     assert response['model_predictions']['metrics'] == {'objective:score': 12.}
@@ -64,7 +66,7 @@ def test_partial_plan_and_current_state_reach_policy_and_final_prediction(protoc
     features = make_context(data.planner, data.intent, prefix)['current_state']['features']
     features['temperature_k'] = 17.
     request = data.request(prefix, features=features)
-    result = inference_request.propose_request(data.planner, request)
+    result = data.planner.propose(data.intent, request=request)
     assert result.actions[0].to_dict() == prefix[0].to_dict()
     assert result.snapshot.config['locked_actions'] == [prefix[0].to_dict()]
     assert result.snapshot.config['past_until_s'] == 1.
@@ -88,7 +90,7 @@ def test_invalid_request_never_loads_weights_or_calls_solver(protocol, monkeypat
     request = data.request()
     if damage == 'mask': request['valid_action_mask']['allowed'][0] = False
     elif damage == 'mask_ids': request['valid_action_mask']['goal_ids'].reverse()
-    elif damage == 'bad_goals': request['snapshot']['goals'] = None
+    elif damage == 'bad_goals': request['snapshot'] = data.intent.to_dict()
     elif damage == 'state_hash': request['current_state']['context_sha256'] = '0'*64
     elif damage == 'mask_hash': request['valid_action_mask']['context_sha256'] = '0'*64
     elif damage == 'feature_schema': request['current_state']['schema_version'] = 'old'
@@ -108,8 +110,8 @@ def test_invalid_request_never_loads_weights_or_calls_solver(protocol, monkeypat
     elif damage == 'float_budget': request['search']['top_k'] = 1.5
     else: request['fallback']['engine'] = 'gds'
     monkeypatch.setattr(inference, 'ModelBundle', lambda *a, **kw: pytest.fail('Invalid request reached weights'))
-    with pytest.raises(PlannerError):
-        inference_request.infer_request(data.planner, request)
+    with pytest.raises(HandlerError):
+        data.infer(request)
     assert data.events == [] and data.model.encodes == 0
 
 
@@ -122,11 +124,11 @@ def test_fallback_policy_is_executed_and_never_allows_bad_model(protocol, monkey
     if kind == 'ood': data.bundle.ood = lambda *a, **kw: {'detected': True, 'score': 3., 'reasons': ['literal']}
     else: data.model.damage = 'exception'
     if not enabled:
-        with pytest.raises(PlannerError, match='MODEL_FALLBACK_DISABLED'):
-            inference_request.infer_request(data.planner, request)
+        with pytest.raises(HandlerError, match='MODEL_FALLBACK_DISABLED'):
+            data.infer(request)
         assert not data.events
         return
-    result = inference_request.infer_request(data.planner, request)
+    result = data.infer(request)
     assert result['search_statistics']['fallback']['used']
     assert result['model_predictions'] == {} and not result['repair']['used']
     assert result['final_validation_required'] and data.events == [('plan', 42)]
@@ -141,8 +143,8 @@ def test_broken_repair_cannot_change_prefix(protocol, monkeypatch):
         result.actions[0].start_s += 1.
         return result
     monkeypatch.setattr(data.solver, 'repair', broken)
-    with pytest.raises(PlannerError, match='INFERENCE_PREFIX_CHANGED'):
-        inference_request.infer_request(data.planner, data.request(prefix))
+    with pytest.raises(HandlerError, match='INFERENCE_PREFIX_CHANGED'):
+        data.infer(data.request(prefix))
 
 
 def test_msb_request_persists_response_without_new_operation_or_native(protocol):
@@ -164,7 +166,7 @@ def test_msb_request_persists_response_without_new_operation_or_native(protocol)
 def test_msb_cannot_substitute_another_intent_or_two_configuration_sources(protocol):
     data = protocol
     request = data.request()
-    request['snapshot']['seed'] += 1
+    data.intent.seed += 1
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
         data.planner.propose(data.intent, request=request)
     with pytest.raises(Exception, match='INFERENCE_REQUEST_INVALID'):
@@ -176,7 +178,7 @@ def test_complete_prefix_only_emits_eos_and_is_not_repeated(protocol):
     data = protocol
     prefix = [Action(name=name, goal_id=name, target_id=name, kind='sample', start_s=float(index), duration_s=1.)
               for index, name in enumerate(('z', 'a'))]
-    response = inference_request.infer_request(data.planner, data.request(prefix))
+    response = data.infer(data.request(prefix))
     assert response['plan'] == [action.to_dict() for action in prefix]
     assert response['search_statistics']['search']['expansions'] == 1
     assert data.states[0][1] == [0, 1]
@@ -190,8 +192,8 @@ def test_later_past_boundary_does_not_invent_measurement(protocol):
     assert context['current_state']['features']['temperature_k'] is None
     request = data.request()
     request['current_state']['features'].update(elapsed_s=1., remaining_s=data.intent.snapshot.horizon_s-1.)
-    with pytest.raises(PlannerError, match='INFERENCE_REQUEST_INVALID'):
-        inference_request.infer_request(data.planner, request)
+    with pytest.raises(HandlerError, match='INFERENCE_REQUEST_INVALID'):
+        data.infer(request)
     assert not data.events
 
 
@@ -204,8 +206,8 @@ def test_solver_cannot_add_unrequested_action_in_past(protocol, monkeypatch):
         result.actions[1].start_s = 0.
         return result
     monkeypatch.setattr(data.solver, 'repair', broken)
-    with pytest.raises(PlannerError, match='INFERENCE_PREFIX_CHANGED'):
-        inference_request.infer_request(data.planner, data.request(prefix))
+    with pytest.raises(HandlerError, match='INFERENCE_PREFIX_CHANGED'):
+        data.infer(data.request(prefix))
 
 
 def test_incomplete_locked_history_is_rejected_before_weights(protocol, monkeypatch):
@@ -214,8 +216,8 @@ def test_incomplete_locked_history_is_rejected_before_weights(protocol, monkeypa
     data.intent.snapshot.config.update(past_until_s=1., locked_actions=[fixed.to_dict()])
     request = data.request()
     monkeypatch.setattr(inference, 'ModelBundle', lambda *a, **kw: pytest.fail('Incomplete prefix reached weights'))
-    with pytest.raises(PlannerError, match='INFERENCE_REQUEST_INVALID'):
-        inference_request.infer_request(data.planner, request)
+    with pytest.raises(HandlerError, match='INFERENCE_REQUEST_INVALID'):
+        data.infer(request)
 
 
 def test_same_model_id_cannot_choose_latest_checkpoint(protocol):
@@ -223,8 +225,8 @@ def test_same_model_id_cannot_choose_latest_checkpoint(protocol):
     second = data.entry.clone()
     second.name = 'another-checkpoint'
     data.planner.project.add_item(second)
-    with pytest.raises(PlannerError, match='MODEL_ENTRY_REQUIRED'):
-        inference_request.infer_request(data.planner, data.request())
+    with pytest.raises(HandlerError, match='MODEL_ENTRY_REQUIRED'):
+        data.infer(data.request())
     assert not data.events
 
 
@@ -232,7 +234,7 @@ def test_json_sorted_keys_preserve_explicit_action_dictionary_and_prefix(protoco
     data = protocol
     request = data.request()
     transported = json.loads(json.dumps(request, sort_keys=True))
-    assert list(transported['snapshot']['goals']['items']) == ['a', 'z']
+    assert 'snapshot' not in transported
     assert transported['valid_action_mask']['goal_ids'] == ['z', 'a']
     result = data.planner.propose(data.intent, request=transported)
     assert [action.goal_id for action in result.actions] == ['z', 'a']

@@ -239,7 +239,19 @@ def test_native_prefix_cache_normalizes_gds_float_indices_without_truncation():
     assert len(model.calls) == 1
 
 
-def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
+@pytest.fixture
+def bound_callbacks(monkeypatch):
+    from planner.plugins.scheduler.spacecraft.dynamics import callbacks
+    install = callbacks.install_callbacks
+    providers = []
+    def capture(*args, **kwargs):
+        providers.append(install(*args, **kwargs))
+        return providers[-1]
+    monkeypatch.setattr(callbacks, "install_callbacks", capture)
+    return providers
+
+
+def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch, bound_callbacks):
     import gds
 
     study = intent()
@@ -258,9 +270,8 @@ def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
     request.after, request.start_seconds, request.state = 0, 0., [1.]
     for windows, deadline in ((goal.windows, 5.), ([], 18.)):
         goal.windows = windows
-        report = {}
-        GdsScheduler(twin=ReplayFixture()).compile(study, _callback_report=report)
-        callbacks = report['spacecraft']
+        GdsScheduler(twin=ReplayFixture()).compile(study)
+        callbacks = bound_callbacks[-1]
         monkeypatch.setattr(callbacks, 'replay', record)
         with pytest.raises(ProbeReached):
             callbacks.transition(request)
@@ -274,16 +285,15 @@ def test_native_turn_probe_leaves_time_for_the_requested_exposure(monkeypatch):
     assert seen[-1] == ([(-1, 0., 3.)], 3.)
 
 
-def test_native_search_retains_a_verified_placement_after_the_soap_budget():
+def test_native_search_retains_a_verified_placement_after_the_soap_budget(bound_callbacks):
     study = intent()
     second = study.goals.get('obs-1')
     second.windows[0].end_s += 1.
-    observations = {}
-    problem, _ = GdsScheduler(twin=ReplayFixture()).compile(study, _callback_report=observations)
+    problem, _ = GdsScheduler(twin=ReplayFixture()).compile(study)
     compiled = problem.compile()
     assert compiled.domain_sizes == [1, 2]
     assert compiled.evaluate_summary([0, 0]).feasible
-    callbacks = observations['spacecraft']
+    callbacks = bound_callbacks[-1]
     callbacks.budget = callbacks.native_evaluations
     assert not compiled.evaluate_summary([0, 1]).feasible
     assert compiled.evaluate_summary([0, 0]).feasible

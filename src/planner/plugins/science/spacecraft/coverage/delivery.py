@@ -50,7 +50,13 @@ def receiver_history_complete(resource, receiver_id):
     )
 
 
-def _records(execution, action, band, receiver_id):
+def recording_streams(action, band):
+    bands = action.parameters.get("bands", [])
+    default = bands[0] if len(bands) == 1 else None
+    return [s for s in action.parameters.get('recording_streams', []) if s.get('band', default) == band]
+
+
+def _records(execution, action, band, receiver_id, streams=None):
     resource = execution.final_state.get("resources", {})
     clock = resource.get("data_delivery_clock", {})
     if resource.get("storage_order") != "fifo":
@@ -67,26 +73,24 @@ def _records(execution, action, band, receiver_id):
                 or clock.get("status") != "VALID" or "data_delivery_events" not in resource):
             return None
         events = resource["data_delivery_events"]
-    bands = action.parameters.get("bands", [])
-    default_band = bands[0] if len(bands) == 1 else None
-    groups = {
-        index
-        for stream in action.parameters.get("recording_streams", [])
-        if stream.get("band", default_band) == band
-        for index, fraction in enumerate(stream["group_fractions"])
-        if fraction > 0
-    }
+    if streams is None:
+        streams = recording_streams(action, band)
+    groups = {i for stream in streams for i, fraction in enumerate(stream['group_fractions']) if fraction > 0}
     if not groups:
         return None
     records = {group: [] for group in sorted(groups)}
+    uncertain = set()
     for row in events:
         if row["action_id"] != action.name or row["band"] != band or row["group_index"] not in records:
             continue
         if (not finite_number(row.get("start_s")) or not finite_number(row.get("end_s"))
                 or row["end_s"] <= row["start_s"]):
             raise PlannerError("DELIVERY_RECEIPT_INVALID", "Нужен корректный интервал формирования данных")
-        records[row["group_index"]].append(row)
-    return records
+        if _known(row):
+            records[row["group_index"]].append(row)
+        else:
+            uncertain.add(row["group_index"])
+    return [(rows, group in uncertain) for group, rows in records.items()]
 
 
 def delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=None):
@@ -97,19 +101,21 @@ def delivered_intervals(execution, action, band, *, receiver_id=None, as_of_s=No
     часы/распределение. Непустой список — гарантированно доступная часть записи.
     """
     records = _records(execution, action, band, receiver_id)
+    return _intervals(action, records, execution.schedule.snapshot.horizon_s if as_of_s is None else as_of_s)
+
+
+def _intervals(action, records, instant):
     if records is None:
         return None
-    instant = execution.schedule.snapshot.horizon_s if as_of_s is None else as_of_s
-    known = [[row for row in rows if _known(row)] for rows in records.values()]
-    result = intersect(
-        [
-            received_intervals(rows, start_s=action.start_s, end_s=action.get_end_s(), as_of_s=instant)
-            for rows in known
-        ]
-    )
-    if not result and any(len(group) != len(rows) for group, rows in zip(known, records.values(), strict=True)):
-        return None
-    return result
+    result = intersect(received_intervals(rows, start_s=action.start_s, end_s=action.get_end_s(), as_of_s=instant)
+                       for rows, _ in records)
+    return None if not result and any(incomplete for _, incomplete in records) else result
+
+
+def packet_delivery(execution, action, band, receiver_id, streams, usable):
+    """Срок получения всего пакета и доступные части к концу горизонта по тем же событиям."""
+    records = _records(execution, action, band, receiver_id, streams)
+    return _receipt(execution, action, records, None), _intervals(action, records, execution.schedule.snapshot.horizon_s) if usable else []
 
 
 def delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None):
@@ -122,31 +128,25 @@ def delivery_receipt(execution, action, band, *, receiver_id=None, as_of_s=None)
     """
     if as_of_s is not None and (not finite_number(as_of_s)):
         raise PlannerError("DELIVERY_RECEIPT_INVALID", "Нужен конечный срок проверки")
-    unknown = {
-        "status": "UNKNOWN",
-        "received_at_s": None,
-        "reason": "arrival_clock_or_recording_lineage_unavailable",
-    }
     records = _records(execution, action, band, receiver_id)
+    return _receipt(execution, action, records, as_of_s)
+
+
+def _receipt(execution, action, records, as_of_s):
+    unknown = {"status": "UNKNOWN", "received_at_s": None, "reason": "arrival_clock_or_recording_lineage_unavailable"}
     if records is None:
         return unknown
     latest, uncertain, missing_unknown, missing_known = None, False, False, False
-    for rows in records.values():
-        known = [row for row in rows if _known(row)]
-        incomplete = len(known) != len(rows)
+    for known, incomplete in records:
         uncertain |= incomplete
         instant = complete_receipt_time(known, start_s=action.start_s, end_s=action.get_end_s())
         if instant is None:
-            missing_unknown |= incomplete
             missing_known |= not incomplete
+            missing_unknown |= incomplete
         else:
             latest = instant if latest is None else max(latest, instant)
     if missing_known:
-        return {
-            "status": "NOT_DELIVERED",
-            "received_at_s": None,
-            "reason": "not_fully_transmitted_in_forecast",
-        }
+        return {"status": "NOT_DELIVERED", "received_at_s": None, "reason": "not_fully_transmitted_in_forecast"}
     if missing_unknown:
         return unknown
     if as_of_s is not None and latest > as_of_s and uncertain:

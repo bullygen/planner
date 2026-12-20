@@ -27,7 +27,7 @@ def field_value(value, path):
         elif isinstance(value, list) and type(key) is int and 0 <= key < len(value):
             value = value[key]
         else:
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Объявленное поле отсутствует в результате', path=path)
+            raise PlannerError('PHYSICAL_LABEL_PATH_INVALID', 'Объявленное поле отсутствует в результате', path=path)
     return value
 
 
@@ -50,9 +50,9 @@ def state_field(target, state, path, descriptor):
                 add(item, [*location, index])
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             if not math.isfinite(value):
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Физическая метка должна быть конечной', path=location)
+                raise PlannerError('PHYSICAL_LABEL_VALUE_INVALID', 'Физическая метка должна быть конечной', path=location)
             name = field_name(location)
             if name in target:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Два поля имеют одно имя учебной метки', name=name)
+                raise PlannerError('LABEL_NAME_COLLISION', 'Два поля имеют одно имя учебной метки', name=name)
             target[name] = {**deepcopy(descriptor), 'path': location}
     add(value, list(path))

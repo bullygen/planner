@@ -29,7 +29,7 @@ def main():
             from scripts.app.check_web import verify_assets
             verify_assets()
         if list(wheels.glob('aps_app-*.whl')):
-            raise SystemExit('Use a fresh output for a new app build')
+            raise SystemExit('2455_BUILD_OUTPUT_OCCUPIED: Use a fresh output for a new app build')
         with tempfile.TemporaryDirectory(prefix='app-build-', dir=work) as staging:
             staging = Path(staging)
             for name in ('pyproject.toml', 'setup.py', 'LICENSE'):
@@ -41,7 +41,7 @@ def main():
         (work / 'app-wheel.json').write_text(json.dumps(receipt(wheel), indent=2) + '\n')
     else:
         if args.planner_wheel is None or not args.planner_wheel.is_file():
-            parser.error('environment requires --planner-wheel from the independent planner build/release')
+            parser.error('2456_BUILD_PLANNER_WHEEL_REQUIRED: environment requires --planner-wheel from the independent planner build/release')
         application, = wheels.glob('aps_app-*.whl')
         selected = [args.planner_wheel.resolve(), application, *[path.resolve() for path in args.provider_wheel]]
         environment(work, selected, dependency_site=default_dependencies())

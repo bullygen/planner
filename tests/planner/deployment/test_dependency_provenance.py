@@ -2,6 +2,9 @@
 
 from email.message import Message
 from pathlib import Path
+import re
+import subprocess
+import sys
 from zipfile import ZipFile
 
 import pytest
@@ -9,6 +12,20 @@ from packaging.requirements import Requirement
 
 from planner.runtime import provenance
 from scripts.planner import dependencies
+
+
+@pytest.mark.parametrize('action,option,code', [
+    ('status', '--prepare-only', r'\d{4}_BUILD_PREPARE_ACTION'),
+    ('wheel', '--with-science', r'\d{4}_BUILD_SCIENCE_ACTION'),
+    ('soap', '--soap-root', '1224_SOAP_LAYOUT_INVALID'),
+])
+def test_invalid_dependency_options_stop_before_build(tmp_path, action, option, code):
+    args = [sys.executable, '-I', dependencies.__file__, action, option]
+    if action == 'soap':
+        args.extend([tmp_path / 'runtime', '--data-root', tmp_path])
+    result = subprocess.run(args, cwd=tmp_path, text=True, capture_output=True)
+    assert result.returncode == 2 and not list(tmp_path.iterdir())
+    assert re.search(code + ': .*' + option, result.stderr)
 
 
 @pytest.mark.parametrize('package', ['asc-soap-adapter', 'asc-gds'])
@@ -30,7 +47,7 @@ def test_build_rejects_mismatched_metadata_before_publishing(tmp_path, monkeypat
             archive.writestr(f'{name}.dist-info/METADATA', f'Name: {package}\nVersion: 999.0\n')
 
     monkeypatch.setattr(dependencies.subprocess, 'run', build)
-    with pytest.raises(RuntimeError, match=package):
+    with pytest.raises(RuntimeError, match=f'^2465_BUILD_WHEEL_IDENTITY: {package}'):
         if package == 'asc-gds':
             dependencies.build_gds_wheel(lock)
         else:

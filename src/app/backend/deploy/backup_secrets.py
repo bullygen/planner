@@ -113,7 +113,7 @@ def main():
     parser.add_argument("argument", nargs="?")
     args = parser.parse_args()
     if args.mode != "seal-data" and not args.argument:
-        parser.error("Укажите файл или каталог назначения")
+        parser.error("2551_BACKUP_DESTINATION_REQUIRED: Укажите файл или каталог назначения")
     try:
         if args.mode == "seal-data":
             seal_data(args.directory, args.keyfile)

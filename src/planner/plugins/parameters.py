@@ -126,20 +126,21 @@ class ParameterRegistry:
 
     def __post_init__(self):
         """Фиксировать записи; поле frozen не должно удерживать mutable список."""
-        if not isinstance(self.parameters, (tuple, list)) or any(
-                not isinstance(record, ParameterRecord) for record in self.parameters):
-            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужны типизированные записи параметров")
-        object.__setattr__(self, "parameters", tuple(self.parameters))
+        if not isinstance(self.parameters, (tuple, list)):
+            raise PlannerError("PARAMETER_REGISTRY_INVALID", "Нужен список параметров")
+        records = {}
+        for row in self.parameters:
+            key = row.get("parameter_id") if isinstance(row, dict) else getattr(row, "parameter_id", None)
+            if isinstance(key, str) and key in records:
+                raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра в паспорте", parameter_id=key)
+            record = row if isinstance(row, ParameterRecord) else ParameterRecord.from_dict(row)
+            records[record.parameter_id] = record
+        object.__setattr__(self, "parameters", tuple(records.values()))
         validate_science_data(self.to_dict(), _schemas()["header"], code="PARAMETER_REGISTRY_INVALID",
                               invalid_json="Нужны конечные JSON данные", invalid_schema="Паспорт не соответствует схеме")
         if type(self.revision) is not int:
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "revision должна быть целым числом")
-        seen = set()
         for record in self.parameters:
-            if record.parameter_id in seen:
-                raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра в паспорте",
-                                   parameter_id=record.parameter_id)
-            seen.add(record.parameter_id)
             if self.configuration_id not in record.coverage:
                 raise PlannerError("PARAMETER_PROFILE_MISMATCH", "Источник не относится к выбранной конфигурации",
                                    parameter_id=record.parameter_id, configuration_id=self.configuration_id)
@@ -187,13 +188,7 @@ class ParameterRegistry:
                 or any(data[key] != rule["const"] for key, rule in fields.items() if "const" in rule)
                 or not isinstance(data["parameters"], list)):
             raise PlannerError("PARAMETER_REGISTRY_INVALID", "Проверьте формат и версию паспорта")
-        records = {}
-        for row in data["parameters"]:
-            key = row.get("parameter_id") if isinstance(row, dict) else None
-            if isinstance(key, str) and key in records:
-                raise PlannerError("PARAMETER_CONFLICT", "Повтор параметра в паспорте", parameter_id=key)
-            records[key] = ParameterRecord.from_dict(row)
-        return cls(data["registry_id"], data["configuration_id"], data["revision"], tuple(records.values()))
+        return cls(data["registry_id"], data["configuration_id"], data["revision"], data["parameters"])
 
     def merge(self, other):
         """Объединить согласованные записи одной конфигурации, сохранив обе версии."""

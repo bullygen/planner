@@ -26,8 +26,8 @@ def test_known_solar_count_does_not_hide_an_unknown_detector_in_comparison():
     value = definition()
     value['metrics'][0].update(metric_id='detections', unit='1', direction='max', requires_identifiable=False)
     value['aggregation']['plots'] = ['detections']
-    value['fidelity_policy']['required_checks'] = ['science', 'compute_budget']
-    protocol = ExperimentProtocol.from_dict(value)
+    value['required_checks'] = ['science', 'compute_budget']
+    protocol = ExperimentProtocol(value)
     records = [observation(protocol, method_id=method,
         checks={'science': check}, metrics={'detections': {'value': result.metrics['known_detections'],
             'unit': '1', 'source_ref': 'synthetic-solar-result'}}) for method in ('reference', 'candidate')]

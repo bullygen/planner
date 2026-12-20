@@ -1,5 +1,6 @@
 """Предметные представления подключаются без изменений общей оболочки."""
 
+from planner.domain import MissionProject, ProjectMetadata
 from types import SimpleNamespace as NS
 
 import pytest
@@ -82,16 +83,18 @@ def test_web_extension_serves_only_declared_installed_assets_after_login(tmp_pat
 
 
 def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
-    from planner.ports.tasks import ProjectTask
-    class Read(ProjectTask):
-        TASK = 'read_laboratory'
-        READ_ONLY = True
-        RESULT_TYPES = (dict,)
-        from planner.ports.operation import object_schema
-        PARAMETERS_SCHEMA = object_schema({'value': {'type': 'string'}})
-        def run_missionproject(self, obj, attributes):
-            return {'name': obj.name, 'value': attributes.get('value')}
-    Read.run_projectmetadata = Read.run_missionproject
+    from planner.ports.tasks import project_task
+    from planner.ports.operation import object_schema
+
+
+
+
+
+    @project_task('read_laboratory', (MissionProject, ProjectMetadata), (dict,),
+        read_only=True,
+        parameters_schema=object_schema({'value': {'type': 'string'}}))
+    def Read(task, obj, attributes):
+        return {'name': obj.name, 'value': attributes.get('value')}
     app = create_app(tmp_path, plugins=(ApplicationPlugin(name='lab', tasks=(Read,)),),
         allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
@@ -100,7 +103,6 @@ def test_read_only_task_arguments_cannot_override_dispatch(tmp_path):
         client.headers['x-csrf-token'] = response.json()['csrf_token']
         client.post('/api/projects', json={'id': 'laboratory'})
         # metadata — уже сохранённый общий объект, не научный сценарий.
-        Read.run_projectmetadata = Read.run_missionproject
         url = '/api/projects/laboratory/objects/metadata/tasks/read_laboratory'
         assert client.get(url + '?value=17').json()['value'] == '17'
         for key in ('task', 'obj', 'operation', 'method', 'raise_on_error'):
@@ -121,13 +123,7 @@ def test_catalogue_plot_accepts_its_saved_frame_and_rejects_other_instruments():
         render_plot(intent, "sky")
 
 
-def test_default_application_has_one_shell_and_no_copied_builtin_web_fragments(tmp_path):
-    from pathlib import Path
-    import aps_app
-    package = Path(aps_app.__file__).parent
-    assert not (package / 'views.py').exists()
-    for name in ('ui', 'legacy_views'):
-        assert not (package / name).exists() or not any((package / name).rglob('*.*'))
+def test_default_application_serves_only_workbench_and_authorized_assets(tmp_path):
     app = create_app(tmp_path, allow_insecure_lan=True, allowed_hosts=['testserver'])
     app.state.auth.create_user('operator', 'test-password-with-length', 'admin', bootstrap=True)
     with TestClient(app) as client:

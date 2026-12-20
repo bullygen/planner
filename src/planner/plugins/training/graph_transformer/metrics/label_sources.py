@@ -33,13 +33,13 @@ def episode_sources(episode):
             result[name] = source('fast', 'L2', 'plan.end_s', 'scheduled', 's')
         elif name.startswith('resource:'):
             if episode['simulation'] is None:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Состояние twin требует фактического результата L3', head=name)
+                raise PlannerError('LABEL_EXECUTION_REQUIRED', 'Состояние twin требует фактического результата L3', head=name)
             descriptor = origins['state'].get(name.removeprefix('resource:'))
             if descriptor is None:
                 raise PlannerError('LABEL_SOURCE_MISSING', 'Физическая метка не объявлена исполнителем L3', head=name)
             from planner.plugins.twin.label_sources import field_name, field_value
             if episode['metrics'][name] != field_value(episode['simulation']['final_state'], descriptor['path']):
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Физическая метка не совпадает с исходным отсчётом', head=name)
+                raise PlannerError('PHYSICAL_LABEL_CHANGED', 'Физическая метка не совпадает с исходным отсчётом', head=name)
             result[name] = source('expensive', 'L3', 'physical_outcome.' + field_name(descriptor['path']),
                                   descriptor['fidelity'], descriptor['unit'])
             result[name]['origin'] = deepcopy(descriptor)
@@ -47,13 +47,13 @@ def episode_sources(episode):
             definition = episode['objective_definitions'].get(name, {})
             kind, metric = definition.get('source'), definition.get('metric')
             if not metric or kind not in ('planning', 'execution', 'telemetry', 'science', 'robustness'):
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Objective требует явного определения источника', head=name)
+                raise PlannerError('LABEL_TARGET_INVALID', 'Objective требует явного определения источника', head=name)
             if kind == 'science' and episode['science_evaluation'] is None:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Science target требует результата L4', head=name)
+                raise PlannerError('LABEL_SCIENCE_REQUIRED', 'Science target требует результата L4', head=name)
             if kind in ('execution', 'telemetry') and episode['simulation'] is None:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Execution target требует результата L3', head=name)
+                raise PlannerError('LABEL_EXECUTION_REQUIRED', 'Execution target требует результата L3', head=name)
             if kind == 'robustness' and not episode.get('robustness_ref'):
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Robustness target требует сохранённого assessment', head=name)
+                raise PlannerError('LABEL_ASSESSMENT_REQUIRED', 'Robustness target требует сохранённого assessment', head=name)
             stage = {'planning': 'L2', 'execution': 'L3', 'telemetry': 'L3', 'science': 'L4', 'robustness': 'assessment'}[kind]
             fidelity = (episode['science_evaluation']['fidelity'] if kind == 'science' else
                         'planned' if kind == 'planning' else 'assessment_contract' if kind == 'robustness' else 'twin_contract')
@@ -67,7 +67,7 @@ def episode_sources(episode):
                 values = episode['science_evaluation'].get('metric_values', {})
                 if (not isinstance(values, dict) or type(values.get(metric)) not in (int, float)
                         or convert_value(values[metric], descriptor['unit'], definition.get('unit'), field=metric) != episode['metrics'][name]):
-                    raise PlannerError('LABEL_SOURCE_INVALID', 'Научная метка не совпадает с результатом L4', head=name)
+                    raise PlannerError('SCIENCE_LABEL_CHANGED', 'Научная метка не совпадает с результатом L4', head=name)
                 result[name]['fidelity'] = descriptor['fidelity']
                 result[name]['label_kind'] = descriptor['label_kind']
                 result[name]['origin'] = {key: value for key, value in descriptor.items() if key != 'label_kind'}
@@ -80,7 +80,7 @@ def episode_sources(episode):
                 result[name]['fidelity'] = descriptor['fidelity']
                 result[name]['origin'] = deepcopy(descriptor)
         else:
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Неизвестный target не получает вымышленный источник', head=name)
+            raise PlannerError('LABEL_TARGET_INVALID', 'Неизвестный target не получает вымышленный источник', head=name)
     return result
 
 
@@ -92,7 +92,7 @@ def require_physical_origin(head, descriptor):
         metric_sources({head: {**origin, 'label_kind': descriptor.get('label_kind')}})
         if (descriptor['stage'] != 'L4' or descriptor['tier'] != 'expensive'
                 or descriptor['fidelity'] != origin['fidelity']):
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Неверный паспорт science head', head=head)
+            raise PlannerError('SCIENCE_LABEL_SOURCE_INVALID', 'Неверный паспорт science head', head=head)
         from planner.physics.units import metric_converter
         metric_converter(origin['unit'], descriptor['unit'], field=head)
         return
@@ -121,7 +121,7 @@ def require_physical_origin(head, descriptor):
 def validate_sources(episode, manifest=None):
     """Fast/expensive и proxy/full нельзя подменить до выделения tensors."""
     if episode.get('label_sources') != episode_sources(episode):
-        raise PlannerError('LABEL_SOURCE_INVALID', 'Источники targets не соответствуют сохранённым результатам')
+        raise PlannerError('LABEL_RECORD_CHANGED', 'Источники targets не соответствуют сохранённым результатам')
     if manifest is not None:
         for head, origin in episode['label_sources'].items():
             entry = manifest.get('head_label_sources', {}).get(head)

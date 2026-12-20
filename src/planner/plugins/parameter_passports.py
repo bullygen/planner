@@ -4,31 +4,31 @@
 intent. Она не заменяет физическую конфигурацию и не превращает диапазон в число.
 """
 
+from planner.domain import MissionProject
 from datetime import UTC, datetime
-from typing import ClassVar
 
 from planner.domain import DataProduct, ExperimentIntent
 from planner.errors import PlannerError
 from planner.plugins.parameters import FORMAT, ParameterRegistry, read_registry, registry_product
 from planner.plugins.twin.spacecraft.telemetry.passport import (
     BINDINGS,
-    binding_report,
+    validate_binding,
     configuration_value,
 )
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ProjectTask, project_task
+from planner.ports.tasks import project_task
 
 
 def attach_passport(intent, product):
     """Новая версия intent сохраняет прежние численные поля и ссылку на паспорт."""
     registry = read_registry(product)
-    report = binding_report(intent.snapshot, registry)
+    validate_binding(intent.snapshot, registry, intent.snapshot.config.get("parameter_registry"))
     result = intent.clone()
     configuration = result.snapshot.config
     configuration["parameter_registry"] = registry.to_dict()
     configuration["parameter_registry_binding"] = {
         "registry_hash": registry.content_hash, "product_name": product.name,
-        "source_intent_fingerprint": intent.fingerprint(), "rows": report,
+        "source_intent_fingerprint": intent.fingerprint(),
         "demonstration": registry.demonstration, "validity_scope": "structural",
     }
     result.name = "intent-with-passport"
@@ -62,38 +62,32 @@ def capture_existing_registry(model_state, *, configuration_id):
         "validity_scope": "structural", "parameters": records})
 
 
-class ParameterPassport(ProjectTask):
+def _validate_task(obj, attributes, context):
+    """Validate the declared passport, including units, without changing an experiment."""
+    if isinstance(obj, ExperimentIntent):
+        product = context.materialize(context.project.get_item(attributes['passport_name']))
+        attach_passport(context.materialize(obj), product)
+    else:
+        ParameterRegistry.from_dict(attributes['registry'])
+
+
+@project_task("parameter_passport", (MissionProject, ExperimentIntent), (DataProduct, ExperimentIntent),
+    contract_version="2.0",
+    parameters_schema=object_schema({'registry': {'type': 'object'}}, required=('registry',),
+        error_code='0863_PARAMETER_REQUEST_INVALID'),
+    parameter_variants={'ExperimentIntent': object_schema({'passport_name': {'type': 'string'}},
+        required=('passport_name',), error_code='0863_PARAMETER_REQUEST_INVALID')},
+    request_validator=_validate_task)
+def ParameterPassport(task, obj, attributes):
     """Задать значения, единицы и источники параметров опыта или связать опыт с существующим набором."""
-
-    TASK = "parameter_passport"
-    CONTRACT_VERSION = "2.0"
-    PARAMETERS_SCHEMA = object_schema({'registry': {'type': 'object'}}, required=('registry',),
-        error_code='0863_PARAMETER_REQUEST_INVALID')
-    PARAMETER_VARIANTS: ClassVar = {'ExperimentIntent': object_schema({'passport_name': {'type': 'string'}},
-        required=('passport_name',), error_code='0863_PARAMETER_REQUEST_INVALID')}
-    RESULT_TYPES = (DataProduct, ExperimentIntent)
-
-    @classmethod
-    def validate_parameters(cls, obj, attributes, context):
-        """Validate the declared passport, including units, without changing an experiment."""
-        if isinstance(obj, ExperimentIntent):
-            product = context.materialize(context.project.get_item(attributes['passport_name']))
-            attach_passport(context.materialize(obj), product)
-        else:
-            ParameterRegistry.from_dict(attributes['registry'])
-
-    def run_missionproject(self, obj, attributes):
-        """registry содержит явные данные пользователя; готовые паспорта не подставляются."""
-        registry = ParameterRegistry.from_dict(attributes["registry"])
-        return self.keep(registry_product(registry))
-
-    def run_experimentintent(self, obj, attributes):
-        """passport_name ссылается на сохранённый DataProduct текущего проекта."""
-        product = self.planner.materialize(self.planner.project.get_item(attributes["passport_name"]))
-        return self.keep(attach_passport(self.planner.materialize(obj), product))
+    if isinstance(obj, ExperimentIntent):
+        product = task.planner.materialize(task.planner.project.get_item(attributes["passport_name"]))
+        return task.keep(attach_passport(task.planner.materialize(obj), product))
+    registry = ParameterRegistry.from_dict(attributes["registry"])
+    return task.keep(registry_product(registry))
 
 
-@project_task("capture_parameter_passport", ('experimentintent',), (DataProduct,),
+@project_task("capture_parameter_passport", (ExperimentIntent,), (DataProduct,),
     parameters_schema=object_schema({'configuration_id': {'type': 'string'}}, required=('configuration_id',),
         error_code='0863_PARAMETER_REQUEST_INVALID'),
     result_formats=(FORMAT,))
@@ -106,9 +100,9 @@ def CaptureParameterPassport(context, obj, attributes):
         "source_intent_fingerprint": obj.fingerprint(), "binding_scope": list(BINDINGS)}))
 
 
-@project_task("parameter_passport_view", ('dataproduct',), (dict,), read_only=True,
+@project_task("parameter_passport_view", (DataProduct,), (dict,), read_only=True,
     parameters_schema=object_schema(error_code='0863_PARAMETER_REQUEST_INVALID'),
-    input_formats={"dataproduct": (FORMAT,)})
+    input_format_variants={"DataProduct": (FORMAT,)})
 def ParameterPassportView(context, obj, attributes):
     """Показать единицы, источники и параметры с неизвестными значениями."""
     # Просмотр не обращается к источникам через сеть и не запускает вычисления.

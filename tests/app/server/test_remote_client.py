@@ -14,7 +14,7 @@ from aps_app.jobs.worker import run_worker
 from fastapi.testclient import TestClient
 
 from planner.client import RemoteError, RemotePlanner
-from planner.domain import DataProduct, EngineProfile, PipelineDefinition
+from planner.domain import DataProduct, PipelineDefinition
 
 
 @pytest.fixture
@@ -30,8 +30,7 @@ def api(tmp_path):
         owner.post(url + '/branches', json={'revision': created['revision'], 'branch_id': 'work'}).raise_for_status()
         revision = created['revision']
         for entity in (DataProduct(name='input', format_id='fixture', data={'value': 17}),
-                PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-                    steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
+                PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
             answer = owner.post(url + '/branches/work/configure', json={'base_revision': revision, 'entity': entity.to_dict()})
             answer.raise_for_status()
             revision = answer.json()['revision']

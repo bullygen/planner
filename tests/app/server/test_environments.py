@@ -14,7 +14,7 @@ from aps_app.projects.service import ProjectService
 from msb_arch import Super
 
 from planner import MissionPlanner
-from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.domain import DataProduct, MissionProject, PipelineDefinition
 from planner.domain.models import Entity
 from planner.errors import PlannerError
 from planner.ports.operation import OperationDescriptor, object_schema
@@ -56,7 +56,7 @@ class Measure(Super):
 
 
 def declared_planner():
-    descriptor = OperationDescriptor(id='laboratory__measure', operation='laboratory__measure', provider_id='laboratory',
+    descriptor = OperationDescriptor(id='laboratory__measure', provider_id='laboratory',
         provider_version='1.0', role='science', input_types=(CatalogueInput,), result_types=(DataProduct,),
         parameters_schema=object_schema({'gain': {'type': 'number', 'default': 1.}}), permissions=('write',),
         presentation={'title': 'Измерение', 'group': 'measurements', 'level': 'L4',
@@ -87,7 +87,6 @@ def test_registered_type_and_operation_appear_without_execution(manifest):
     assert row['output_port']['unit'] == 'Hz' and row['level'] == 'L4'
     typed = manifest['catalogue']['types']['CatalogueInput']
     assert typed['presentation_schema']['properties']['sample_rate'] == {'type': 'number'}
-    assert typed['validation'] == 'MSB/provider'
     assert manifest['scientific_readiness'] == 'not_validated' and Measure.calls == 0
     assert manifest['catalogue']['operations']['inspect']['input_port']['unit'] is None
 
@@ -150,8 +149,7 @@ def test_selected_environment_is_pinned_and_worker_checks_it(database, tmp_path,
     created = service.create('owner'); project = created['project_id']; revision = created['revision']
     service.fork(project, revision, 'work', 'owner')
     for entity in (DataProduct(name='input', format_id='fixture', data={'value': 5}),
-            PipelineDefinition(name='graph', profile=EngineProfile(name='explicit'),
-                               steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
+            PipelineDefinition(name='graph', steps={'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})):
         revision = service.configure(project, 'work', 'owner', base_revision=revision, entity=entity.to_dict())['revision']
     args = {'revision': revision, 'operation': 'run_pipeline', 'object_name': 'graph',
             'attributes': {'bindings': {'input': 'input'}}, 'environment': {'id': 'local', 'revision': 1}}

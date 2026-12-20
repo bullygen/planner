@@ -1,5 +1,6 @@
 """Инспектор antennaarray: готовые распределения L4, без повторного моделирования."""
 
+from planner.domain import PlanEvaluation, ScienceEvaluation, SyntheticDataset
 import numpy as np
 
 from planner.errors import PlannerError
@@ -27,7 +28,7 @@ def quality_metadata(entity):
             "nside": sky.get("nside"), "window_s": sky.get("window_s")}
 
 
-@project_task('antenna_quality', ('planevaluation', 'scienceevaluation', 'syntheticdataset'), (dict,), read_only=True,
+@project_task('antenna_quality', (PlanEvaluation, ScienceEvaluation, SyntheticDataset), (dict,), read_only=True,
     parameters_schema=object_schema(error_code='1018_REPORT_ARGUMENT_INVALID'))
 def AntennaQuality(context, obj, attributes):
     """Малый каталог показателей антенной сети для выбора представления."""

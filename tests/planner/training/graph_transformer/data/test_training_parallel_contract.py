@@ -11,7 +11,7 @@ from planner.plugins.training.graph_transformer.data import episodes
 from planner.plugins.training.graph_transformer.data.batches import rollouts as evaluation
 from tests.planner.training.graph_transformer.data.test_training_evaluation_contract import ready_evaluation, rows
 
-from tests.fixtures.dataset import LaboratoryDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 REAL_EPISODE_RECORD = episodes.episode_record
 
@@ -84,7 +84,7 @@ def test_changed_worker_input_is_not_cached_or_published(ready_evaluation, monke
     monkeypatch.setattr(evaluation, 'invoke', invoke)
     if mutation == 'preparation':
         def prepare(self, planner, twin, intent, validations, label): intent.snapshot.config['changed_by_adapter'] = True
-        monkeypatch.setattr(LaboratoryDomain, 'prepare_rollout', prepare, raising=False)
+        monkeypatch.setattr(FixtureTrainingDomain, 'prepare_rollout', prepare, raising=False)
     response = data.planner.simulate_training(data.selected, workers=2, raise_on_error=False)
     assert not response.ok and '0953_PROVENANCE_INPUT_CHANGED' in response.error
     assert data.creations and all(twin.close_count == 1 for twin in data.creations)

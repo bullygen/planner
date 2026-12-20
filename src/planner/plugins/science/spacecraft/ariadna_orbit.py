@@ -15,8 +15,19 @@ from planner.errors import PlannerError
 from planner.physics.astrometry.ariadna_sampling import orbit_sampling_offsets
 from planner.plugins.science.astrometry.ariadna import calculate_program, file_identity
 from planner.plugins.science.astrometry.ariadna_cfx import CfxProgram, instant, eop_window
-from planner.plugins.science.astrometry.ariadna_inputs import input_paths, valid_fields
+from planner.plugins.science.astrometry.ariadna_inputs import input_paths, require_fields
 from planner.ports.schema import finite_number
+
+
+_UNITS = {'time_s': 's', **{f'coord_{a}': 'km' for a in 'xyz'}, **{f'vel_{a}': 'km/s' for a in 'xyz'}}
+
+
+def ephemeris(execution):
+    """Сохранить исходный порядок отсчётов L3 и единицы входа SCF."""
+    try:
+        return np.asarray([[row[k] for k in _UNITS] for row in execution.telemetry if row.get('table') == 'ephemeris'], dtype=float)
+    except (KeyError, TypeError, ValueError) as error:
+        raise PlannerError('DELAY_MODEL_ORBIT_INVALID', 'Нужны полные положения и скорости L3') from error
 
 
 class AriadnaSpaceProgram:
@@ -27,15 +38,12 @@ class AriadnaSpaceProgram:
         snapshot = execution.schedule.snapshot
         configuration = deepcopy(snapshot.config.get('science', {}).get('delay_model')
                                  if configuration is None else configuration)
-        if not isinstance(configuration, dict) or configuration.get('engine') != 'ariadna':
-            raise PlannerError('DELAY_MODEL_REQUIRED', 'КРСДБ требует явно настроенную полную ARIADNA')
-        if not valid_fields(configuration, 'orbit_frame', 'orbit_max_gap_s', tropo=True):
-            raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны входы ARIADNA, станции, frame и предел шага орбиты')
+        require_fields(configuration, 'orbit_frame', 'orbit_max_gap_s', tropo=True)
         block, step = configuration.get('block_s', 60.), configuration.get('sample_s', 6.)
         gap = configuration['orbit_max_gap_s']
         if (configuration['orbit_frame'] != 'GCRS' or
                 any(not finite_number(v) or v <= 0 for v in (block, step, gap)) or
-                block >= 86400 or not isinstance(configuration['stations'], dict)):
+                block >= 86400):
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Нужны GCRS и положительные шаги орбиты/полиномов')
         actions = list(actions)
         if station_members is None:
@@ -47,17 +55,10 @@ class AriadnaSpaceProgram:
             raise PlannerError('DELAY_MODEL_TIME_UNSUPPORTED',
                 'CFX ARIADNA требует целосекундное начало UTC; нельзя менять начало хода часов борта')
         units = getattr(execution, 'telemetry_units', {})
-        expected_units = {'time_s': 's', **{f'coord_{axis}': 'km' for axis in 'xyz'},
-                          **{f'vel_{axis}': 'km/s' for axis in 'xyz'}}
-        if any(units.get(key) != unit for key, unit in expected_units.items()):
+        if any(units.get(key) != unit for key, unit in _UNITS.items()):
             raise PlannerError('DELAY_MODEL_ORBIT_UNITS', 'L3 должен явно объявить s, km и km/s')
-        rows = [row for row in execution.telemetry if row.get('table') == 'ephemeris']
-        try:
-            values = np.asarray([[row['time_s'], *[row[f'coord_{a}'] for a in 'xyz'],
-                                  *[row[f'vel_{a}'] for a in 'xyz']] for row in rows], dtype=float)
-        except (KeyError, TypeError, ValueError) as error:
-            raise PlannerError('DELAY_MODEL_ORBIT_INVALID', 'Нужны полные положения и скорости L3') from error
-        if (len(values) < 3 or values.shape != (len(rows), 7) or not np.isfinite(values).all() or
+        values = ephemeris(execution)
+        if (len(values) < 3 or values.shape != (len(values), 7) or not np.isfinite(values).all() or
                 np.any(np.diff(values[:, 0]) <= 0)):
             raise PlannerError('DELAY_MODEL_ORBIT_INVALID', 'Нужны минимум три конечных упорядоченных состояния L3')
         samples = [(start, *orbit_sampling_offsets(duration, block, step))
@@ -103,9 +104,9 @@ class AriadnaSpaceProgram:
         """Serialize original L3 states and call the complete external Python module."""
         if file_identity(self.paths['eop']) != self.eop_identity:
             raise PlannerError('DELAY_MODEL_INPUT_CHANGED', 'EOP изменился после подготовки сканов')
-        result, inputs = calculate_program(self.program.cfx, self.configuration, self.paths, write_orbit=self._write_orbit)
-        eop_source = {**self.eop_identity, 'path': inputs['eop']['path']}
-        self.provenance = {**result.provenance, 'inputs': inputs, 'orbit_coverage': self.coverage,
+        result = calculate_program(self.program.cfx, self.configuration, self.paths, write_orbit=self._write_orbit)
+        eop_source = {**self.eop_identity, 'path': result.provenance['inputs']['eop']['path']}
+        self.provenance = {**result.provenance, 'orbit_coverage': self.coverage,
             'orbit_source': 'executed_L3_geocentric_celestial_samples', 'orbit_frame': 'GCRS',
             'native_orbit_velocity': 'ARIADNA_position_spline_derivative', 'eop_source': eop_source,
             'space_station_api_name': 'RASTRON'}

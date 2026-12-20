@@ -154,5 +154,5 @@ def test_real_detector_routes_l1_and_l2_to_classical_engine_without_model_calls(
     monkeypatch.setattr(learned, 'OuterOptimizer', lambda **kwargs: NS(optimize=optimize))
     data.intent.snapshot.config['learned_outer'] = {'model_entry': data.entry.name,
         'offspring_multiplier': 2, 'exploration_fraction': 0.}
-    result = learned.LearnedOuterOptimizer(data.planner).optimize(data.intent, [], None, tmp_path, bundle=model)
+    result = learned.LearnedOuterOptimizer(data.planner.engine_context).optimize(data.intent, [], None, tmp_path, bundle=model)
     assert result['learned_fallback'] == '0562_L1_INPUT_OOD' and len(calls) == 1

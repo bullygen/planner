@@ -24,7 +24,7 @@ def files_for_sketch(world, graph, bindings, positions, world_positions, revisio
         or not isinstance(positions, dict)
         or not isinstance(world_positions, dict)
     ):
-        raise PlannerError("INPUT_INVALID", "Укажите мир, граф и его именованные входы")
+        raise PlannerError("BOARD_SKETCH_INVALID", "Укажите мир, граф и его именованные входы")
     resolved = {key: value or (world["name"] if key == "world" else key) for key, value in bindings.items()}
     get = cache(get)
     models = model_rows(world, get, partial=True)
@@ -68,10 +68,10 @@ def sketch_context(files):
     if (len(statements) != 1 or not isinstance(statements[0], ast.Assign)
             or len(statements[0].targets) != 1 or not isinstance(statements[0].targets[0], ast.Name)
             or statements[0].targets[0].id != "BOARD"):
-        raise PlannerError("WORLD_SOURCE_INVALID", "Проверьте описание BOARD в эскизе")
+        raise PlannerError("BOARD_SKETCH_INVALID", "Проверьте описание BOARD в эскизе")
     context = ast.literal_eval(statements[0].value)
     if not isinstance(context, dict):
-        raise PlannerError("WORLD_SOURCE_INVALID", "В BOARD нужен словарь параметров эскиза")
+        raise PlannerError("BOARD_SKETCH_INVALID", "В BOARD нужен словарь параметров эскиза")
     if description := read_manifest(files, files.__getitem__):
         context["manifest"] = description
     return context

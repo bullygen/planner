@@ -128,7 +128,7 @@ python -I main.py
 | [05. Собственная программа окон и перенос физического состояния](../../tutorials/workflows/05_windowed_execution.py) | `--output` |
 | [06. Создание задачи по орбитальному окну](../../tutorials/workflows/06_orbit_window_workflow.py) | `--data-root`, `--project`, `--orbit`, `--search-start-utc`, другие — в файле |
 | [07. Подготовка вариантов приёмников и записи](../../tutorials/workflows/07_svlbi_receiver_modes.py) | `--output` |
-| [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/workflows/08_svlbi_geometry.py) | `--execution`, `--source-id`, `--output` |
+| [08. Геометрическое покрытие и диаграмма РСДБ](../../tutorials/workflows/08_svlbi_geometry.py) | `--project`, `--source-id`, `--output` |
 | [09. Две станции: общий пункт сборки и независимые получатели](../../tutorials/workflows/09_multistation_delivery.py) | `--run`, `--separate-receivers` |
 | [10. Конструктор и повторные pipeline через номинальный L4](../../tutorials/workflows/10_science_workflow.py) | `--output` |
 

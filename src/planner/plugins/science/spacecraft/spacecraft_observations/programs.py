@@ -21,6 +21,11 @@ def request(goals):
             for g in goals]
 
 
+def completion(goal, exposure):
+    fraction = min(1., exposure / goal.duration_s)
+    return fraction if fraction == 1 or goal.parameters.get('partial_science_allowed', False) else 0.
+
+
 def exposure_completion(schedule, goals, intervals):
     """Использовать уже вычисленные L4 интервалы всех требуемых полос."""
     goals = list(goals)
@@ -28,10 +33,7 @@ def exposure_completion(schedule, goals, intervals):
     fractions = {}
     for goal in goals:
         action = actions.get(goal.name)
-        value = min(1., masks.duration(intervals.get(action.name, [])) / goal.duration_s) if action else 0.
-        if not goal.parameters.get('partial_science_allowed', False) and value < 1:
-            value = 0.
-        fractions[goal.name] = value
+        fractions[goal.name] = completion(goal, masks.duration(intervals.get(action.name, []))) if action else 0.
     return {'goals': request(goals), 'fractions': fractions}
 
 

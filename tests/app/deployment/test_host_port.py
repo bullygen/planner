@@ -228,7 +228,8 @@ esac''',
                ACTIVE=str(active), CALLS=str(calls))
     command = ['/bin/sh', str(script), 'experiment']
     directory = tmp_path / 'config/systemd/user'
-    assert subprocess.run(command, cwd=tmp_path, env=dict(env, BUSY='1'), capture_output=True).returncode
+    busy = subprocess.run(command, cwd=tmp_path, env=dict(env, BUSY='1'), capture_output=True)
+    assert busy.returncode == 1 and b'2351_HOST_RELAY_COMMAND_FAILED' in busy.stderr
     assert not list(directory.glob('aps-port-*'))
     subprocess.run(command, cwd=tmp_path, env=env, check=True)
     expected = host_port.unit_files(str(tools / 'podman'), container_id, '127.0.0.1', 18088, 8080, system=False)
@@ -237,7 +238,8 @@ esac''',
     assert calls.read_text().splitlines().count('start aps-port-18088.socket') == 2  # one busy, one successful
     unit = directory / 'aps-port-18088.socket'
     unit.write_text('Foreign socket\n')
-    assert subprocess.run(command, cwd=tmp_path, env=env, capture_output=True).returncode
+    conflict = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True)
+    assert conflict.returncode == 1 and b'2352_HOST_RELAY_CONFIG_CONFLICT' in conflict.stderr
     assert unit.read_text() == 'Foreign socket\n'
 
 
@@ -248,6 +250,6 @@ def test_start_prepares_ipv6_endpoint_and_relay_in_copied_script(tmp_path):
     rendered = script.read_text()
     assert 'ListenStream=[::1]:18088' in rendered
     assert "socket.create_connection(('::1', int(sys.argv[1]))" in rendered
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='2347_HOST_IPV6_INTERFACE_INVALID'):
         host_port.write_host_script(script, bind='fe80::1%$(id)', listen_port=18088, host='::', target_port=8080)
     assert script.read_text() == rendered

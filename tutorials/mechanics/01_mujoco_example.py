@@ -135,7 +135,7 @@ def mechanism_oracle(query, context):
         # Момент меняется сразу; угол и скорость не обнуляются.
         return context.decision(0.)
     execution = context.simulate(query.schedule, forecast=True)
-    return context.decision(query.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
+    return context.decision(query.goal.duration_s, execution, unknown_codes=('1811_MUJOCO_UNCONFIRMED',))
 
 
 MechanismPlanningAdapter = partial(GdsOracleAdapter, mechanism_oracle,

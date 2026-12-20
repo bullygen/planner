@@ -12,6 +12,28 @@ from tests.planner.spacecraft.soap.test_outputs_and_runner import EPHEMERIS_COLU
 from tests.planner.spacecraft.soap.test_outputs_and_runner import write_table
 
 
+def test_missing_outputs_are_not_reported_as_corrupt(tmp_path):
+    assert [issue.code for issue in outputs.inspect_artifacts(tmp_path, {}).issues] == ['1198_SIMULATOR_ARTIFACT_MISSING']
+
+
+def test_numbered_soap_api_diagnostics(tmp_path):
+    from soap_adapter import SoapAction
+    from soap_adapter.payload import load_payload, validate_payload
+    from soap_adapter.output_info import duration_roundoff_s
+    with pytest.raises(ValueError, match='2258_SOAP_SCAN_VELOCITY'):
+        SoapAction.scan(0, 1, [1, 2])
+    with pytest.raises(ValueError, match='2267_SOAP_TIME_INVALID'):
+        duration_roundoff_s('invalid', 1)
+    sample = tmp_path / 'bad'
+    sample.write_text('{')
+    with pytest.raises(ValueError, match='2227_SOAP_CONFIG_JSON'):
+        load_payload(sample)
+    with pytest.raises(ValueError, match='1197_SIMULATOR_ARTIFACT_INVALID'):
+        outputs.parse_table(sample)
+    issues = validate_payload({'control_systems': {'control_order': {'first': 'g', 'second': 'bad'}}})
+    assert '1411_control_order.second' in {i.code for i in issues}
+
+
 def streaming_only(monkeypatch, paths):
     """Разрешено только последовательное чтение; учитываются чтения и закрытие."""
     paths = {p.resolve() for p in paths}
@@ -84,7 +106,7 @@ def test_incremental_read_and_materialized_contract_are_identical(tmp_path, monk
     ('2026-1-1T0:0:0 1\n2026-1-1T0:0:1 inf', 'non-finite'),
     ('2026-1-1T0:0:1 1\n2026-1-1T0:0:1 2', 'strictly increasing'),
     ('2026-1-1T0:0:1 1\n2026-1-1T0:0:0 2', 'strictly increasing'),
-    ('2026-1-1T0:0:0 1\nnot-a-time 2', 'isoformat'),
+    ('2026-1-1T0:0:0 1\nnot-a-time 2', '2267_SOAP_TIME_INVALID'),
 ])
 def test_invalid_late_rows_are_not_accepted_and_stream_is_closed(tmp_path, monkeypatch, body, match):
     path = tmp_path/'telemetry.txt'
@@ -137,7 +159,7 @@ def test_artifact_inspection_checks_middle_rows_without_materializing_tables(tmp
     if corrupt_middle:
         assert any('non-finite' in issue.message for issue in report.issues)
     else:
-        rows = telemetry_rows(SimpleNamespace(artifacts={'ephemeris': str(ephemeris), 'telemetry': str(telemetry)}),
+        rows = telemetry_rows(SimpleNamespace(native_artifacts={'ephemeris': str(ephemeris), 'telemetry': str(telemetry)}),
                               '2026-01-01T00:00:00Z')
         assert len(rows) == 6
         assert rows[2]['time_s'] == 2. and rows[2]['coord_x'] == 3.

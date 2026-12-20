@@ -75,6 +75,8 @@ python tutorials/optimization/09_antenna_study.py --output r08 --algorithm all -
 
 В отчёте `best` содержит индекс в `trials` от нуля или `null`, если допустимых точек нет. Для `--case` считайте опыты с единицы. В `study.png` зелёные точки прошли проверку, красные превысили предел шума. Справа показан выбранный опыт. `boundary_s` относится только к зафиксированным началам сканов. Функция `verify_boundary` проверяет этот предел и превышение на 1 мс. `transition` показывает первую смену допуска в порядке проб. Пропущенные измерения не подтверждают физический отказ. Шум одиночного приёмника не даёт точности определения координат станций.
 
+Для запуска установленных модулей используйте `EngineFactory`. Фабрика получает один `EngineContext` на проект и запуск. Имя `spec.name` и роль `spec.kind` должны совпадать с объявлением фабрики. Параметры наблюдения и настройки алгоритма хранятся в снимке входа. Для вложенной операции из фабричного движка используйте `context.invoke("simulate", schedule, seed=7)`. У функций, объявленных через API L1–L5, есть собственные методы для соответствующего уровня.
+
 ## Установить тот же модуль для worker
 
 Для работы в очереди перенесите функцию из блокнота в пакет и экспортируйте `application_plugin`.
@@ -114,19 +116,15 @@ my_simulator = "my_simulator:application_plugin"
 в секундах; при отсутствии сканов среднего нет. Он не заменяет фактическую
 экспозицию и научную чувствительность.
 
-Действие объявляет входы, `PARAMETERS_SCHEMA`, `RESULT_TYPES` и при необходимости
-`RESULT_FORMATS`. Регистрация через `ApplicationPlugin(tasks=(... ,))`
-включает его в общий каталог операций. Пользователь вызывает
-`planner.run_task(obj, task=...)`; отдельные HTTP-маршрут и сценарный исполнитель
-не нужны. Прямой `Super` также требует `OperationDescriptor` и собственного
-пространства имён. Один контракт проверяет Python, CLI, очередь и worker
-до вызова, а после вызова — тип и формат результата.
-
-Если обработчик один, его можно объявить функцией с декоратором
-[`project_task`](../external_modules/MSB.md).
-Класс `ProjectTask` позволяет дополнительно задать требования к запуску,
-проверки допуска и разные обработчики входов. В обоих случаях регистрация,
-права, журнал и повтор используют один `run_task`.
+Объявите функцию через [project_task](../external_modules/MSB.md).
+Передайте имя, классы входов и результатов, `parameters_schema` и при необходимости
+`result_formats`. Включите функцию в `ApplicationPlugin(tasks=(my_step,))`.
+Регистрация в каталоге, права, журнал и повтор используют общий
+`planner.run_task(obj, task='имя')`. Параметр `request_validator` задаёт правила
+допуска, `limits` закрепляет бюджет и требования к процессу.
+Для отдельного глагола MSB задайте `OperationDescriptor` в пространстве имён
+поставщика. Идентификатор схемы вычисляется по поставщику, имени действия
+и версии контракта.
 
 Встроенные глаголы с общим контекстом сгруппированы в классы
 `PlannerOperation`. Словарь `VERBS` сопоставляет имя глагола с описанием.
@@ -147,7 +145,7 @@ my_simulator = "my_simulator:application_plugin"
 Операция с `capabilities={'standalone_job': True}` требует отдельного задания
 и отклоняется проверкой вложенной PipelineDefinition.
 
-Для команд прибору и других внешних действий задайте `SIDE_EFFECT_CLASS = 'external'` в `ProjectTask` или `side_effect_class='external'` в дескрипторе. После прерывания выясните фактический исход. Worker не повторяет такую команду автоматически даже внутри схемы вычислений.
+Для команд прибору и других внешних действий задайте `side_effect_class='external'` в декораторе или дескрипторе. После прерывания выясните фактический исход. Worker не повторяет такую команду автоматически даже внутри схемы вычислений.
 
 ## Проверить свой пакет
 
@@ -174,13 +172,12 @@ my_simulator = "my_simulator:application_plugin"
 <!-- example: runnable explicit_plugin_pipeline -->
 ```python
 from planner import MissionPlanner
-from planner.domain import DataProduct, EngineProfile, MissionProject, PipelineDefinition
+from planner.domain import DataProduct, MissionProject, PipelineDefinition
 
 project = MissionProject(name='laboratory')
 project.add_item(DataProduct(name='input', format_id='measurements-1.0', data={'flux_jy': 7.}))
 planner = MissionPlanner(project, plugins=())
-workflow = PipelineDefinition(name='read-measurements', profile=EngineProfile(name='explicit'),
-    steps={'values': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
+workflow = PipelineDefinition(name='read-measurements', steps={'values': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}})
 result = planner.run_pipeline(workflow, bindings={'input': 'input'})
 assert result.data['status'] == 'COMPLETE'
 assert result.data['steps']['values']['output']['value'] == {'flux_jy': 7.}

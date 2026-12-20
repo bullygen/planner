@@ -118,7 +118,7 @@ def test_simulator_requirements_come_only_from_selected_train_profiles(tmp_path)
     def engine(kind, name):
         calls.append((kind, name))
         assert kind == 'twin' and name == 'laboratory_twin'
-        return NS(spec=NS(plugin_id=name, plugin_version='1.0.0', implementation_digest='b'*64, domains=['laboratory']))
+        return NS(spec=NS(name=name, plugin_version='1.0.0', implementation_digest='b'*64, domains=['laboratory']))
     planner = NS(artifact_store=store, project=store.create('profiles'), run_directory=tmp_path/'run', registry=NS(get=engine))
     reference = publish_json(planner, 'training-instance', {'intent': {'snapshot': {
         'domain': 'laboratory', 'profile': {'twin': 'laboratory_twin'}}}})
@@ -145,8 +145,8 @@ def test_promotion_is_explicit_immutable_and_requires_saved_evidence(registry_fi
         dataset_hash=entry.contract['training_dataset_id'], versions={'fixture': True})
     benchmark = save_benchmark(planner, evidence)
     planner.project.add_item(benchmark)
-    validated = planner.promote_model(entry, state='VALIDATED', benchmark=benchmark.name)
-    production = planner.promote_model(validated, state='PRODUCTION', benchmark=benchmark.name)
+    validated = planner.promote_model(entry, state='VALIDATED', benchmarks=[benchmark.name])
+    production = planner.promote_model(validated, state='PRODUCTION', benchmarks=[benchmark.name])
     retired = planner.promote_model(production, state='RETIRED')
     rejected = planner.promote_model(entry, state='REJECTED')
     assert entry.to_dict() == original and entry.state == 'EXPERIMENTAL'
@@ -157,7 +157,7 @@ def test_promotion_is_explicit_immutable_and_requires_saved_evidence(registry_fi
             planner.promote_model(terminal, state='EXPERIMENTAL')
     planner.project.get_item(benchmark.name).metrics['gates']['cost_improvement'] = False
     with pytest.raises(Exception, match='BENCHMARK_EVIDENCE_MISMATCH'):
-        planner.promote_model(entry, state='VALIDATED', benchmark=benchmark.name)
+        planner.promote_model(entry, state='VALIDATED', benchmarks=[benchmark.name])
 
 
 @pytest.mark.parametrize('modes', [[], ['teacher_assist'] * 3, ['teacher_assist', 'neural_guided_search', 'unknown_mode']])

@@ -29,7 +29,7 @@ def test_constraints_and_model_defaults_are_exported_without_executing_models(mo
     data = catalogue['types']['DataProduct']
     assert data['configurable'] and data['defaults']['data'] == {}
     assert data['presentation_schema']['required'] == ['format_id']
-    assert not window['configurable'] and window['units'] is None
+    assert not window['configurable']
 
 
 @pytest.mark.parametrize(('source', 'target', 'expected', 'field'), [

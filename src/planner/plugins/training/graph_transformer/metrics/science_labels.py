@@ -27,7 +27,7 @@ def metric_sources(value):
                 or any(not isinstance(item[key], str) or not item[key] for key in ('producer', 'quantity', 'fidelity'))
                 or item['label_kind'] not in KINDS
                 or not (item['unit'] is None or isinstance(item['unit'], str) and item['unit'])):
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Неверный источник научной метки', metric=name)
+            raise PlannerError('SCIENCE_LABEL_SOURCE_INVALID', 'Неверный источник научной метки', metric=name)
     return deepcopy(value)
 
 
@@ -48,30 +48,30 @@ def metadata(science, dataset):
         raise PlannerError('LABEL_SOURCE_MISSING', 'L4 требует паспорт training_labels')
     sources = metric_sources(value['metrics'])
     if set(sources) != set(science.metrics) or any(item['unit'] != science.metric_units.get(name) for name, item in sources.items()):
-        raise PlannerError('LABEL_SOURCE_INVALID', 'Паспорт L4 не соответствует метрикам или их единицам')
+        raise PlannerError('SCIENCE_LABEL_SOURCE_INVALID', 'Паспорт L4 не соответствует метрикам или их единицам')
     from planner.physics.units import metric_converter
     checked_units = set()
     for name, item in sources.items():
         number, unit = science.metrics[name], item['unit']
         if type(number) in (int, float) and (not math.isfinite(number) or unit is None):
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Научный скаляр требует конечного значения и единицы', metric=name)
+            raise PlannerError('SCIENCE_LABEL_VALUE_INVALID', 'Научный скаляр требует конечного значения и единицы', metric=name)
         if unit is not None and unit not in checked_units:
             try:
                 metric_converter(unit, unit, field=name)
             except PlannerError as error:
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Неизвестная единица научной метки', metric=name, unit=unit) from error
+                raise PlannerError('LABEL_UNIT_INVALID', 'Неизвестная единица научной метки', metric=name, unit=unit) from error
             checked_units.add(unit)
     from planner.plugins.twin.label_sources import field_value
     for group in ('information', 'quality'):
         if not isinstance(value[group], dict):
-            raise PlannerError('LABEL_SOURCE_INVALID', 'Группа L4 должна быть отображением', group=group)
+            raise PlannerError('SCIENCE_LABEL_SOURCE_INVALID', 'Группа L4 должна быть отображением', group=group)
         for name, item in value[group].items():
             if (not isinstance(name, str) or not name or not isinstance(item, dict)
                     or set(item) != {'path', 'label_kind'} or item['label_kind'] not in KINDS
                     or not isinstance(item['path'], list) or len(item['path']) < 2
                     or item['path'][0] not in ('metrics', 'inference')
                     or any(not (isinstance(key, str) and key or type(key) is int and key >= 0) for key in item['path'])):
-                raise PlannerError('LABEL_SOURCE_INVALID', 'Неверная ссылка поля L4', field=name)
+                raise PlannerError('SCIENCE_LABEL_SOURCE_INVALID', 'Неверная ссылка поля L4', field=name)
             field_value({'inference': science.inference, 'metrics': science.metrics}, item['path'])
     return sources
 

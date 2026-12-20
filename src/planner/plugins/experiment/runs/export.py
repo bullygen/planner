@@ -54,7 +54,7 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
     JSON and plotting source are always included for lineage and reconstruction.
     """
     directory = Path(directory)
-    formats = set(protocol["artifact_policy"]["formats"])
+    formats = set(protocol["formats"])
     schema = None
     if "parquet" in formats:
         try:
@@ -116,7 +116,7 @@ def export_saved(protocol, analysis, records, directory, *, check=lambda: None):
         if parquet is not None and batch:
             parquet.write_table(pa.Table.from_pylist(batch, schema=schema))
         output.write(b"\n]\n")
-    if record_hashes != analysis["record_hashes"]:
+    if record_hashes != [row["record_hash"] for row in analysis["run_sources"]]:
         raise PlannerError("EXPERIMENT_RESULT_CHANGED", "Набор записей не совпадает с сохранённым анализом")
     check()
     if "csv" in formats:

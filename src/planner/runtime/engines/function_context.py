@@ -89,7 +89,7 @@ class Context:
             names = {action.name for action in actions}
             actions += [action for action in self.fixed_actions if action.name not in names]
         selected = goals if goals is not None else self.source.goals
-        return ScheduleCandidate(name='module-' + self.engine.spec.plugin_id,
+        return ScheduleCandidate(name='module-' + self.engine.spec.name,
             snapshot=scene, goals=selected.clone(), actions=actions,
             blocks=[block.clone() for block in getattr(self.source, 'blocks', [])], **fields)
 
@@ -97,7 +97,7 @@ class Context:
                   final_state=None, feedback=None, fidelity='model', **fields):
         """Оформить ответ модели без ручного копирования snapshot и расчёта его идентичности."""
         fields = self._output_fields(fields)
-        return TwinRunResult(name='module-' + self.engine.spec.plugin_id, schedule=self.source.clone(),
+        return TwinRunResult(name='module-' + self.engine.spec.name, schedule=self.source.clone(),
             success=success, executed_actions=list(executed_actions), telemetry=list(telemetry),
             telemetry_units=telemetry_units or {}, final_state=final_state or {},
             feedback=feedback or DynamicConstraintFeedback(name='feedback'), fidelity=fidelity, **fields)
@@ -129,7 +129,7 @@ class Context:
         fields = self._output_fields(fields)
         fields['provenance']['measurement_hash'] = digest({'records': records, 'arrays': arrays})
         fields['provenance']['seed'] = self.seed
-        return SyntheticDataset(name='module-' + self.engine.spec.plugin_id,
+        return SyntheticDataset(name='module-' + self.engine.spec.name,
             snapshot=self.snapshot.clone(), schedule_hash=schedule_hash(self.source.schedule),
             records=records, arrays=arrays, fidelity=fidelity, **fields)
 
@@ -139,7 +139,7 @@ class Context:
         fields['provenance']['schedule_hash'] = self.source.schedule_hash
         if 'measurement_hash' in self.source.provenance:
             fields['provenance']['measurement_hash'] = self.source.provenance['measurement_hash']
-        return ScienceEvaluation(name='module-' + self.engine.spec.plugin_id, metrics=metrics,
+        return ScienceEvaluation(name='module-' + self.engine.spec.name, metrics=metrics,
             metric_units=units, inference=inference or {}, fidelity=fidelity, **fields)
 
     def _output_fields(self, fields):
@@ -315,7 +315,7 @@ class FunctionEngine:
             capabilities['data_schema'] = deepcopy(module.data_schema)
         if module.instrument_selection:
             capabilities['instrument_selection'] = True
-        self.spec = EngineSpec(name=module.name, plugin_id=module.name, kind=kind, plugin_version=module.version,
+        self.spec = EngineSpec(name=module.name, kind=kind, plugin_version=module.version,
             domains=list(module.domains), implementation_digest=digest(module.implementation()), capabilities=capabilities)
 
     def bind_run_control(self, control):

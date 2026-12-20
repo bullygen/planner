@@ -17,9 +17,9 @@ from planner.storage.local_project_store import digest
 def science_check(science, source_ref, *, evaluation_status=None):
     """Preserve an estimator's explicit outcome separately from process success.
 
-Legacy estimators without an outcome field retain their rank/fidelity contract.
-A declared but unrecognized outcome cannot certify a scientific result.
-"""
+    Unrecognized outcomes cannot certify a scientific result. An estimator may
+    instead expose identifiability and the fidelity of the actual observation.
+    """
     if science is None or science.fidelity == 'proxy':
         return {'status': 'UNKNOWN', 'source_ref': source_ref, 'reason': 'scientific_model_unavailable_or_proxy'}
     declared = science.inference.get('status')
@@ -41,9 +41,7 @@ class IntentEvaluationFamily:
 
     def validate(self, protocol):
         definition = protocol.to_dict()
-        if definition['resume_policy'] != 'restart_case':
-            raise PlannerError('EXPERIMENT_RESUME_UNSUPPORTED', 'Intent evaluation повторяет незавершённую ячейку из исходного snapshot')
-        for case in definition['inputs']['cases']:
+        for case in definition['cases']:
             if set(case['snapshot']) != {'intent'}:
                 raise PlannerError('EXPERIMENT_CASE_INVALID', 'Для intent_evaluation нужен snapshot с полным intent')
             intent = ExperimentIntent.from_dict(case['snapshot']['intent'])
@@ -56,7 +54,7 @@ class IntentEvaluationFamily:
                     or type(config['repair_limit']) is not int or not 0 <= config['repair_limit'] <= 100
                     or not isinstance(config.get('gds', {}), dict) or 'seed' in config.get('gds', {})):
                 raise PlannerError('EXPERIMENT_METHOD_INVALID', 'Метод требует scheduler, repair_limit и необязательные gds options')
-        if any(not metric.metric_id.startswith(('science:', 'twin:', 'objective:', 'compute:')) for metric in protocol.metrics):
+        if any(not metric["metric_id"].startswith(('science:', 'twin:', 'objective:', 'compute:')) for metric in definition['metrics']):
             raise PlannerError('EXPERIMENT_METRIC_INVALID', 'Укажите источник метрики: science:, twin:, objective: или compute:')
 
     def run_case(self, planner, protocol, case, method, seed):
@@ -103,23 +101,24 @@ class IntentEvaluationFamily:
             checks['dynamics'] = {'status': 'UNKNOWN', 'source_ref': reference,
                                   'reason': 'execution_failed_or_unavailable; inspect_original_violations'}
         science = evaluation.science
+        definition = protocol.to_dict()
         science_requested = (bool(intent.snapshot.profile.observation or intent.snapshot.profile.science)
-            or science is not None or 'science' in protocol.to_dict()['fidelity_policy']['required_checks']
-            or any(metric.metric_id.startswith('science:') or metric.scope == 'science_evaluated' or metric.kind == 'science'
-                   for metric in protocol.metrics))
+            or science is not None or 'science' in definition['required_checks']
+            or any(metric["metric_id"].startswith('science:') or metric["scope"] == 'science_evaluated' or metric["kind"] == 'science'
+                   for metric in definition['metrics']))
         if science_requested:
             checks['science'] = science_check(science, reference)
         if science is not None and science.fidelity not in ('proxy', 'workflow_placeholder'):
             scopes.append('science_evaluated')
         metrics = {}
-        for metric in protocol.metrics:
-            prefix, key = metric.metric_id.split(':', 1)
+        for metric in definition['metrics']:
+            prefix, key = metric["metric_id"].split(':', 1)
             source = science if prefix == 'science' else execution if prefix == 'twin' else evaluation
             if prefix == 'compute':
                 continue
             values = evaluation.objectives if prefix == 'objective' else source.metrics if source is not None else {}
             units = evaluation.objective_units if prefix == 'objective' else source.metric_units if source is not None else {}
-            metrics[metric.metric_id] = {'value': values.get(key), 'unit': units.get(key), 'source_ref': reference,
+            metrics[metric["metric_id"]] = {'value': values.get(key), 'unit': units.get(key), 'source_ref': reference,
                 'identifiable': science.metrics.get('identifiable') if science is not None else None}
         outcomes = [checks[key]['status'] for key in ('structural', 'dynamics')]
         if science_requested:

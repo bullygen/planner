@@ -1,5 +1,7 @@
 # Текущая цель APS
 
+[Упрощение контрактов и проверок](tasks/2026-12-20-simplify/task.md) · [Исследование](tasks/2026-12-20-simplify/research.md) · [План](tasks/2026-12-20-simplify/plan.md) · [Журнал](tasks/2026-12-20-simplify/log.md) · [Измерения](tasks/2026-12-20-simplify/goal-sloc.md)
+
 [Пересмотр классов, полей и тестов](tasks/2026-12-20-reduction-review/task.md) · [Исследование](tasks/2026-12-20-reduction-review/research.md) · [План](tasks/2026-12-20-reduction-review/plan.md) · [Измерения](tasks/2026-12-20-reduction-review/goal-sloc.md) · [Ход проверки](tasks/2026-12-20-reduction-review/log.md)
 
 [Контракты и повторяющийся код L1–L5](tasks/2026-12-20-contracts/task.md) · [Измерения](tasks/2026-12-20-contracts/goal-sloc.md) · [Проверка](tasks/2026-12-20-contracts/log.md)

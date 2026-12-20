@@ -1,4 +1,5 @@
 """Read measured computational costs for any experiment, without prescribing its report."""
+from planner.domain import PlanEvaluation
 from copy import deepcopy
 
 from planner.ports.schema import finite_number
@@ -29,7 +30,7 @@ def validate_measurement(measurement, evaluation):
             raise PlannerError('REPORT_MEASUREMENT_INVALID', 'Нужен поддерживаемый неотрицательный счётчик')
 
 
-@project_task('evaluation_measurements', ('planevaluation',), (dict,), read_only=True,
+@project_task('evaluation_measurements', (PlanEvaluation,), (dict,), read_only=True,
     parameters_schema=object_schema({key: {'type': ['string', 'null'], 'minLength': 1}
         for key in ('run_name', 'measurement_id')}, error_code='1018_REPORT_ARGUMENT_INVALID'),
     result_schema=object_schema({'measurement': {'type': ['object', 'null']}, 'source': {'type': 'object'}},

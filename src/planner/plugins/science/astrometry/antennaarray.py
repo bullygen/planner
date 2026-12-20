@@ -34,12 +34,13 @@ from planner.physics.statistics.linear_gaussian import whitened_gaussian_estimat
 from planner.physics.statistics.statistics import covariance_matrix
 from planner.physics.statistics.statistics import gaussian_sample
 from planner.plugins.science.astrometry.ariadna_eop import AriadnaEopProgram
+from planner.plugins.science.astrometry.ariadna_inputs import require_ariadna
 from planner.plugins.science.antenna.antenna_masks import failed_scan_mask
 from planner.plugins.science.antenna.antenna_metrics import eop_information_curve
 from planner.plugins.science.antenna.antenna_metrics import eop_rank_cutoff
-from planner.plugins.science.antenna.antenna_metrics import observation_speed
+from planner.plugins.science.antenna.antenna_metrics import scan_speed
 from planner.plugins.science.antenna.antenna_metrics import observation_target
-from planner.plugins.science.antenna.antenna_progress import observation_progress
+from planner.plugins.science.antenna.antenna_progress import planned_scans, scan_activity, scan_progress
 from planner.plugins.science.antenna.antenna_quality import METRIC_UNITS as QUALITY_UNITS
 from planner.plugins.science.antenna.antenna_quality import antenna_quality
 from planner.plugins.science.antenna.antenna_quality import coverage_configuration
@@ -67,8 +68,7 @@ class EopObservationEngine:
 
     def exposure_actions(self, schedule):
         """ПВЗ: длительности сетевых science_scan, без slew/idle/settle."""
-        from planner.plugins.twin.antenna.tracking.execution import completed_history_actions
-        return [a.name for a in [*completed_history_actions(schedule.snapshot), *schedule.actions] if a.kind == "science_scan"]
+        return [a.name for a in planned_scans(schedule)]
 
     @measured_engine_method('l4_synthetic_runs')
     def generate(self, execution, seed=42):
@@ -76,12 +76,10 @@ class EopObservationEngine:
         snapshot = execution.schedule.snapshot
         config = snapshot.config
         science_config = config.get('science', {})
-        if (not isinstance(science_config, dict) or not isinstance(science_config.get('delay_model'), dict) or
-                science_config['delay_model'].get('engine') != 'ariadna'):
-            raise PlannerError('DELAY_MODEL_REQUIRED', 'Для научных задержек требуется полная внешняя ARIADNA')
+        require_ariadna(science_config.get('delay_model') if isinstance(science_config, dict) else None)
         if 'forward_model' in science_config:
             raise PlannerError('DELAY_MODEL_CONFIG_INVALID', 'Модель выбирается через science.delay_model')
-        observation_target(config)  # Ошибку единицы обнаруживаем до выделения covariance.
+        target = observation_target(config)
         coverage_configuration(config)
         from planner.physics.astrometry.geometry import source_coordinates
         for source in config["sources"]:
@@ -99,10 +97,10 @@ class EopObservationEngine:
         if np.any(physical_truth[3:] != 0):
             raise PlannerError('DELAY_MODEL_PARAMETER_UNSUPPORTED', 'Python API ARIADNA не задаёт произвольные clock/ZWD truth offsets')
         from planner.plugins.science.antenna.antenna_memory import require_eop_memory
-        exposure_ids = set(self.exposure_actions(execution.schedule))
+        planned = planned_scans(execution.schedule)
         failure_mask = failed_scan_mask(execution.schedule)
-        usable_exposure_ids = exposure_ids - failure_mask.keys()
-        scans = [a for a in execution.executed_actions if a.name in usable_exposure_ids]
+        usable = {a.name for a in planned} - failure_mask.keys()
+        scans = [a for a in execution.executed_actions if a.name in usable]
         failures = [{'scan_id': a.name, 'goal_id': a.goal_id, 'reason': failure_mask[a.name]}
                     for a in execution.executed_actions if a.name in failure_mask]
         participating = {key: 0 for key in station_ids}
@@ -153,16 +151,17 @@ class EopObservationEngine:
                 rows.append(row * scales)
         count = len(rows)
         quality = antenna_quality(execution, records)
-        progress = observation_progress(execution, records)
+        activity = scan_activity(execution, records)
+        summary = dict(antenna_quality=quality, observation_progress=scan_progress(snapshot, planned, **activity),
+                       speed_metrics=scan_speed(snapshot.horizon_s, target, planned, **activity))
         provenance = {'seed': seed, 'engine': self.spec.clone(), 'memory_estimate': memory,
                       'model_scope': observation_model_scope(model), 'observation_failures': failures,
                       'delay_model_calls': native_program.provenance if native_program else [],
                       'executed_cfx': native_program.cfx if native_program else None}
+        common = dict(name=f"data-{execution.name}", snapshot=snapshot, schedule_hash=schedule_hash(execution.schedule),
+                      records=records, fidelity="synthetic_ariadna_vlbi", provenance=provenance)
         if not count:
-            return SyntheticDataset(name=f"data-{execution.name}", snapshot=snapshot, schedule_hash=schedule_hash(execution.schedule),
-                                    arrays={"empty": True, "speed_metrics": observation_speed(execution, records),
-                                            "antenna_quality": quality, "observation_progress": progress}, records=[],
-                                    fidelity='synthetic_ariadna_vlbi', provenance=provenance)
+            return SyntheticDataset(**common, arrays={"empty": True, **summary})
         sigma = config["science"]["delay_sigma_ps"] * 1e-12
         if sigma <= 0:
             raise PlannerError("SCIENCE_PARAMETERS_INVALID", "Нужен положительный delay_sigma_ps")
@@ -203,16 +202,10 @@ class EopObservationEngine:
             record['expected_delay_s'] = record["reference_delay_s"] + float(expected[index])
             record['linearization_remainder_s'] = float(expected[index] - linearized[index])
             record["partials"] = dict(zip(names[:3], (design[index] / scales)[:3].tolist()))
-        return SyntheticDataset(name=f"data-{execution.name}", snapshot=snapshot,
-                                schedule_hash=schedule_hash(execution.schedule), records=records,
-                                arrays={"design": design.tolist(), "covariance": covariance.tolist(),
-                                        "residual": residual.tolist(), "truth_scaled": truth.tolist(),
-                                        'expected_residual_s': expected.tolist(), 'forward_model': model,
-                                        'linearization_remainder_s': (expected - linearized).tolist(),
-                                        "parameter_names": names, "parameter_scales": scales.tolist(),
-                                        "noise_components": components, "speed_metrics": observation_speed(execution, records),
-                                        "antenna_quality": quality, "observation_progress": progress},
-                                fidelity="synthetic_ariadna_vlbi", provenance=provenance)
+        return SyntheticDataset(**common, arrays={**summary, "design": design.tolist(), "covariance": covariance.tolist(),
+            "residual": residual.tolist(), "truth_scaled": truth.tolist(), 'expected_residual_s': expected.tolist(),
+            'forward_model': model, 'linearization_remainder_s': (expected - linearized).tolist(),
+            "parameter_names": names, "parameter_scales": scales.tolist(), "noise_components": components})
 
 
 class FisherScienceEngine:

@@ -47,7 +47,6 @@ def _execute_job(store, jobs, job, directory, cleanup):
     require_executor(request, 'connected')
     from aps_app.jobs.execution.publication import (
         reconcile_completion,
-        request_identity,
         require_retry_safe,
     )
     if reconcile_completion(store, jobs, job, request=request):
@@ -107,7 +106,7 @@ def _execute_job(store, jobs, job, directory, cleanup):
         return
     manifest = RunManifest(name=job_id, project_fingerprint=job["fingerprint"],
                            snapshot_hash=digest(subject.to_dict()),
-                           provenance={'execution_kind': kind, 'job_request': request_identity(request),
+                           provenance={'execution_kind': kind, 'request_sha256': digest(request),
                                        'fencing_token': job.get('fencing_token', 0),
                                        **({'resource_allocation': job['resource_allocation']} if job.get('resource_allocation') else {}),
                                        'executor': executor, **({'environment': fixed_environment} if fixed_environment else {}),

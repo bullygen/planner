@@ -39,10 +39,10 @@ def block_start_domains(intent, variables):
         if spec.get('kind') != 'block_start':
             continue
         if set(spec) - {'kind', 'placement_id', 'bounds', 'type'} or spec.get('type', 'float') != 'float':
-            raise PlannerError('DECISION_INVALID', 'block_start: placement_id, bounds в секундах; сетка применяется автоматически')
+            raise PlannerError('BLOCK_VARIABLE_INVALID', 'block_start: placement_id, bounds в секундах; сетка применяется автоматически')
         key = spec.get('placement_id')
         if not isinstance(key, str) or key in selected:
-            raise PlannerError('DECISION_INVALID', 'Для размещения нужна одна block_start variable')
+            raise PlannerError('BLOCK_VARIABLE_INVALID', 'Для размещения нужна одна block_start variable')
         placement, actions = rigid_placement(intent, key)
         if any(a.start_s < intent.snapshot.config.get('past_until_s', 0.) for a in actions):
             raise PlannerError('LOCKED_PLAN', 'Уже начавшийся блок нельзя включать в поиск сдвига')
@@ -58,7 +58,7 @@ def block_start_domains(intent, variables):
         first = int(((Decimal(str(lower))-dp)/dq).to_integral_value(rounding=ROUND_CEILING))
         last = int(((Decimal(str(upper))-dp)/dq).to_integral_value(rounding=ROUND_FLOOR))
         if first > last:
-            raise PlannerError('DECISION_INVALID', 'bounds не содержат ни одного начала блока на сетке')
+            raise PlannerError('BLOCK_START_GRID_EMPTY', 'bounds не содержат ни одного начала блока на сетке')
         domains[index] = (phase, first, last)
         selected.add(key)
         members.update(placement.goal_map.values())
@@ -73,7 +73,7 @@ def quantized_start(value, domain, quantum_s):
     """Ближайшая разрешённая точка временной сетки внутри объявленных bounds."""
     phase, first, last = domain
     if not math.isfinite(value):
-        raise PlannerError('DECISION_INVALID', 'Старт блока должен быть конечным')
+        raise PlannerError('BLOCK_STARTS_INVALID', 'Старт блока должен быть конечным')
     index = min(last, max(first, round((value-phase)/quantum_s)))
     return float(Decimal(str(phase)) + index * Decimal(str(quantum_s)))
 
@@ -86,7 +86,7 @@ def prepare_block_starts(intent):
     """
     requests = intent.decisions.get('block_starts_s', {})
     if not isinstance(requests, dict):
-        raise PlannerError('DECISION_INVALID', 'В block_starts_s укажите начало в секундах для каждого ID размещения')
+        raise PlannerError('BLOCK_STARTS_INVALID', 'В block_starts_s укажите начало в секундах для каждого ID размещения')
     if not requests:
         return intent
     prepared = []
@@ -94,7 +94,7 @@ def prepare_block_starts(intent):
     unchanged = True
     for key, start in requests.items():
         if not isinstance(key, str) or type(start) not in (int, float) or not math.isfinite(start):
-            raise PlannerError('DECISION_INVALID', 'Нужны ID размещения и конечный старт в секундах')
+            raise PlannerError('BLOCK_STARTS_INVALID', 'Нужны ID размещения и конечный старт в секундах')
         placement, actions = rigid_placement(intent, key)
         for action in actions:
             value = (action.start_s + start - placement.start_s) / intent.snapshot.time_quantum_s

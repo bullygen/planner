@@ -70,7 +70,8 @@ def test_invalid_conditions_are_rejected_before_any_model_is_run(case):
         value["constraints"][0]["expression"]["source"] = 'True or parameters["missing"] > 0'
     else:
         value["constraints"][0]["expression"]["source"] = "start >"
-    with pytest.raises(PlannerError):
+    code = '0226_CONSTRAINT_INVALID|1419_SYSTEM_PREDICATE_SCOPE|0433_EXPRESSION_INVALID|1376_SYSTEM_CONSTRAINT_CONTEXT'
+    with pytest.raises(PlannerError, match=code):
         system_product("invalid", value)
 
 

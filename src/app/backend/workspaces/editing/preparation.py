@@ -67,7 +67,7 @@ class PreparedInputs(GeneratorControls):
         from aps_app.projects.code.preparation.parameters import parse, patch
         from planner.program_source import resolve_parameter_target
         if type(auto_names) is not bool or not isinstance(values, dict) or not values or not isinstance(object_name, str) or not isinstance(base_revision, str):
-            raise PlannerError('INPUT_INVALID', 'Нужны объект, ревизия и значения объявленных параметров')
+            raise PlannerError('PREPARATION_ARGUMENTS', 'Нужны объект, ревизия и значения объявленных параметров')
         payload = {'kind': 'source_parameters', 'version': version, 'base_revision': base_revision, 'object_name': object_name, 'values': values, **({'auto_names': True} if auto_names else {})}
 
         def prepare(connection, row):
@@ -224,7 +224,7 @@ class PreparedInputs(GeneratorControls):
     def preparation_preview(self, project, actor, workspace, *, version, base_revision, job_id, output_name,
                             request_key, source_guard):
         if any(not isinstance(value, str) or not value for value in (base_revision, job_id, output_name)):
-            raise PlannerError('INPUT_INVALID', 'Нужны base_revision, job_id и output_name')
+            raise PlannerError('PREPARATION_OUTPUT', 'Нужны base_revision, job_id и output_name')
         payload = {'kind': 'prepared_preview', 'version': version, 'base_revision': base_revision,
                    'job_id': job_id, 'output_name': output_name}
         # Read the verified immutable result outside the write transaction.

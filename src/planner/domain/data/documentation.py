@@ -1,6 +1,7 @@
 """Один источник описаний полей для pdoc и соседней справки в JSON редакторе."""
 
 import ast
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,9 +9,10 @@ from pathlib import Path
 @lru_cache(maxsize=1)
 def model_field_descriptions():
     """Стандартные attribute docstrings читаются как данные, без import/exec из проекта."""
-    from planner.domain import DOMAIN_TYPES, models, data, mission, simulation
+    from planner.domain import DOMAIN_TYPES
     local = {}
-    nodes = [node for module in (models, data, mission, simulation) for node in ast.parse(Path(module.__file__).read_text()).body]
+    paths = {Path(sys.modules[cls.__module__].__file__) for cls in DOMAIN_TYPES}
+    nodes = (node for path in paths for node in ast.parse(path.read_text()).body)
     for node in nodes:
         if not isinstance(node, ast.ClassDef):
             continue

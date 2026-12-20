@@ -13,16 +13,17 @@ from planner.errors import PlannerError
 from planner.plugins.training.core.storage import publish_json, read_json
 from planner.plugins.training.graph_transformer.inference.outer_observations import read_archive, validate_vector
 from planner.plugins.training.graph_transformer.inference.request_contract import (
-    model_entry, request_intent, validate_message,
+    model_entry, validate_message,
 )
 from planner.storage.local_project_store import digest
 
 
-def infer_outer_request(planner, request, *, expected_intent=None):
+def propose_outer_request(planner, intent, request):
     """Полный JSON запрос; история, квоты и контракт проверяются до весов/teacher."""
     validate_message(request, 'outer-planner-inference-1.0')
     source = request['instance']
-    intent = request_intent(source['intent'], source['goal_order'], expected_intent)
+    if source['goal_order'] != list(intent.goals.get_all()):
+        raise PlannerError('INFERENCE_REQUEST_INVALID', 'Порядок целей не соответствует задаче L1')
     variables, limits, configuration = source['variables'], source['budgets'], source['configuration']
     population, count = request['population'], request['n_proposals']
     if (len(population) > limits['max_candidates'] or len(request['pareto_archive']) > limits['max_archive_points']
@@ -45,7 +46,7 @@ def infer_outer_request(planner, request, *, expected_intent=None):
         raise PlannerError('OBJECTIVE_INVALID', 'Нужна хотя бы одна явная цель L1')
     for spec in variables:
         if spec['kind'] in ('preferred_start', 'duration') and not intent.goals.has_item(spec.get('goal_id')):
-            raise PlannerError('DECISION_INVALID', 'Переменная должна ссылаться на существующую цель')
+            raise PlannerError('DECISION_GOAL_INVALID', 'Переменная должна ссылаться на существующую цель')
     for row in chain(population, request['pareto_archive']):
         validate_vector(row['decision_vector'], variables)
     if len({tuple(row['decision_vector']) for row in population}) != len(population):
@@ -92,24 +93,20 @@ def infer_outer_request(planner, request, *, expected_intent=None):
             'predicted_structural_feasibility': None if prediction is None else prediction.get('p_structural_feasible'),
             'predicted_simulation_success': None if prediction is None else prediction.get('p_simulation_success'),
             'structural_feasible': row.get('structural_feasible'), 'final_validation_required': True})
-    response = {'schema_version': 'outer-planner-inference-response-1.0', 'request_sha256': digest(request),
+    identity = {'intent_sha256': digest(intent.to_dict()), 'request': request}
+    response = {'schema_version': 'outer-planner-inference-response-1.0', 'request_sha256': digest(identity),
         'model_id': request['model_id'], 'model_weights_sha256': entry.contract.get('weights_sha256'),
         'role': 'value_ranking', 'proposals': proposals, 'objective_units': units, 'observed_archive': origins,
         'search_statistics': details, 'fallback': {'used': reason is not None, 'reason': reason},
         'predictions_are_physical_labels': False, 'final_validation_required': True}
-    return validate_message(response, 'outer-planner-inference-response-1.0')
-
-
-def propose_outer_request(planner, request, *, expected_intent=None):
-    """Тот же MSB propose сохраняет DataProduct со ссылками, не копии тяжёлых inputs."""
-    response = infer_outer_request(planner, request, expected_intent=expected_intent)
+    validate_message(response, 'outer-planner-inference-response-1.0')
     refs = {'request': publish_json(planner, 'outer-inference-request', request),
             'response': publish_json(planner, 'outer-inference-response', response)}
     # Вложенные archive CAS должны сохраняться при export/import проекта.
     refs.update({f'archive-{index}': ArtifactRef.from_dict(row['evaluation_ref'])
                  for index, row in enumerate(request['pareto_archive'])})
     return DataProduct(name='outer-proposals', format_id=response['schema_version'],
-        data={'request_sha256': response['request_sha256'], 'proposal_count': len(response['proposals']),
+        data={'request_sha256': response['request_sha256'], 'intent_sha256': identity['intent_sha256'], 'proposal_count': len(response['proposals']),
               'final_validation_required': True}, artifacts=refs)
 
 
@@ -119,7 +116,8 @@ def outer_response(planner, product):
         raise PlannerError('INFERENCE_REQUEST_INVALID', 'Нужен результат публичного L1 propose')
     response = validate_message(read_json(planner, product.artifacts['response']), product.format_id)
     request = validate_message(read_json(planner, product.artifacts['request']), 'outer-planner-inference-1.0')
-    if (response['request_sha256'] != digest(request) or response['request_sha256'] != product.data['request_sha256']
+    if (response['request_sha256'] != digest({'intent_sha256': product.data.get('intent_sha256'), 'request': request})
+            or response['request_sha256'] != product.data['request_sha256']
             or len(response['proposals']) != product.data['proposal_count']):
         raise PlannerError('INFERENCE_REQUEST_INVALID', 'Сохранённый ответ относится к другому запросу')
     return response

@@ -99,7 +99,7 @@ def test_concurrency_conflict(tmp_path):
 @pytest.mark.parametrize("path", ["../outside", "/etc/passwd", "x/../../bad", "x\\bad", ""])
 def test_path_guard(tmp_path, path):
     """Недопустимые пользовательские пути не читают host filesystem."""
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='0870_PATH_UNSAFE'):
         safe_path(tmp_path, path)
 
 
@@ -150,6 +150,10 @@ def test_artifact_bundle_trash_and_reopen(tmp_path):
     with pytest.raises(PlannerError, match="ARTIFACT_CORRUPTED"):
         store.clone("copied", "retry", initial_project=copy, references=[ref])
     assert not store.project_path("retry").exists()
+    (store.project_path("copied") / ref.relative_path).unlink()
+    for read in (store.artifact_path, store.read_artifact):
+        with pytest.raises(PlannerError, match="0085_ARTIFACT_CORRUPTED"):
+            read("copied", ref)
     assert store.read_artifact("demo", ref) == b"large-data"
 
 

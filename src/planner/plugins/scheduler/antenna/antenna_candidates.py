@@ -122,17 +122,17 @@ def candidate_intent(template, catalogue, requests, *, proposal=None):
 def apply_candidate_choice(intent, spec, value):
     """L1 меняет источник/состав сети; GDS и L3 заново проверяют кинематику и число станций."""
     if intent.snapshot.domain != "antennaarray" or spec.get("type") != "int":
-        raise PlannerError("DECISION_INVALID", "source/station choice требует антенный вариант и type=int")
+        raise PlannerError("ANTENNA_CHOICE_INVALID", "source/station choice требует антенный вариант и type=int")
     choices = spec.get("choices")
     if not isinstance(choices, list) or type(value) is not int or not 0 <= value < len(choices):
-        raise PlannerError("DECISION_INVALID", "Значение отсутствует в choices")
+        raise PlannerError("DECISION_CHOICE_OUTSIDE", "Значение отсутствует в choices")
     goal = intent.goals.get(spec["goal_id"])
     if goal.kind != "science_scan":
-        raise PlannerError("DECISION_INVALID", "Выбор источника/станций применим к science_scan")
+        raise PlannerError("ANTENNA_CHOICE_INVALID", "Выбор источника/станций применим к science_scan")
     choice = choices[value]
     if spec["kind"] == "source_choice":
         if choice not in {s["source_id"] for s in intent.snapshot.config["sources"]}:
-            raise PlannerError("DECISION_INVALID", "Источник choices отсутствует в каталоге")
+            raise PlannerError("SOURCE_CHOICE_INVALID", "Источник choices отсутствует в каталоге")
         goal.target_id = choice
     else:
         config = intent.snapshot.config
@@ -140,5 +140,5 @@ def apply_candidate_choice(intent, spec, value):
         if (not isinstance(choice, list) or any(not isinstance(s, str) for s in choice)
                 or len(set(choice)) != len(choice) or len(choice) < minimum
                 or set(choice) - {s["station_id"] for s in config["stations"]}):
-            raise PlannerError("DECISION_INVALID", "В choices нужны уникальные существующие станции и достаточное их число")
+            raise PlannerError("STATION_CHOICE_INVALID", "В choices нужны уникальные существующие станции и достаточное их число")
         goal.resources = list(choice)

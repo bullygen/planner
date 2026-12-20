@@ -21,10 +21,10 @@ def test_plugin_provider_reaches_native_solver_and_counters(biases, expected_sta
         value = problem()
         install_network_weights(value, lambda domains, state: weights(biases), version='literal-v1')
         audit = ProblemAudit()
-        compiled = audit.compile(value)
+        audit.compile(value)
         options = gds.SolverOptions()
         options.iterations, options.restarts, options.repair_steps = 1, 1, 1
-        result = audit.solve('solve_gds', gds.solve_gds, compiled, options)
+        result = audit.search('solve_gds', options)
     assert result.feasible and result.placements[0].start == expected_start
     assert counts.result()['network_weight_provider_calls'] == counts.result()['network_weight_updates'] == 2
     assert counts.result()['complete']
@@ -37,13 +37,21 @@ def test_provider_exception_records_attempt_and_measured_partial_native_cost():
             raise RuntimeError('literal provider failed')
         install_network_weights(value, fail, version='literal-v1')
         audit = ProblemAudit()
+        audit.compile(value)
         with pytest.raises(RuntimeError, match='literal provider failed'):
-            audit.solve('solve_gds', gds.solve_gds, audit.compile(value), gds.SolverOptions())
+            audit.search('solve_gds', gds.SolverOptions())
     report = counts.result()
     assert report['network_weight_provider_calls'] == 1
     assert report['native_solver_failures'] == 1 and report['native_counts_complete']
     assert report['actual_restarts'] == 0 and report['network_starts'] == 1
     assert report['last_native_failure']['status'] == 'partial' and not report['complete']
+
+
+@pytest.mark.parametrize("option", ["_callback_report", "_execution_order"])
+def test_compile_rejects_internal_search_options(option):
+    scheduler = GdsScheduler(physical_checks=False)
+    with pytest.raises(TypeError, match=option):
+        scheduler.compile(intent(), **{option: {}})
 
 
 def test_scheduler_extension_gets_exact_local_time_contract(monkeypatch):
@@ -72,6 +80,12 @@ def test_scheduler_extension_gets_exact_local_time_contract(monkeypatch):
 def test_invalid_configuration_rejected(provider, version):
     with pytest.raises(PlannerError, match='NETWORK_WEIGHT_PROVIDER_INVALID'):
         install_network_weights(problem(), provider, version=version)
+
+
+def test_missing_schedule_validator_is_detected_before_problem_construction(monkeypatch):
+    monkeypatch.setattr(gds, 'Problem', SimpleNamespace())
+    with pytest.raises(PlannerError, match='ENGINE_CAPABILITY_REQUIRED'):
+        GdsScheduler()
 
 
 def test_missing_native_capability_is_rejected_before_scheduling(monkeypatch):

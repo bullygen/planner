@@ -37,7 +37,7 @@ def run_experiment(planner, project, run, *, benchmark=None):
     if benchmark is not None:
         pipeline['comparison'] = {'operation': 'benchmark', 'obj': '@training',
                                   'dataset': '@dataset', 'configuration': benchmark}
-        pipeline['registry'] = {'operation': 'register_model', 'obj': '@training', 'benchmark': '@comparison'}
+        pipeline['registry'] = {'operation': 'register_model', 'obj': '@training', 'benchmarks': ['@comparison']}
     from planner.storage.local_project_store import atomic_json
     atomic_json(run / 'pipeline.json', pipeline)
     result = planner.pipeline(json.loads((run / 'pipeline.json').read_text()), raise_on_error=False)

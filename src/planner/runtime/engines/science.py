@@ -77,7 +77,7 @@ def run_science(engine, method, source, *args, caller=None, **options):
         if capabilities.get('instrument_selection') is True and (
                 'instrument_selection' in source.provenance or capabilities.get('standalone_observation') is not True):
             from planner.domain.simulation.science import checked_instrument_selection
-            checked_instrument_selection(source, engine_id=engine.spec.plugin_id)
+            checked_instrument_selection(source, engine_id=engine.spec.name)
     else:
         _validate_schema(schema, source)
     supplied = source.clone()

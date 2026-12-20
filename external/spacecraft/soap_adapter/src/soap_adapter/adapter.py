@@ -31,7 +31,7 @@ class SoapAdapter:
         """Backend создаётся только при обращении к модулю, без установки или сети."""
         if self._simulator is None:
             from soap_adapter.simulator import SoapSimulator
-            self._simulator = SoapSimulator(root=self._root, data_root=self._data_root, auto_update=False)
+            self._simulator = SoapSimulator(root=self._root, data_root=self._data_root)
         return self._simulator
 
     def status(self):
@@ -69,13 +69,8 @@ class SoapAdapter:
         return install_from_checkout(source=source, runtime=runtime, data_root=data_root, configuration=configuration,
             source_lock=source_lock, assets_lock=assets_lock, rebuild=rebuild, prepare_only=prepare_only)
 
-    def ensure_ready(self, *, force_check=False):
-        return self.simulator.ensure_ready(force_check=force_check)
-
-    @staticmethod
-    def relocate(*, old_root, runtime, data_root):
-        from soap_adapter.relocation import relocate_installation
-        return relocate_installation(old_root=old_root, runtime=runtime, data_root=data_root)
+    def ensure_ready(self):
+        return self.simulator.ensure_ready()
 
     def capabilities(self):
         """Только фактические batch возможности; status не запускает физический rollout."""
@@ -115,6 +110,8 @@ class SoapAdapter:
                     raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'actions должен быть списком команд SOAP')
                 try:
                     actions = [SoapAction(**value) for value in values]
+                except SoapAdapterError:
+                    raise
                 except (TypeError, ValueError, KeyError) as error:
                     raise SoapAdapterError('1204_SIMULATOR_OPTIONS_INVALID', 'Некорректная команда SOAP') from error
                 result = self.simulator.run_sequence(request.payload, actions, timeout_seconds=timeout, cancelled=cancelled)

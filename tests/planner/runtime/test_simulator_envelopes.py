@@ -7,7 +7,6 @@ import pytest
 
 from planner.domain import MissionProject, SimulatorRequestEnvelope, SimulatorResultEnvelope
 from planner.domain.simulation import native_result_view, simulator_request
-from planner.ports.simulator import SimulatorRequest, SimulationResult, SimulationStatus
 from planner.storage.local_project_store import ProjectStore
 
 
@@ -20,7 +19,6 @@ def test_native_request_roundtrips_through_msb_without_a_simulator(tmp_path):
     raw = request()
     value = SimulatorRequestEnvelope.from_native(raw)
     assert isinstance(value, SimulatorRequestEnvelope) and value.native_dict() == raw
-    assert SimulatorRequest.from_envelope(value).to_dict() == raw
     store = ProjectStore(tmp_path)
     project = store.create('portable')
     project.add_item(value)
@@ -39,26 +37,27 @@ def test_native_result_preserves_status_and_missing_measurements():
     assert value.duration_seconds is None and value.final_state['value'] is None
     restored = SimulatorResultEnvelope.from_dict(json.loads(json.dumps(value.to_dict())))
     assert restored.to_dict() == value.to_dict()
-    assert SimulationResult.from_envelope(restored).status == SimulationStatus.UNKNOWN
+    assert 'ok' not in restored.to_dict() and restored.native_dict()['ok'] is False
+    assert restored.status == 'UNKNOWN'
     measured = raw | {'duration_seconds': 0.0}
     assert SimulatorResultEnvelope.from_native(measured, simulator='laboratory').duration_seconds == 0.0
     # Existing values are preserved rather than guessed to mean something else.
-    assert SimulationResult(ok=False, status=SimulationStatus.FAILED, run_id='new').duration_seconds is None
+    assert SimulatorResultEnvelope.from_native(raw | {'status': 'FAILED'}, simulator='laboratory').duration_seconds is None
 
 
 def test_result_artifact_is_resolved_from_a_portable_reference(tmp_path):
     store = ProjectStore(tmp_path)
     project = store.create('results')
     reference = store.put_artifact(project.name, b'literal output\n', role='trace', media_type='text/plain')
-    native = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal',
+    native = dict(ok=True, status='SUCCESS', run_id='literal',
                               artifacts={'trace': '/previous-machine/trace'}, duration_seconds=.25)
-    result = native.to_envelope(simulator='laboratory', artifact_refs={'trace': reference}, state_units={'elapsed': 's'})
+    result = SimulatorResultEnvelope.from_native(native, simulator='laboratory', artifact_refs={'trace': reference}, state_units={'elapsed': 's'})
     project.add_item(result)
     store.save(project.name, project)
     restored = store.open(project.name).get_item(result.name)
-    adapted = SimulationResult.from_envelope(restored, store=store, project_id=project.name)
-    assert adapted.duration_seconds == .25 and adapted.status == SimulationStatus.SUCCESS
-    assert adapted.artifacts['trace'] == str(store.artifact_path(project.name, reference))
+    adapted = restored.native_dict(store=store, project_id=project.name)
+    assert adapted['duration_seconds'] == .25 and adapted['status'] == 'SUCCESS'
+    assert adapted['artifacts']['trace'] == str(store.artifact_path(project.name, reference))
     assert native_result_view(restored)['artifacts']['trace'] == '/previous-machine/trace'
     assert restored.state_units == {'elapsed': 's'}
 
@@ -69,8 +68,10 @@ def test_result_artifact_is_resolved_from_a_portable_reference(tmp_path):
 def test_request_rejects_incompatible_or_damaged_native_data(field, value):
     from planner.errors import PlannerError
     raw = request() | {field: value}
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError) as failure:
         SimulatorRequestEnvelope.from_native(raw)
+    assert failure.value.code == ('1200_SIMULATOR_CONTRACT_UNSUPPORTED' if field == 'contract_version'
+                                  else '1206_SIMULATOR_REQUEST_INVALID')
 
 
 @pytest.mark.parametrize('field,value', [('unexpected', True), ('contract_version', '2.0'),
@@ -79,8 +80,32 @@ def test_canonical_request_rejects_unknown_controls(field, value):
     from planner.errors import PlannerError
     raw = SimulatorRequestEnvelope.from_native(request()).to_dict()
     raw[field] = value
-    with pytest.raises(PlannerError):
+    with pytest.raises(PlannerError, match='1206_SIMULATOR_REQUEST_INVALID'):
         simulator_request(raw)
+
+
+def test_job_artifacts_exclude_opaque_simulator_fields():
+    from planner.domain.jobs import artifact_references
+    from planner.errors import PlannerError
+    from planner.storage.local_project_store import artifact_reference
+
+    ref = artifact_reference('a' * 64, 7)
+    foreign = {'record': {'type': 'ArtifactRef', 'name': 'remote', 'license': 'independent'}}
+    data = [SimulatorRequestEnvelope.from_native(request() | {'payload': foreign, 'options': foreign},
+                                                artifacts={'input': ref}),
+            SimulatorResultEnvelope.from_native({'ok': True, 'status': 'SUCCESS', 'run_id': 'local',
+                                                 'final_state': foreign}, simulator='lab', artifact_refs={'file': ref})]
+    saved = [json.loads(json.dumps(value.to_dict())) for value in data]
+    assert [r.to_dict() for r in artifact_references(saved)] == [ref.to_dict()]
+    assert saved[0]['payload'] == saved[0]['options'] == saved[1]['final_state'] == foreign
+    saved[1]['artifact_refs']['file']['sha256'] = 'wrong'
+    with pytest.raises(PlannerError, match='0087_ARTIFACT_PATH_INVALID'):
+        artifact_references(saved)
+
+
+def test_job_help_explains_retry_policy():
+    from planner.domain.data.documentation import model_field_descriptions
+    assert 'повторять' in model_field_descriptions()['JobEnvelope']['retry_policy']
 
 
 def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_path):
@@ -96,7 +121,7 @@ def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_pa
                'after': {'executable_sha256': 'a' * 64}, 'inputs_unchanged': True}
     (directory / 'provenance.json').write_text(json.dumps(receipt))
     (directory / 'trace.txt').write_text('literal trace\n')
-    result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='fixture', artifacts={
+    result = SimulatorResultEnvelope(name='fixture', simulator='soap', status='SUCCESS', run_id='fixture', native_artifacts={
         'run_directory': str(directory), 'provenance': str(directory / 'provenance.json'), 'trace': str(directory / 'trace.txt')})
     envelope = SoapAdapter().capture_result(result, store=store, project_id=project.name)
     assert set(envelope.artifact_refs) == {'provenance', 'trace'}
@@ -115,7 +140,7 @@ def test_capture_preserves_portable_files_after_native_history_is_removed(tmp_pa
 def test_result_types_are_restored_inside_an_existing_project():
     project = MissionProject(name='nested')
     from planner.domain import DataProduct
-    result = SimulationResult(ok=False, status=SimulationStatus.CANCELLED, run_id='cancelled').to_envelope(simulator='laboratory')
+    result = SimulatorResultEnvelope.from_native(dict(ok=False, status='CANCELLED', run_id='cancelled'), simulator='laboratory')
     product = DataProduct(name='wrapper', format_id='literal-1.0', provenance={'simulator_result': result})
     project.add_item(product)
     restored = MissionProject.from_dict(deepcopy(project.to_dict()))
@@ -155,7 +180,7 @@ def test_project_restoration_imports_no_physical_engine(tmp_path):
     store = ProjectStore(tmp_path / 'data')
     project = store.create('without-models')
     project.add_item(SimulatorRequestEnvelope.from_native(request()))
-    project.add_item(SimulationResult(ok=False, status=SimulationStatus.UNKNOWN, run_id='unknown').to_envelope(simulator='laboratory'))
+    project.add_item(SimulatorResultEnvelope.from_native(dict(ok=False, status='UNKNOWN', run_id='unknown'), simulator='laboratory'))
     from planner.plugins.parameters import ParameterRecord, ParameterRegistry, registry_product
     record = ParameterRecord(parameter_id='unknown_time', label='Неизвестное время', quantity='time', unit='s',
         value=None, parameter_bounds=None, source_kind='unknown', calibration_status='not_available', coverage=('laboratory',),
@@ -189,4 +214,4 @@ def test_saved_evidence_requires_the_msb_envelope():
     with pytest.raises(PlannerError, match='SIMULATOR_RESULT_INVALID'):
         native_result_view({'ok': True, 'status': 'SUCCESS', 'run_id': 'raw'})
     with pytest.raises(PlannerError, match='SIMULATOR_REQUEST_INVALID'):
-        SimulatorRequest.from_envelope(request())
+        simulator_request(request())

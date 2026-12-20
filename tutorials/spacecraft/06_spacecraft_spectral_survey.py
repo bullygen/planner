@@ -129,7 +129,7 @@ class NativeSurveyRecorder:
         except FileExistsError:
             if not link.is_symlink() or link.resolve() != inputs:
                 raise PlannerError("EXAMPLE_SOAP_CACHE", "Представление таблиц в каталоге кэша SOAP изменилось")
-        self.simulator = CachedSoapSimulator(SoapSimulator(data_root=native, auto_update=False), cache_directory)
+        self.simulator = CachedSoapSimulator(SoapSimulator(data_root=native), cache_directory)
         self.twin, self.probes, self.progress_path = (SoapTwin(self.simulator), [], progress_path)
 
     def simulate_nominal(self, schedule, seed=42):

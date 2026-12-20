@@ -111,7 +111,7 @@ def registry_manifest(active, *, data_root=None, planner=None, include_project_i
                 options['include_project_inputs'] = False
             inputs[plugin.name] = callback(data_root=data_root, **options)
     providers = {plugin.name: {'version': plugin.version, 'requires_core': plugin.requires_core,
-        'tasks': {task.TASK: implementation_manifest(task) for task in plugin.tasks},
+        'tasks': {task.name: implementation_manifest(task) for task in plugin.tasks},
         'operations': {descriptor.id: implementation_manifest(implementation)
                        for implementation, descriptor in plugin.operations}}
         for plugin in plugins}

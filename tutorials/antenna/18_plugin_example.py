@@ -5,6 +5,7 @@
 Импорт и фабрики создают только определения; run_example выполняет настоящий
 короткий расчёт GDS и антенного исполнителя без научной генерации.
 """
+from planner.domain import ScheduleCandidate
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ from planner import MissionPlanner
 from planner.domain import DataProduct, MissionProject
 from planner.domain.plans import require_checked
 from planner.errors import PlannerError
-from planner.integration import ProjectTask, object_schema
+from planner.integration import project_task, object_schema
 from planner.plugins.scheduler.planning_metrics import schedule_metrics
 
 METRIC = 'example_mean_scan_duration_s'
@@ -38,27 +39,22 @@ def mean_scan_duration(schedule):
     return {METRIC: (total / count if count else None, 's')}
 
 
-class SummarizePlannedScans(ProjectTask):
+@project_task('example_planned_antenna_scans', (ScheduleCandidate,), (DataProduct,),
+    parameters_schema=object_schema(error_code='1818_TASK_ARGUMENTS_INVALID'),
+    result_formats=('example-antenna-summary-1.0',))
+def SummarizePlannedScans(task, obj, attributes):
     """Сохранить длительности выбранных антенных сканов проверенного расписания."""
-
-    TASK = 'example_planned_antenna_scans'
-    PARAMETERS_SCHEMA = object_schema(error_code='1818_TASK_ARGUMENTS_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = ('example-antenna-summary-1.0',)
-
-    def run_schedulecandidate(self, obj, attributes):
-        """Вернуть DataProduct со средним, количеством и единицами; без L3/L4."""
-        require_checked(obj)
-        values = mean_scan_duration(obj)
-        if not values:
-            raise PlannerError('EXAMPLE_ARGUMENTS_INVALID', 'Выберите антенное расписание и задайте planning_metrics.action_kinds', field='planning_metrics.action_kinds')
-        metrics = schedule_metrics(obj)
-        return self.keep(DataProduct(name='planned-scans', format_id='example-antenna-summary-1.0',
-            data={'mean_duration_s': values[METRIC][0],
-                  'scheduled_scans': metrics['scheduled_actions'][0],
-                  'units': {'mean_duration_s': 's', 'scheduled_scans': '1'}},
-            provenance={'schedule_name': obj.name, 'schedule_hash': obj.checked_hash,
-                        'scope': 'planned actions; no scientific measurement'}))
+    require_checked(obj)
+    values = mean_scan_duration(obj)
+    if not values:
+        raise PlannerError('PLANNING_METRICS_INVALID', 'Выберите антенное расписание и задайте planning_metrics.action_kinds', field='planning_metrics.action_kinds')
+    metrics = schedule_metrics(obj)
+    return task.keep(DataProduct(name='planned-scans', format_id='example-antenna-summary-1.0',
+        data={'mean_duration_s': values[METRIC][0],
+              'scheduled_scans': metrics['scheduled_actions'][0],
+              'units': {'mean_duration_s': 's', 'scheduled_scans': '1'}},
+        provenance={'schedule_name': obj.name, 'schedule_hash': obj.checked_hash,
+                    'scope': 'planned actions; no scientific measurement'}))
 
 
 def example_intent(*, seed=42, scan_count=1):
@@ -88,7 +84,7 @@ def run_example():
     evaluation = planner.evaluate(intent)
     if not evaluation.feasible:
         raise PlannerError('EXAMPLE_INFEASIBLE', 'Учебное расписание не подтверждено')
-    report = planner.run_task(evaluation.schedule, task=SummarizePlannedScans.TASK)
+    report = planner.run_task(evaluation.schedule, task=SummarizePlannedScans.name)
     return evaluation, report, planner
 
 

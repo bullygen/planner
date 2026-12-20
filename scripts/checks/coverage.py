@@ -14,6 +14,14 @@ def identity(node):
             parts[-1] + (separator + parameters if separator else ''))
 
 
+def collection(path):
+    nodes = [line.strip() for line in path.read_text().splitlines() if line.startswith('tests/') and '::' in line]
+    unique = {identity(node): node for node in nodes}
+    if not nodes or len(unique) != len(nodes):
+        raise ValueError('2646_CHECK_COLLECTION_INVALID: Collection must contain distinct node IDs')
+    return unique
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--collection', type=Path, required=True)
@@ -21,10 +29,8 @@ def main():
     parser.add_argument('--rerun', type=Path, action='append', default=[])
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    nodes = [line.strip() for line in args.collection.read_text().splitlines()
-             if line.startswith('tests/') and '::' in line]
-    expected = {identity(node): node for node in nodes}
-    assert nodes and len(expected) == len(nodes), 'Collection must contain distinct node IDs'
+    expected = collection(args.collection)
+    nodes = expected.values()
     observations, outside = {}, []
     inputs = [*sorted(args.batches.glob('batch-*.xml')), *args.rerun]
     for path in inputs:

@@ -7,7 +7,7 @@ import pytest
 from planner.domain import Action, EnsembleResult, ScienceEvaluation
 from planner.errors import PlannerError
 from planner.plugins.science.astrometry.antennaarray import FisherScienceEngine
-from planner.plugins.science.antenna.antenna_metrics import eop_information_curve
+from planner.plugins.science.antenna.antenna_metrics import eop_information_curve, observation_speed
 from planner.plugins.science.antenna.antenna_progress import observation_progress
 from tests.fixtures.antenna import linear_data, progress_fixture, error_summary
 
@@ -81,14 +81,20 @@ def test_weighted_ecdf_uses_identifiable_probability_mass_and_combines_ties():
     assert report['parameters']['ut1_s']['unit']=='s'
 
 
-def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity():
+@pytest.mark.parametrize("gap", [0., .125])
+def test_time_union_avoids_station_multiplicity_and_preserves_idle_identity(gap):
     snapshot=linear_data().snapshot;snapshot.horizon_s=20.
     actions=[Action(name=str(i),goal_id=str(i),target_id='s',kind='science_scan',resources=['A','B','C'],
-                    start_s=5.+i,duration_s=5.) for i in range(2)]
+                    start_s=5.+gap+i,duration_s=5.) for i in range(2)]
     execution=NS(schedule=NS(snapshot=snapshot,actions=actions),executed_actions=actions,
                  telemetry=[{'action_id':'0','slew_start_s':0.,'slew_duration_s':5.},
                             {'action_id':'0','slew_start_s':0.,'slew_duration_s':3.}])
-    progress=observation_progress(execution,[{'scan_id':'0'}]*3)
+    records = [{'scan_id': '0'}] * 3
+    progress = observation_progress(execution, records)
+    speed = observation_speed(execution, records)
+    assert speed['science_duty_cycle'] == 5 / 20
+    assert speed['idle_fraction'] == pytest.approx(9 / 20)
+    assert speed['mean_slew_time_s'] == 5.
     assert progress['network_time'][-1]=={'time_s':20.,'busy_s':11.,'idle_s':9.,'science_s':5.}
     for row in progress['network_time']:assert row['busy_s']+row['idle_s']==row['time_s']
 

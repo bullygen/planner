@@ -127,9 +127,6 @@ class OperationDescriptor:
     publication_types: tuple[type, ...] = ()
     """Additional intermediate MSB results explicitly published by a composite action."""
     contract_version: str = '1.0'
-    schema_id: str = ''
-    operation: str = ''
-    task: str | None = None
     side_effect_class: str = 'publish'
     execution_kind: str = 'worker'
     resource_requirements: dict = field(default_factory=dict)
@@ -156,8 +153,6 @@ class OperationDescriptor:
                        any(not isinstance(item, type) for item in types)
                        for types in (self.input_types, self.result_types))):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужен полный контракт операции')
-        if self.task is not None and (not isinstance(self.task, str) or not self.task):
-            raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужно имя установленного шага')
         if (not isinstance(self.publication_types, tuple) or
                 any(not isinstance(item, type) for item in self.publication_types)):
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Нужны типы промежуточных результатов')
@@ -208,10 +203,14 @@ class OperationDescriptor:
                 check_schema(schema)
         except SchemaError as error:
             raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Некорректная JSON Schema') from error
-        object.__setattr__(self, 'operation', self.operation or ('run_task' if self.task is not None else self.id))
-        if self.task is not None and self.operation != 'run_task':
-            raise PlannerError('OPERATION_DESCRIPTOR_INVALID', 'Шаг расчёта использует маршрут run_task')
-        object.__setattr__(self, 'schema_id', self.schema_id or f'{self.provider_id}/{self.id}/{self.contract_version}')
+
+    @property
+    def operation(self):
+        return 'run_task' if self.role == 'task' else self.id
+
+    @property
+    def schema_id(self):
+        return f'{self.provider_id}/{self.id}/{self.contract_version}'
 
     def parameters_for(self, subject):
         """Select declared overload metadata with the same inheritance order as Python."""
@@ -253,7 +252,7 @@ class OperationDescriptor:
         if not isinstance(attributes, dict):
             raise PlannerError('OPERATION_PARAMETERS_INVALID', 'Параметры должны быть JSON-объектом')
         schema = self.parameters_for(subject)
-        normalized = _defaults(attributes, schema, task=self.task is not None)
+        normalized = _defaults(attributes, schema, task=self.role == 'task')
         checked = dict(normalized)
         for name, accepts in self.runtime_parameters.items():
             if name in checked and accepts(checked[name]):
@@ -303,8 +302,9 @@ class OperationDescriptor:
         return deepcopy({name: getattr(self, name) for name in (
             'id', 'provider_id', 'provider_version', 'role', 'parameters_schema', 'result_schema',
             'parameter_variants', 'input_formats', 'input_format_variants', 'result_formats', 'contract_version', 'schema_id',
-            'operation', 'task', 'side_effect_class', 'execution_kind', 'resource_requirements',
+            'operation', 'side_effect_class', 'execution_kind', 'resource_requirements',
             'permissions', 'interfaces', 'capabilities', 'description')} | {
+                'task': self.id if self.role == 'task' else None,
                 'input_types': [item.__name__ for item in self.input_types],
                 'result_types': [item.__name__ for item in self.result_types],
                 'publication_types': [item.__name__ for item in self.publication_types],

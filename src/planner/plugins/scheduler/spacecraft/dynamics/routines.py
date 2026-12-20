@@ -20,9 +20,9 @@ class SoapActionRoutine:
 
     def compile(self, definition, parameters, snapshot, *, engines, **arguments):
         """Новая процедура использует явное отображение на доступную native команду."""
-        if engines.resolve("twin", snapshot).spec.plugin_id != "soap" or definition.simulator_action not in {"stop", "scan", "slew", "dump"}:
+        if engines.resolve("twin", snapshot).spec.name != "soap" or definition.simulator_action not in {"stop", "scan", "slew", "dump"}:
             raise PlannerError("ROUTINE_ADAPTER_MISMATCH", "soap_action требует twin soap и поддерживаемую native команду")
-        if definition.science_hook is not None and definition.science_hook != engines.resolve("observation", snapshot).spec.plugin_id:
+        if definition.science_hook is not None and definition.science_hook != engines.resolve("observation", snapshot).spec.name:
             raise PlannerError("ROUTINE_SCIENCE_MISMATCH", "science_hook должен соответствовать выбранному observation engine")
         goal = build_goal(definition, parameters, snapshot, **arguments,
             state_sources=("soap_telemetry", "soap_ephemeris", "spacecraft_resources"), model_refs={

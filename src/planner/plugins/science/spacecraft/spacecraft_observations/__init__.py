@@ -4,6 +4,7 @@
 не меняет исходную цель и не вводит специальную сущность MSB.
 """
 
+from planner.domain import ExperimentIntent, PlanEvaluation, ScheduleCandidate, TwinRunResult
 from copy import deepcopy
 
 from planner.domain.plans import require_checked, schedule_hash
@@ -62,7 +63,9 @@ def observation_context(entity):
     repaired = checked and repair.get('result_schedule_hash') == fingerprint and repair.get('operation') == 'repair'
     science = getattr(entity, 'science', None)
     metrics = science.metrics if science is not None and science.provenance.get('schedule_hash') == fingerprint else {}
-    return {'schedule': schedule, 'scene': scene, 'goals': goals,
+    predicate_context = scene.config.get('observation_predicate_context', {})
+    deferred = {r['name'] for r in predicate_context.get('constraints', [])} - {r.get('name') for r in scene.config.get('constraints', [])}
+    return {'schedule': schedule, 'scene': scene, 'goals': goals, 'deferred': deferred,
         'checked': checked, 'check_error': check_error, 'repaired': repaired, 'twin': twin,
         'science_status': metrics.get('observation_status', {}),
         'science_completion': metrics.get('observation_completion', {}),
@@ -126,9 +129,7 @@ def observation_record(goal, context):
     memory.setdefault('storage_policy', None)
     memory.setdefault('estimated_bytes', None)
     predicates = predicate_groups(parameters.get('predicates', {}))
-    predicate_context = context['scene'].config.get('observation_predicate_context', {})
-    deferred = {rule['name'] for rule in predicate_context.get('constraints', [])} - {
-        rule.get('name') for rule in context['scene'].config.get('constraints', [])}
+    deferred = context['deferred']
     return {'id': goal.name, 'target_id': goal.target_id, 'obs_type': {'name': goal.kind, 'status': status},
         'checks': evidence, 'coords': {'ra': source.get('ra_rad'), 'dec': source.get('dec_rad'), 'frame': source.get('frame'),
             'scan': {'flag': goal.kind in {'scan_bkna', 'scan_spacecraft'}, 'kwargs': kwargs}},
@@ -163,7 +164,7 @@ def observations_report(entity, *, offset=0, limit=100):
 
 
 @project_task('spacecraft_observations',
-    ('experimentintent', 'schedulecandidate', 'twinrunresult', 'planevaluation'), (dict,), read_only=True,
+    (ExperimentIntent, ScheduleCandidate, TwinRunResult, PlanEvaluation), (dict,), read_only=True,
     parameters_schema=object_schema({key: {'anyOf': [{'type': 'integer'}, {'type': 'string', 'pattern': '^[+-]?[0-9]+$'}]}
                                  for key in ('offset', 'limit')}, error_code='0760_OBSERVATION_PAGE_INVALID'))
 def SpacecraftObservations(context, obj, attributes):

@@ -18,7 +18,7 @@ from planner.errors import PlannerError
 from planner.plugins.training.graph_transformer.environment import runtime
 from planner.plugins.training.graph_transformer.environment.teachers import PreparedTeacher
 from planner.plugins.training.graph_transformer.inference import engine as inference
-from tests.fixtures.dataset import LaboratoryDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def runtime_fixture(input_factory, monkeypatch):
     data = NS(planner=planner, intent=intent, record=record, events=[], bindings=[], repair_success=True)
     class Solver:
         def __init__(self, twin=None):
-            self.spec = EngineSpec(name='laboratory-baseline', kind='scheduler', plugin_id='laboratory-baseline',
+            self.spec = EngineSpec(name='laboratory-baseline', kind='scheduler',
                 plugin_version='1.0', implementation_digest='a' * 64, domains=['laboratory'])
             self.twin = twin
 
@@ -54,7 +54,7 @@ def runtime_fixture(input_factory, monkeypatch):
             result.checked_hash = schedule_hash(result) if data.repair_success else None
             return result
 
-    class Domain(LaboratoryDomain):
+    class Domain(FixtureTrainingDomain):
         def runtime_scheduler(self, context, snapshot, *, twin=None):
             assert snapshot.domain == 'laboratory'
             data.bindings.append(twin)
@@ -93,7 +93,7 @@ def test_unknown_instrument_uses_declared_structural_teacher_and_runtime_repair(
     assert result.name == 'ready-44' and result.status == 'FEASIBLE'
     assert data.events == [('plan', 42), ('teacher', 43, 1, False), ('plan', 43), ('teacher', 44, 2, False), ('plan', 44), ('repair', 'ready-44')]
     assert result.diagnostics['learned_teacher']['generator_id'] == 'REFERENCE_SOLVER'
-    assert result.diagnostics['learned_teacher']['engine']['plugin_id'] == 'laboratory-baseline'
+    assert result.diagnostics['learned_teacher']['engine']['name'] == 'laboratory-baseline'
     assert result.diagnostics['learned']['final_validation_required'] is True
     assert data.intent.to_dict() == original
 
@@ -122,7 +122,7 @@ def test_l1_screening_uses_adapter_teacher_and_preserves_true_evaluator(runtime_
         assert all(row['teacher']['generator_id'] == 'REFERENCE_SOLVER' for row in details['screening'])
         return {'front': []}
     monkeypatch.setattr(learned, 'OuterOptimizer', lambda **kwargs: NS(optimize=optimize))
-    result = learned.LearnedOuterOptimizer(data.planner).optimize(data.intent, [], evaluator, tmp_path, bundle=data.bundle)
+    result = learned.LearnedOuterOptimizer(data.planner.engine_context).optimize(data.intent, [], evaluator, tmp_path, bundle=data.bundle)
     assert result == {'front': [], 'learned_fallback': None}
     assert data.events == [('teacher', 42, 0, False), ('plan', 42), ('teacher', 43, 0, False), ('plan', 43)]
 
@@ -131,9 +131,9 @@ def test_msb_propose_and_learned_check_repair_need_no_builtin_instrument_or_oper
     from planner.plugins.outer.optimization.learned import LearnedOuterOptimizer
     from planner.plugins.scheduler.optimization.learned import LearnedScheduler
     data = runtime_fixture
-    engine = LearnedScheduler(data.planner)
+    engine = LearnedScheduler(data.planner.engine_context)
     data.planner.registry.register(engine)
-    assert engine.spec.domains == LearnedOuterOptimizer(data.planner).spec.domains == ['laboratory']
+    assert engine.spec.domains == LearnedOuterOptimizer(data.planner.engine_context).spec.domains == ['laboratory']
     monkeypatch.setattr(inference, 'decode_proposals', lambda *args: ([{'actions': []}], {}))
     result = data.planner.propose(data.intent, model_entry=data.entry.name, configuration={'mode': 'neural_proposal_gds_repair'})
     assert result.status == 'FEASIBLE' and data.events == [('repair', 'neural-proposal')]
@@ -156,7 +156,7 @@ def test_invalid_baseline_is_rejected_before_plan(runtime_fixture, damage):
         elif damage == 'wrong_snapshot': engine.spec.domains = ['another']
         elif damage == 'missing_repair': engine.repair = None
         else:
-            engine = LearnedScheduler(data.planner)
+            engine = LearnedScheduler(data.planner.engine_context)
             if damage == 'wrapped_learned':
                 engine = NS(spec=engine.spec, plan=engine.plan, check=engine.check, repair=engine.repair)
         data.adapter.runtime_scheduler = lambda *args, **kwargs: engine
@@ -198,7 +198,7 @@ def test_l1_benchmark_child_preserves_plugins_and_binds_counted_twin(runtime_fix
     data.planner.registry.engines['outer', 'nsga'] = optimizer
     result = run_method(data.planner, data.entry, data.bundle, data.intent, [], configuration(), tmp_path / 'method', 'classical')
     assert result['full_native_calls'] == result['twin_calls'] == 1
-    assert result['baseline_engine']['plugin_id'] == 'laboratory-baseline'
+    assert result['baseline_engine']['name'] == 'laboratory-baseline'
     assert data.intent.to_dict() == original
     assert all(name != 'soap' for kind, name in data.planner.registry.engines)
 
@@ -242,7 +242,7 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     monkeypatch.setattr(benchmark, 'evaluate_plan', evaluate)
     result = data.planner.benchmark(data.entry, dataset=dataset.name, configuration=config)
     assert len(result.records) == 3 and len(evaluations) == 6
-    assert all(row[method]['baseline_engine']['plugin_id'] == 'laboratory-baseline'
+    assert all(row[method]['baseline_engine']['name'] == 'laboratory-baseline'
         and row[method]['full_native_calls'] == row[method]['twin_calls'] == 1
         for row in result.records for method in ('gds', 'learned'))
     # Previous comparison uses its own previously approved search configuration.
@@ -250,6 +250,6 @@ def test_l2_benchmark_and_previous_use_same_custom_baseline_and_counting_twin(ru
     record = deepcopy(result.records[0])
     report = run_previous(data.planner, data.entry, dataset, [record], config, data.planner.run_directory / 'previous')
     assert report['status'] == 'evaluated'
-    assert record['previous']['baseline_engine']['plugin_id'] == 'laboratory-baseline'
+    assert record['previous']['baseline_engine']['name'] == 'laboratory-baseline'
     assert record['previous']['full_native_calls'] == record['previous']['twin_calls'] == 1
     assert all(name != 'soap' for kind, name in data.planner.registry.engines)

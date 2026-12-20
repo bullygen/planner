@@ -119,8 +119,6 @@ def prepare_files(store, project_id, destination, refs):
     for name, raw in refs.items():
         _table_name(name)
         ref = ArtifactRef.from_dict(raw)
-        if ref.relative_path != f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}':
-            raise PlannerError('SOAP_INPUT_INVALID', 'Нужна ссылка на объект CAS')
         # A private native input view. The CAS stays in the owning project.
         source = store.artifact_path(project_id, ref)
         _private_copy(source, destination/name)

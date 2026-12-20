@@ -32,7 +32,7 @@ from planner.plugins.training.graph_transformer.data.batches.production import (
     select_simulation_batch,
     solve_teacher,
 )
-from tests.fixtures.dataset import LaboratoryDomain
+from tests.fixtures.dataset import FixtureTrainingDomain
 from tests.planner.training.graph_transformer.environment.test_training_teacher_contract import ReadyTeacher
 
 
@@ -128,7 +128,7 @@ def ready_evaluation(input_factory, monkeypatch, request):
         assert kwargs['artifact_store'] is planner.artifact_store
         for item in (ReadyTwin(), ReadyObserver(), ReadyScience()): registry.register(item)
     planner.registry.plugins = (replace(planner.registry.plugins[0], register_engines=engines,
-        training_domains={'laboratory': LaboratoryDomain()}),)
+        training_domains={'laboratory': FixtureTrainingDomain()}),)
     planner.registry.engines['scheduler', 'fixture-scheduler'] = ReadyTeacher(planner.registry.get('scheduler', 'fixture-scheduler').spec)
     monkeypatch.setattr(evaluation, 'software_manifest', lambda **kwargs: {'fixture_version': data.version})
     from planner.plugins.training.graph_transformer.data.batches import production as dataset
@@ -216,7 +216,8 @@ def test_invalid_saved_execution_is_rejected_before_l4(ready_evaluation, damage)
     elif damage == 'telemetry':
         from planner.storage.local_project_store import safe_path
         saved = read_json(data.planner, row['execution_ref'])
-        path = safe_path(data.planner.artifact_store.project_path(data.planner.project.name), saved['payload_refs']['telemetry']['relative_path'])
+        from planner.domain import ArtifactRef
+        path = safe_path(data.planner.artifact_store.project_path(data.planner.project.name), ArtifactRef.from_dict(saved['payload_refs']['telemetry']).relative_path)
         path.write_text('broken')
     else:
         label = read_json(data.planner, row['evaluation_ref'])
@@ -253,12 +254,12 @@ def test_index_identity_is_checked_before_l3_even_with_cached_result(ready_evalu
 
 def test_structural_rejection_does_not_call_l3_or_l4(ready_evaluation, monkeypatch):
     data = ready_evaluation
-    original = LaboratoryDomain.check_plan
+    original = FixtureTrainingDomain.check_plan
     def reject(self, planner, schedule):
         result = original(self, planner, schedule)
         result.status = 'INFEASIBLE'
         return result
-    monkeypatch.setattr(LaboratoryDomain, 'check_plan', reject)
+    monkeypatch.setattr(FixtureTrainingDomain, 'check_plan', reject)
     simulated = evaluation.simulate_batch(data.planner, data.selected)
     result = evaluation.run_science_batch(data.planner, simulated)
     assert not data.calls
@@ -328,7 +329,7 @@ def test_spacecraft_preflight_is_owned_by_adapter_and_cached_without_running_nat
         SpacecraftTrainingDomain,
     )
     from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from planner.ports.simulator import SimulationResult, SimulationStatus
+    from soap_adapter.contracts import SimulationResult, SimulationStatus
     adapter, validations, calls = SpacecraftTrainingDomain(), evaluation.ValidationCache(), []
     def validate(payload, *, native, cancelled=None):
         assert cancelled is callback
@@ -407,7 +408,7 @@ def test_rollout_passport_keeps_actual_hashes_and_called_engines(ready_evaluatio
         assert provenance['training_adapter']['implementation']['files']['module']
         for kind, record in provenance['runtime_engines'].items():
             assert record['call_status'] == 'returned'
-            assert record['passport']['spec']['plugin_id'] == 'fixture-' + kind
+            assert record['passport']['spec']['name'] == 'fixture-' + kind
             assert record['passport']['spec']['plugin_version'] == '1.0'
             assert record['passport']['inputs'] == {'asset': 'first'}
             assert record['passport']['model_inputs'] == {'input': 'first', 'domain': 'laboratory'}
@@ -453,7 +454,7 @@ def test_soap_preflight_cache_distinguishes_twin_passports():
         SpacecraftTrainingDomain,
     )
     from planner.plugins.twin.spacecraft.soap_adapter import SoapAdapter
-    from planner.ports.simulator import SimulationResult, SimulationStatus
+    from soap_adapter.contracts import SimulationResult, SimulationStatus
     adapter, validations, calls = SpacecraftTrainingDomain(), evaluation.ValidationCache(), []
     def validate(payload, *, native, cancelled=None):
         calls.append(1)
@@ -479,7 +480,7 @@ def test_failed_nominal_l3_invokes_native_retention_hook(ready_evaluation, monke
     data.fail = 'twin'
     def retain(self, planner, twin, label):
         label['provenance']['native_failure_fixture'] = 'retained'
-    monkeypatch.setattr(LaboratoryDomain, 'retain_rollout_failure', retain, raising=False)
+    monkeypatch.setattr(FixtureTrainingDomain, 'retain_rollout_failure', retain, raising=False)
     result = evaluation.simulate_batch(data.planner, data.selected)
     for row in rows(data, result):
         label = read_json(data.planner, row['evaluation_ref'])

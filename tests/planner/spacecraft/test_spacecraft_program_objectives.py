@@ -62,12 +62,22 @@ def test_different_or_incomplete_command_cannot_complete_locked_goal(field, valu
     assert commands(twin)['metrics']['missed_locked_goals'] == 2
 
 
+def test_one_missing_command_keeps_the_whole_goal_incomplete():
+    twin = marked()
+    extra = twin.schedule.actions[0].clone()
+    extra.name = 'other-command'
+    twin.schedule.actions.insert(0, extra)
+    assert commands(twin)['metrics']['missed_locked_goals'] == 2
+
+
 def test_duplicate_execution_rejected_and_empty_categories_have_zero_misses():
     twin = execution()
     assert commands(twin)['metrics'] == dict.fromkeys(('missed_locked_goals','missed_critical_goals','missed_locked_critical_goals'), 0)
-    twin.executed_actions.append(twin.executed_actions[0].clone())
-    with pytest.raises(PlannerError, match='EXECUTION_DATA_INVALID'):
-        commands(twin)
+    for actions in (twin.schedule.actions, twin.executed_actions):
+        actions.append(actions[0].clone())
+        with pytest.raises(PlannerError, match='EXECUTION_DATA_INVALID'):
+            commands(twin)
+        actions.pop()
 
 
 def test_high_priority_is_explicit_full_denominator_and_mandatory_union_reaches_l1_and_msb():
@@ -145,7 +155,7 @@ def test_visibility_generate_saves_missing_requested_program_without_allocating_
     def empty_geometry(execution, model, *, artifact_store, project_id):
         assert artifact_store is None and project_id is None
         return [], [], {'delay_model_provenance': None}
-    monkeypatch.setattr(svlbi, 'observation_geometry', empty_geometry)
+    monkeypatch.setattr(svlbi, '_sample_geometry', empty_geometry)
     for action in twin.schedule.actions: action.parameters['bands'] = ['test']
     data = VisibilityObservationEngine().generate(twin)
     if outside_model:
@@ -177,7 +187,7 @@ def test_visibility_completion_intersects_bands_and_does_not_multiply_baselines(
     def fixed_geometry(execution, model, *, artifact_store, project_id):
         assert artifact_store is None and project_id is None
         return rows, [1.] * len(rows), {'delay_model_provenance': None}
-    monkeypatch.setattr(svlbi, 'observation_geometry', fixed_geometry)
+    monkeypatch.setattr(svlbi, '_sample_geometry', fixed_geometry)
     monkeypatch.setattr(svlbi,'averaged_operator',lambda geometry,model:np.ones((len(rows),1),dtype=complex))
     data = VisibilityObservationEngine().generate(twin)
     assert data.arrays['program_completion']['fractions'] == {'g0':0.,'g1':.5,'g2':0.,'g3':0.}

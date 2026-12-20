@@ -29,7 +29,7 @@ PROFILE_IDS = EXAMPLES.keys() | VARIANTS.keys()
 
 def _collection(key):
     if not isinstance(key, str) or key not in PROFILE_IDS:
-        raise PlannerError("INPUT_INVALID", "Выберите доступную коллекцию инструментов")
+        raise PlannerError("INPUT_COLLECTION_UNKNOWN", "Выберите доступную коллекцию инструментов")
     base = key.partition('-')[0]
     _, snapshot, program = load(base)
     project = snapshot['project'] if key == base else variant(key)
@@ -125,7 +125,7 @@ def profile_inputs(spec, entity):
             or not isinstance(collections, list)
             or len(collections) > len(PROFILE_IDS)
         ):
-            raise PlannerError("INPUT_INVALID", "Выберите коллекцию исходных данных установки")
+            raise PlannerError("INPUT_COLLECTION_UNKNOWN", "Выберите коллекцию исходных данных установки")
         used = {ref.sha256 for ref in artifact_references(entity)}
         entries = {}
         for collection in collections:
@@ -137,7 +137,7 @@ def profile_inputs(spec, entity):
         or set(spec) != {"collection", "name"}
         or not isinstance(spec["name"], str)
     ):
-        raise PlannerError("INPUT_INVALID", "Выберите физический вход из библиотеки")
+        raise PlannerError("LIBRARY_INPUT_TYPE", "Выберите физический вход из библиотеки")
     items, files, _ = _collection(spec["collection"])
     original = items.get(spec["name"])
     if (
@@ -145,11 +145,11 @@ def profile_inputs(spec, entity):
         or original["type"] != entity["type"]
         or original.get("format_id") == "experiment-system-1.0"
     ):
-        raise PlannerError("INPUT_INVALID", "Выберите модель или данные нужного типа")
+        raise PlannerError("LIBRARY_INPUT_TYPE", "Выберите модель или данные нужного типа")
     used = {ref.sha256 for ref in artifact_references(entity)}
     allowed = {ref.sha256 for ref in artifact_references(original)}
     if not used.issubset(allowed):
-        raise PlannerError("INPUT_INVALID", "Новый файл загрузите во входы проекта")
+        raise PlannerError("INPUT_UPLOAD_REQUIRED", "Новый файл загрузите во входы проекта")
     entries = {k: v for k, v in files.items() if v["sha256"] in used}
     return original, entries
 

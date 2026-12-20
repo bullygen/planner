@@ -236,17 +236,20 @@ $$
 
 ## `spacecraft_resource_trace(schedule, ...)` — совместный расчёт
 
-<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_resources:spacecraft_resource_trace -->
+Для самостоятельного расчёта вызовите `spacecraft_resource_trace`. Она проверит модель аппарата, подготовит подсистемы и передаст именованные параметры в `resource_trace`. Ниже показаны все допустимые параметры. При прямом вызове `resource_trace` передайте результат `prepare_resources(schedule.snapshot)` для этого же расписания.
+
+<!-- example: signature planner.plugins.twin.spacecraft.spacecraft_resources:spacecraft_resource_trace,resource_trace -->
 ```python
-spacecraft_resource_trace(
-    schedule, *, failed_downlinks=(), native_telemetry=None,
+spacecraft_resource_trace(schedule, **options)
+resource_trace(
+    schedule, prepared, *, failed_downlinks=(), native_telemetry=None, receiver_admissions=None,
     retain_trace=True, sample_sink=None, violation_sink=None,
     max_violation_records=None, control_check=None,
 )
 ```
 
 Обязательный вход — `ScheduleCandidate` с ресурсной конфигурацией.
-Функция возвращает тройку `(violations, trace, final_state)`:
+Обе функции возвращают тройку `(violations, trace, final_state)`.
 
 | Результат | Содержание |
 | --- | --- |

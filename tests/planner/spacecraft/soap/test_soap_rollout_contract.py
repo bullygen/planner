@@ -77,7 +77,7 @@ with Path(outputs['output_info_path']).open('a') as report:
     assert native['release'] == 'v-test' and native['commit'] == 'a'*40
     assert result.provenance['position_series']['provider'] == 'SOAP v-test'
     assert result.provenance['position_series']['epoch_utc'] == candidate.snapshot.epoch_utc
-    assert native['ok'] is not failed_flag
+    assert native.ok is not failed_flag
     assert result.provenance['seed'] == 71
     artifacts = native.native_artifacts
     assert {'input', 'result', 'provenance', 'ephemeris', 'telemetry', 'output_info', 'action_outcomes'} <= artifacts.keys()

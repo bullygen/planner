@@ -23,5 +23,5 @@ def test_user_defined_report_is_a_validated_product_without_experiment_task(file
     assert evaluation.to_dict() == before
     assert DataProduct.from_dict(product.to_dict()).data_schema == example.get('SCHEMA', example.get('REPORT_SCHEMA'))
     assert project.get_item(product.name).data == product.data
-    assert not {'antenna_report', 'svlbi_report', 'spacecraft_report'} & planner.registry.describe_tasks().keys()
+    assert not {'antenna_report', 'svlbi_report', 'spacecraft_report'} & planner.get_catalogue()['public_operations'].keys()
     assert not list(Path('src/planner/plugins/experiment').rglob('*-plan-result-*.schema.json'))

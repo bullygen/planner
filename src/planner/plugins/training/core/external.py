@@ -50,7 +50,7 @@ def verified_model(planner, value, engine, *, complete=True, directory=None):
     if isinstance(value, ModelRegistryEntry) and value.state in {'RETIRED', 'REJECTED'}:
         raise PlannerError('EXTERNAL_MODEL_RETIRED', 'Модель исключена из применения')
     contract = read_json(planner, by_role(value, 'external-contract'))
-    if (contract.get('schema_version') != FORMAT or contract.get('module') != engine.spec.plugin_id
+    if (contract.get('schema_version') != FORMAT or contract.get('module') != engine.spec.name
             or contract.get('implementation') != engine.spec.implementation_digest):
         raise PlannerError('EXTERNAL_MODEL_INCOMPATIBLE', 'Нужен тот же модуль и его реализация')
     if (contract.get('state') not in {'PARTIAL', 'COMPLETE'}
@@ -157,7 +157,7 @@ class TrainingContext(Context):
             references.append(self.planner.artifact_store.put_artifact_file(
                 self.planner.project.name, path, role=FILE_ROLE + name, media_type='application/octet-stream'))
         source = publish_json(self.planner, 'external-source', self._source)
-        contract = {'schema_version': FORMAT, 'module': self.engine.spec.plugin_id,
+        contract = {'schema_version': FORMAT, 'module': self.engine.spec.name,
             'implementation': self.engine.spec.implementation_digest, 'request': self._identity,
             'source': digest(self._source), 'parameters': self.parameters, 'seed': self.seed,
             'domain': self.source.snapshot.domain, 'state': state, 'steps': steps, 'metadata': deepcopy(metadata),
@@ -170,7 +170,7 @@ class TrainingContext(Context):
             contract['initial_model_contract'] = self._initial_ref.to_dict()
         manifest = publish_json(self.planner, 'external-contract', contract)
         result = TrainingRun(name='external-training-' + digest([contract, state])[:20], state=state,
-            config={'external_module': self.engine.spec.plugin_id, 'parameters': self.parameters},
+            config={'external_module': self.engine.spec.name, 'parameters': self.parameters},
             metrics={'steps': steps}, artifacts=[*references, manifest, source],
             provenance={'external_training': FORMAT, 'request': self._identity,
                         **({'initial_model_contract':self._initial_ref.to_dict()} if self._initial_ref is not None else {})})

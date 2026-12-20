@@ -30,7 +30,7 @@ class SourceMerges:
 
     def merge_preview(self, project, actor, workspace, *, version, target_revision, target_graph, request_key):
         if any(not isinstance(value, str) or not value for value in (target_revision, target_graph)):
-            raise PlannerError('INPUT_INVALID', 'Нужны ревизия и имя принятого графа')
+            raise PlannerError('WORKSPACE_GRAPH_REQUIRED', 'Нужны ревизия и имя принятого графа')
         payload = {'kind': 'source_merge_preview', 'version': version, 'target_revision': target_revision, 'target_graph': target_graph}
         def prepare(row):
             self.version(row, version)
@@ -73,7 +73,7 @@ class SourceMerges:
 
     def merge_apply(self, project, actor, workspace, merge_request, *, version, resolutions, request_key):
         if not isinstance(resolutions, dict):
-            raise PlannerError('INPUT_INVALID', 'Нужен словарь разрешённых конфликтов')
+            raise PlannerError('WORKSPACE_MERGE_CHOICES', 'Нужен словарь разрешённых конфликтов')
         payload = {'kind': 'source_merge_apply', 'merge_request': merge_request, 'version': version, 'resolutions': resolutions}
 
         def apply_merge(connection, row, record):

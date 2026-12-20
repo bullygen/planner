@@ -68,7 +68,7 @@ def file_digest(path: Path) -> str:
 
 def artifact_reference(sha256, size_bytes, *, role='data', media_type='application/json'):
     """Describe a content-addressed blob before publication, without creating a file."""
-    return ArtifactRef(name=f'{role}-{sha256[:16]}', relative_path=f'objects/sha256/{sha256[:2]}/{sha256}',
+    return ArtifactRef(name=f'{role}-{sha256[:16]}',
                        sha256=sha256, size_bytes=size_bytes, media_type=media_type, role=role)
 
 
@@ -271,29 +271,38 @@ class ProjectStore:
     def put_artifact(self, project_id: str, data: bytes, *, role="data", media_type="application/json") -> ArtifactRef:
         """Immutable content-addressed запись; одинаковые байты дедуплицируются."""
         sha = digest(data)
-        relative = f"objects/sha256/{sha[:2]}/{sha}"
+        reference = artifact_reference(sha, len(data), media_type=media_type, role=role)
         with self.lock(project_id) as root:
-            destination = safe_path(root, relative)
+            destination = safe_path(root, reference.relative_path)
             if not destination.exists():
                 self.check_quota(root, len(data))
                 atomic_write(destination, data)
             elif file_digest(destination) != sha:
                 raise PlannerError("ARTIFACT_CORRUPTED", "Существующий blob повреждён")
-        return artifact_reference(sha, len(data), media_type=media_type, role=role)
+        return reference
+
+    @contextlib.contextmanager
+    def _artifact_file(self, project_id, reference):
+        """Общая проверка и диагностика для чтения в память и потокового доступа."""
+        try:
+            path = safe_path(self.project_path(project_id), reference.relative_path)
+            if path.stat().st_size != reference.size_bytes:
+                raise PlannerError("ARTIFACT_CORRUPTED", "Размер артефакта изменился")
+            yield path
+        except OSError as error:
+            raise PlannerError("ARTIFACT_CORRUPTED", "Не удалось прочитать файл проекта", sha256=reference.sha256) from error
 
     def read_artifact(self, project_id: str, reference: ArtifactRef) -> bytes:
-        """Проверить hash при lazy load; MSB объект хранит только ссылку."""
-        path = safe_path(self.project_path(project_id), reference.relative_path)
-        if path.stat().st_size != reference.size_bytes:
-            raise PlannerError("ARTIFACT_CORRUPTED", "Размер артефакта изменился")
-        return self.cache.read(path, reference.sha256)
+        """Вернуть проверенные байты из хранилища или кэша."""
+        with self._artifact_file(project_id, reference) as path:
+            return self.cache.read(path, reference.sha256)
 
     def artifact_path(self, project_id: str, reference: ArtifactRef) -> Path:
-        """Resolve a portable reference for a file-based library, checking integrity without a RAM copy."""
-        path = safe_path(self.project_path(project_id), reference.relative_path)
-        if path.stat().st_size != reference.size_bytes or file_digest(path) != reference.sha256:
-            raise PlannerError('ARTIFACT_CORRUPTED', 'Содержимое артефакта изменилось')
-        return path
+        """Проверить содержимое без загрузки большого файла в память."""
+        with self._artifact_file(project_id, reference) as path:
+            if file_digest(path) != reference.sha256:
+                raise PlannerError('ARTIFACT_CORRUPTED', 'Содержимое артефакта изменилось')
+            return path
 
     def put_artifact_file(self, project_id, source, *, role="data", media_type="application/x-ndjson", expected_reference=None):
         """Потоковая публикация большого файла без загрузки целого dataset в RAM.
@@ -306,9 +315,8 @@ source создаёт доверенный worker. Перед активацие
         reference = artifact_reference(sha, size, role=role, media_type=media_type)
         if expected_reference is not None and reference.to_dict() != expected_reference.to_dict():
             raise PlannerError('ARTIFACT_CHANGED', 'Подготовленные байты артефакта изменились до публикации')
-        relative = f"objects/sha256/{sha[:2]}/{sha}"
         with self.lock(project_id) as root:
-            destination = safe_path(root, relative)
+            destination = safe_path(root, reference.relative_path)
             if not destination.exists():
                 self.check_quota(root, size)
                 destination.parent.mkdir(parents=True, exist_ok=True)
@@ -488,8 +496,8 @@ source создаёт доверенный worker. Перед активацие
     def _link_artifacts(self, source, target, references):
         links = {}
         for ref in references:
-            name = f'objects/sha256/{ref.sha256[:2]}/{ref.sha256}'
-            if not re.fullmatch('[a-f0-9]{64}', ref.sha256) or ref.relative_path != name:
+            name = ref.relative_path
+            if not re.fullmatch('[a-f0-9]{64}', ref.sha256):
                 raise PlannerError('ARTIFACT_PATH_INVALID', 'Для копирования нужен неизменяемый CAS ArtifactRef')
             src, dst = safe_path(source, name), safe_path(target, name)
             if not src.is_file() or src.stat().st_size != ref.size_bytes:

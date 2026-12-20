@@ -38,10 +38,10 @@ with MissionPlanner(project, plugins=()) as engine:
 
 def install_library(prefix, wheel, wheelhouse):
     if sys.version_info < (3, 12):
-        raise ValueError('Для установки planner нужен Python 3.12 или новее')
+        raise ValueError('2366_INSTALL_PYTHON_VERSION: Для установки planner нужен Python 3.12 или новее')
     wheel = wheel.resolve(strict=True)
     if not wheel.name.startswith('asc_mission_planner-') or wheel.suffix != '.whl':
-        raise ValueError('Укажите wheel asc-mission-planner')
+        raise ValueError('2363_INSTALL_PLANNER_WHEEL: Укажите wheel asc-mission-planner')
     with wheel.open('rb') as stream:
         checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
     prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -50,11 +50,11 @@ def install_library(prefix, wheel, wheelhouse):
     with (prefix / '.install.lock').open('a+') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if releases.is_symlink():
-            raise ValueError('Каталог releases должен находиться внутри установки')
+            raise ValueError('2367_INSTALL_RELEASE_PATH: Каталог releases должен находиться внутри установки')
         previous = None
         if active.exists() or active.is_symlink():
             if not active.is_symlink() or active.resolve().parent != releases:
-                raise ValueError('Путь active занят другой установкой')
+                raise ValueError('2355_INSTALL_ACTIVE_OCCUPIED: Путь active занят другой установкой')
             previous = active.resolve()
         releases.mkdir(mode=0o700, exist_ok=True)
         tag = f'{sys.implementation.cache_tag}-{checksum}-'
@@ -100,31 +100,31 @@ def main():
     args = parser.parse_args()
     if args.profile in ('local', 'server'):
         if args.wheel:
-            parser.error('--wheel относится к установке библиотеки')
+            parser.error('2369_INSTALL_WHEEL_SCOPE: --wheel относится к установке библиотеки')
         sys.path.insert(0, str(ROOT/'deploy/profiles'))
         from rootless import install_profile
         install_profile(args)
         return
     if args.action != 'install' or args.backup_dir or args.recovery_key or args.data_dir or args.hostname:
-        parser.error('Для операций с изолированными службами выберите local или server')
+        parser.error('2365_INSTALL_PROFILE_REQUIRED: Для операций с изолированными службами выберите local или server')
     if args.profile == 'library':
         if args.config:
-            parser.error('--config относится к установке приложения')
+            parser.error('2356_INSTALL_CONFIG_SCOPE: --config относится к установке приложения')
         if args.offline and not args.wheelhouse:
-            parser.error('Для автономной установки укажите --wheelhouse')
+            parser.error('2368_INSTALL_WHEELHOUSE_REQUIRED: Для автономной установки укажите --wheelhouse')
         wheels = [args.wheel] if args.wheel else list((ROOT / 'build/wheels').glob('asc_mission_planner-*.whl'))
         if len(wheels) != 1:
-            parser.error('Выберите wheel библиотеки через --wheel')
+            parser.error('2363_INSTALL_PLANNER_WHEEL: Выберите wheel библиотеки через --wheel')
         prefix = args.prefix or Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share') / 'aps/library'
         install_library(prefix.expanduser().resolve(), wheels[0], args.wheelhouse)
         return
     if not args.config or args.prefix or args.wheel or args.wheelhouse:
-        parser.error('Для demo-trusted укажите --config с настройками rootless-установки')
+        parser.error('2357_INSTALL_DEMO_CONFIG: Для demo-trusted укажите --config с настройками rootless-установки')
     doctor = ROOT / 'src/app/backend/deploy/doctor.py'
     probe = subprocess.run([sys.executable, '-I', doctor, '--profile', 'local', '--runtime'],
                            capture_output=True, text=True)
     if probe.returncode not in (0, 2) or not probe.stdout:
-        raise SystemExit(probe.stderr or 'Не удалось проверить rootless Podman')
+        raise SystemExit('2364_INSTALL_PODMAN_PROBE: ' + (probe.stderr or 'Не удалось проверить rootless Podman'))
     report = json.loads(probe.stdout)
     if report['missing']:
         print(probe.stdout, end='')
@@ -135,5 +135,7 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f'2660_DEPLOY_COMMAND_FAILED: Проверьте установку. {error}') from None
+    except ValueError as error:
         raise SystemExit(str(error)) from None

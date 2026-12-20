@@ -34,7 +34,7 @@ STATES = frozenset({'QUEUED', 'WAITING_RESOURCE', 'RUNNING', 'PAUSED', 'CANCELLE
 class SQLQueueStore:
     def __init__(self, database, *, clock=time.time, lease_seconds=30.):
         if not isinstance(database, Database):
-            raise TypeError('SQLQueueStore requires the application Database')
+            raise TypeError('2600_QUEUE_DATABASE_REQUIRED: SQLQueueStore requires the application Database')
         if type(lease_seconds) not in (int, float) or not math.isfinite(lease_seconds) or lease_seconds <= 0:
             raise PlannerError('JOB_LEASE_INVALID', 'Нужен положительный конечный срок lease')
         self.database, self.clock, self.lease_seconds = database, clock, float(lease_seconds)
@@ -72,8 +72,8 @@ class SQLQueueStore:
                 .outerjoin(resource_reservations, and_(jobs.c.id == resource_reservations.c.job_id,
                     job_leases.c.generation == resource_reservations.c.generation)))
 
-    def insert_job(self, request, *, connection=None):
-        kind, job_id = request['execution_kind'], request['job_id']
+    def insert_job(self, request, content_key, *, connection=None):
+        kind, job_id = request['execution_kind'], request['name']
         if kind not in {'worker', 'trainer'}:
             raise PlannerError('JOB_KIND_INVALID', 'Некорректная очередь задания')
         resources = request_resources(request)
@@ -86,7 +86,7 @@ class SQLQueueStore:
                 created_at=stamp, updated_at=stamp, fingerprint=request['project_fingerprint']))
             active.execute(insert(job_execution).values(job_id=job_id, execution_kind=kind))
             active.execute(insert(job_envelopes).values(job_id=job_id, sha256=resources['request_sha256'],
-                idempotency_key=request['idempotency_key']))
+                idempotency_key=content_key))
             active.execute(insert(job_resource_requests).values(job_id=job_id, document=encoded(resources)))
 
     def envelope_identity(self, job_id):

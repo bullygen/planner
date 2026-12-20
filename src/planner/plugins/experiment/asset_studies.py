@@ -5,10 +5,10 @@ are checked before execution; this is not a joint scheduling optimizer and does
 not infer station identity from coordinates or merge different science metrics.
 """
 
+from planner.domain import MissionProject
 import json
 from copy import deepcopy
 from datetime import datetime
-from typing import ClassVar
 
 from planner.domain import Action, DataProduct, ExperimentIntent, ScheduleCandidate
 from planner.domain.plans.concurrent_resources import ConcurrentResources
@@ -22,7 +22,7 @@ from planner.plugins.science_channels import channel_engines, read_channel_resul
 from planner.plugins.twin.spacecraft.telemetry.transition import native_evidence
 from planner.ports.operation import object_schema
 from planner.ports.runtime_budget import memory_budget_bytes
-from planner.ports.tasks import ProjectTask, project_task
+from planner.ports.tasks import project_task
 from planner.storage.local_project_store import digest
 
 FORMAT = 'asset-study-1.0'
@@ -151,7 +151,7 @@ def shared_resource_check(value, schedules, *, control_check=None):
             'scope': 'declared bindings and resource capacities/availability; no automatic identity inference or joint optimization'}
 
 
-@project_task('create_asset_study', ('missionproject',), (DataProduct,),
+@project_task('create_asset_study', (MissionProject,), (DataProduct,),
     parameters_schema=object_schema({'study_id': {'type': 'string'}, 'assets': {'type': 'array'},
         'shared_resources': {'type': 'object'}, 'required_scopes': {'type': 'array'},
         'assumptions': {'type': 'array'}, 'planning': {'type': 'object'}},
@@ -172,152 +172,149 @@ def CreateAssetStudy(context, obj, attributes):
     return context.keep(study_product(**(attributes | {'assets': assets})))
 
 
-class EvaluateAssetStudy(ProjectTask):
+def _scope_plan(task, plan, context):
+    """Equal numerical inputs may belong to different physical/model assets."""
+    plan = plan.clone()
+    plan.provenance['asset_study_context'] = deepcopy(context)
+    return task.planner.materialize(task.keep(plan))
+
+
+@project_task('evaluate_asset_study', (DataProduct,), (DataProduct,),
+    parameters_schema=object_schema(error_code='0095_ASSET_STUDY_INVALID'),
+    result_formats=(RESULT,),
+    publication_types=(ExperimentIntent, ScheduleCandidate),
+    input_format_variants={'DataProduct': (FORMAT,)})
+def EvaluateAssetStudy(task, obj, attributes):
     """Планы, совместный допуск, отдельные L3/L4; результаты не усредняются."""
-
-    TASK = 'evaluate_asset_study'
-    PARAMETERS_SCHEMA = object_schema(error_code='0095_ASSET_STUDY_INVALID')
-    RESULT_TYPES = (DataProduct,)
-    RESULT_FORMATS = (RESULT,)
-    PUBLICATION_TYPES = (ExperimentIntent, ScheduleCandidate)
-    INPUT_FORMATS: ClassVar = {'dataproduct': (FORMAT,)}
-
-    def _scope_plan(self, plan, context):
-        """Equal numerical inputs may belong to different physical/model assets."""
-        plan = plan.clone()
-        plan.provenance['asset_study_context'] = deepcopy(context)
-        return self.planner.materialize(self.keep(plan))
-
-    def run_dataproduct(self, obj, attributes):
-        self.planner.engine_context.check()
-        obj = self.planner.materialize(obj)
-        value, intents = read_study(obj)
-        science_enabled = set()
-        for asset, intent in zip(value['assets'], intents, strict=True):
-            if 'analysis_channels' in asset:
-                channel_engines(self.planner.registry, intent.snapshot, asset['analysis_channels'])
+    task.planner.engine_context.check()
+    obj = task.planner.materialize(obj)
+    value, intents = read_study(obj)
+    science_enabled = set()
+    for asset, intent in zip(value['assets'], intents, strict=True):
+        if 'analysis_channels' in asset:
+            channel_engines(task.planner.registry, intent.snapshot, asset['analysis_channels'])
+            science_enabled.add(asset['asset_id'])
+        else:
+            _, estimator = configured_science(task.planner.registry, intent.snapshot)
+            if estimator is not None:
                 science_enabled.add(asset['asset_id'])
-            else:
-                _, estimator = configured_science(self.planner.registry, intent.snapshot)
-                if estimator is not None:
-                    science_enabled.add(asset['asset_id'])
-        schedules, rows = [], []
-        for asset, intent in zip(value['assets'], intents, strict=True):
-            self.planner.engine_context.check()
-            context = {'study_hash': obj.provenance['study_hash'], 'asset_id': asset['asset_id'],
-                       'source_intent_hash': digest(asset['intent'])}
-            intent.provenance['asset_study_context'] = context
-            intent.name = 'asset-intent-' + digest({'study': obj.provenance['study_hash'], 'asset': asset['asset_id']})[:20]
-            saved = self.keep(intent)
-            plan = self.planner.materialize(self.planner.schedule(saved))
-            plan = self._scope_plan(plan, context)
-            schedules.append(plan)
-            try:
-                require_checked(plan)
-                structural = 'VALID'
-            except PlannerError:
-                structural = 'INVALID' if plan.status == 'INFEASIBLE' and not any(v.severity == 'unknown' for v in plan.violations) else 'UNKNOWN'
-            rows.append({'asset_id': asset['asset_id'], 'role': asset['role'], 'intent_name': saved.name,
-                'source_intent_hash': context['source_intent_hash'], 'schedule_name': plan.name, 'schedule_hash': schedule_hash(plan),
-                'status': structural, 'checks': {'structural': {'status': structural, 'source_ref': 'schedule:' + plan.name}},
-                'verified_scopes': ['structural'] if structural == 'VALID' else [],
-                'execution_name': None, 'dataset_name': None, 'science_name': None, 'metrics': {}, 'metric_units': {}})
-        policy = value['planning']
-        planning = {'method': policy['method'], 'status': 'VALID', 'placements': [], 'candidate_checks': 0,
-                    'scope': 'independent local planning; shared resource admission follows'}
-        if policy['method'] == 'shared_contact_greedy':
-            if all(row['status'] == 'VALID' for row in rows):
-                bookings, sources = shared_bookings(value, schedules, control_check=self.planner.engine_context.check)
-                replacements, planning = coordinate_contacts(value, intents, schedules, bookings, sources,
-                                                             control_check=self.planner.engine_context.check)
-                if replacements is not None:
-                    for index, (row, intent) in enumerate(zip(rows, replacements, strict=True)):
-                        self.planner.engine_context.check()
-                        intent.name += '-coordinated'
-                        saved = self.keep(intent)
-                        plan = self.planner.materialize(self.planner.schedule(saved))
-                        plan = self._scope_plan(plan, intent.provenance['asset_study_context'])
-                        row.update(initial_schedule_name=row['schedule_name'], initial_schedule_hash=row['schedule_hash'],
-                                   intent_name=saved.name, schedule_name=plan.name, schedule_hash=schedule_hash(plan))
-                        try:
-                            require_checked(plan)
-                            status = 'VALID'
-                        except PlannerError:
-                            status = 'INVALID' if plan.status == 'INFEASIBLE' and not any(v.severity == 'unknown' for v in plan.violations) else 'UNKNOWN'
-                        row.update(status=status, verified_scopes=['structural'] if status == 'VALID' else [])
-                        row['checks']['structural'] = {'status': status, 'source_ref': 'schedule:' + plan.name}
-                        schedules[index] = plan; intents[index] = intent
-                    for placement in planning['placements']:
-                        index = next(i for i, asset in enumerate(value['assets']) if asset['asset_id'] == placement['asset_id'])
-                        actions = [action for action in schedules[index].actions if action.goal_id == placement['goal_id']]
-                        if (len(actions) != 1 or actions[0].start_s != placement['start_s']
-                                or actions[0].duration_s != placement['duration_s']):
-                            planning.update(status='UNKNOWN', failure_reason='chosen_contact_changed_by_local_planner')
-            else:
-                planning.update(status='UNKNOWN', failure_reason='initial_local_plan_unavailable')
-        shared = shared_resource_check(value, schedules, control_check=self.planner.engine_context.check)
-        admitted = planning['status'] == 'VALID' and shared['status'] == 'VALID' and all(row['status'] == 'VALID' for row in rows)
-        for row in rows:
-            row['phase'] = 'planned'
+    schedules, rows = [], []
+    for asset, intent in zip(value['assets'], intents, strict=True):
+        task.planner.engine_context.check()
+        context = {'study_hash': obj.provenance['study_hash'], 'asset_id': asset['asset_id'],
+                   'source_intent_hash': digest(asset['intent'])}
+        intent.provenance['asset_study_context'] = context
+        intent.name = 'asset-intent-' + digest({'study': obj.provenance['study_hash'], 'asset': asset['asset_id']})[:20]
+        saved = task.keep(intent)
+        plan = task.planner.materialize(task.planner.schedule(saved))
+        plan = _scope_plan(task, plan, context)
+        schedules.append(plan)
+        try:
+            require_checked(plan)
+            structural = 'VALID'
+        except PlannerError:
+            structural = 'INVALID' if plan.status == 'INFEASIBLE' and not any(v.severity == 'unknown' for v in plan.violations) else 'UNKNOWN'
+        rows.append({'asset_id': asset['asset_id'], 'role': asset['role'], 'intent_name': saved.name,
+            'source_intent_hash': context['source_intent_hash'], 'schedule_name': plan.name, 'schedule_hash': schedule_hash(plan),
+            'status': structural, 'checks': {'structural': {'status': structural, 'source_ref': 'schedule:' + plan.name}},
+            'verified_scopes': ['structural'] if structural == 'VALID' else [],
+            'execution_name': None, 'dataset_name': None, 'science_name': None, 'metrics': {}, 'metric_units': {}})
+    policy = value['planning']
+    planning = {'method': policy['method'], 'status': 'VALID', 'placements': [], 'candidate_checks': 0,
+                'scope': 'independent local planning; shared resource admission follows'}
+    if policy['method'] == 'shared_contact_greedy':
+        if all(row['status'] == 'VALID' for row in rows):
+            bookings, sources = shared_bookings(value, schedules, control_check=task.planner.engine_context.check)
+            replacements, planning = coordinate_contacts(value, intents, schedules, bookings, sources,
+                                                         control_check=task.planner.engine_context.check)
+            if replacements is not None:
+                for index, (row, intent) in enumerate(zip(rows, replacements, strict=True)):
+                    task.planner.engine_context.check()
+                    intent.name += '-coordinated'
+                    saved = task.keep(intent)
+                    plan = task.planner.materialize(task.planner.schedule(saved))
+                    plan = _scope_plan(task, plan, intent.provenance['asset_study_context'])
+                    row.update(initial_schedule_name=row['schedule_name'], initial_schedule_hash=row['schedule_hash'],
+                               intent_name=saved.name, schedule_name=plan.name, schedule_hash=schedule_hash(plan))
+                    try:
+                        require_checked(plan)
+                        status = 'VALID'
+                    except PlannerError:
+                        status = 'INVALID' if plan.status == 'INFEASIBLE' and not any(v.severity == 'unknown' for v in plan.violations) else 'UNKNOWN'
+                    row.update(status=status, verified_scopes=['structural'] if status == 'VALID' else [])
+                    row['checks']['structural'] = {'status': status, 'source_ref': 'schedule:' + plan.name}
+                    schedules[index] = plan; intents[index] = intent
+                for placement in planning['placements']:
+                    index = next(i for i, asset in enumerate(value['assets']) if asset['asset_id'] == placement['asset_id'])
+                    actions = [action for action in schedules[index].actions if action.goal_id == placement['goal_id']]
+                    if (len(actions) != 1 or actions[0].start_s != placement['start_s']
+                            or actions[0].duration_s != placement['duration_s']):
+                        planning.update(status='UNKNOWN', failure_reason='chosen_contact_changed_by_local_planner')
+        else:
+            planning.update(status='UNKNOWN', failure_reason='initial_local_plan_unavailable')
+    shared = shared_resource_check(value, schedules, control_check=task.planner.engine_context.check)
+    admitted = planning['status'] == 'VALID' and shared['status'] == 'VALID' and all(row['status'] == 'VALID' for row in rows)
+    for row in rows:
+        row['phase'] = 'planned'
+        row['missing_scopes'] = sorted(set(value['required_scopes']) - set(row['verified_scopes']))
+        if not admitted and row['status'] == 'VALID':
+            row['status'] = 'UNKNOWN'
+            row['checks']['execution'] = {'status': 'NOT_AVAILABLE', 'reason': 'study_not_admitted'}
+    if admitted:
+        for asset, row, intent, plan in zip(value['assets'], rows, intents, schedules, strict=True):
+            task.planner.engine_context.check()
+            execution = task.planner.materialize(task.planner.simulate(plan, seed=intent.seed))
+            row['execution_name'] = execution.name
+            row['phase'] = 'evaluated'
+            row['checks']['dynamics'] = {'status': 'VALID' if execution.success else 'UNKNOWN', 'source_ref': 'execution:' + execution.name}
+            if execution.success:
+                row['verified_scopes'].append('model_feasible')
+            native = native_evidence(execution)
+            if native['status'] == 'SUCCESS' and native['binary_hash'] and native['inputs_unchanged']:
+                row['verified_scopes'].append('SOAP_dynamic')
+                row['checks']['SOAP_dynamic'] = {'status': 'VALID', 'source_ref': native['artifacts']['provenance']}
+            science = None
+            channel_result = None
+            eligibility = None
+            if execution.success and asset['asset_id'] in science_enabled:
+                if 'analysis_channels' in asset:
+                    channel_product = task.planner.run_task(execution, task='analyze_execution_channels',
+                        channels=asset['analysis_channels'], seed=intent.seed)
+                    channel_result = read_channel_result(task.planner.materialize(channel_product))
+                    primary = channel_result['channels'][0]
+                    science = task.planner.materialize(task.planner.project.get_item(primary['science_name']))
+                    row.update(dataset_name=primary['dataset_name'], science_name=primary['science_name'],
+                        metrics=deepcopy(primary['metrics']), metric_units=deepcopy(primary['metric_units']),
+                        analysis_result_name=channel_product.name, analysis_channels=channel_result['channels'])
+                else:
+                    data = task.planner.materialize(task.planner.synthesize(execution, seed=intent.seed))
+                    science = task.planner.materialize(task.planner.infer(data))
+                    estimator = task.planner.registry.resolve('science', data.snapshot)
+                    eligibility = getattr(estimator, 'evaluation_status', lambda snapshot, result: {})(data.snapshot, science)
+                    row.update(dataset_name=data.name, science_name=science.name,
+                               metrics=deepcopy(science.metrics), metric_units=deepcopy(science.metric_units))
+                if science.fidelity not in ('proxy', 'workflow_placeholder'):
+                    row['verified_scopes'].append('science_evaluated')
+            if asset['asset_id'] in science_enabled or 'science_evaluated' in value['required_scopes']:
+                row['checks']['science'] = ({'status': channel_result['status'], 'source_ref': 'analysis:' + row['analysis_result_name']}
+                    if channel_result else science_check(science, 'science:' + row['science_name'] if science else 'execution:' + execution.name,
+                                                        evaluation_status=eligibility))
             row['missing_scopes'] = sorted(set(value['required_scopes']) - set(row['verified_scopes']))
-            if not admitted and row['status'] == 'VALID':
-                row['status'] = 'UNKNOWN'
-                row['checks']['execution'] = {'status': 'NOT_AVAILABLE', 'reason': 'study_not_admitted'}
-        if admitted:
-            for asset, row, intent, plan in zip(value['assets'], rows, intents, schedules, strict=True):
-                self.planner.engine_context.check()
-                execution = self.planner.materialize(self.planner.simulate(plan, seed=intent.seed))
-                row['execution_name'] = execution.name
-                row['phase'] = 'evaluated'
-                row['checks']['dynamics'] = {'status': 'VALID' if execution.success else 'UNKNOWN', 'source_ref': 'execution:' + execution.name}
-                if execution.success:
-                    row['verified_scopes'].append('model_feasible')
-                native = native_evidence(execution)
-                if native['status'] == 'SUCCESS' and native['binary_hash'] and native['inputs_unchanged']:
-                    row['verified_scopes'].append('SOAP_dynamic')
-                    row['checks']['SOAP_dynamic'] = {'status': 'VALID', 'source_ref': native['artifacts']['provenance']}
-                science = None
-                channel_result = None
-                eligibility = None
-                if execution.success and asset['asset_id'] in science_enabled:
-                    if 'analysis_channels' in asset:
-                        channel_product = self.planner.run_task(execution, task='analyze_execution_channels',
-                            channels=asset['analysis_channels'], seed=intent.seed)
-                        channel_result = read_channel_result(self.planner.materialize(channel_product))
-                        primary = channel_result['channels'][0]
-                        science = self.planner.materialize(self.planner.project.get_item(primary['science_name']))
-                        row.update(dataset_name=primary['dataset_name'], science_name=primary['science_name'],
-                            metrics=deepcopy(primary['metrics']), metric_units=deepcopy(primary['metric_units']),
-                            analysis_result_name=channel_product.name, analysis_channels=channel_result['channels'])
-                    else:
-                        data = self.planner.materialize(self.planner.synthesize(execution, seed=intent.seed))
-                        science = self.planner.materialize(self.planner.infer(data))
-                        estimator = self.engine('science', data.snapshot)
-                        eligibility = getattr(estimator, 'evaluation_status', lambda snapshot, result: {})(data.snapshot, science)
-                        row.update(dataset_name=data.name, science_name=science.name,
-                                   metrics=deepcopy(science.metrics), metric_units=deepcopy(science.metric_units))
-                    if science.fidelity not in ('proxy', 'workflow_placeholder'):
-                        row['verified_scopes'].append('science_evaluated')
-                if asset['asset_id'] in science_enabled or 'science_evaluated' in value['required_scopes']:
-                    row['checks']['science'] = ({'status': channel_result['status'], 'source_ref': 'analysis:' + row['analysis_result_name']}
-                        if channel_result else science_check(science, 'science:' + row['science_name'] if science else 'execution:' + execution.name,
-                                                            evaluation_status=eligibility))
-                row['missing_scopes'] = sorted(set(value['required_scopes']) - set(row['verified_scopes']))
-                outcomes = [check['status'] for check in row['checks'].values()]
-                row['status'] = ('INVALID' if 'INVALID' in outcomes else
-                    'VALID' if all(status == 'VALID' for status in outcomes) and not row['missing_scopes'] else 'UNKNOWN')
-                if self.planner.progress:
-                    self.planner.progress({'asset_id': row['asset_id'], 'asset_status': row['status']})
-        statuses = [row['status'] for row in rows] + [shared['status']]
-        report = {'schema_version': RESULT, 'study_hash': obj.provenance['study_hash'], 'study_name': obj.name,
-            'status': ('UNKNOWN' if planning['status'] != 'VALID' else
-                       'INVALID' if 'INVALID' in statuses else 'VALID' if all(status == 'VALID' for status in statuses) else 'UNKNOWN'),
-            'execution_admitted': admitted, 'assets': rows, 'shared_resources': shared, 'planning': planning,
-            'required_scopes': value['required_scopes'], 'assumptions': value['assumptions'],
-            'scope': 'declared planning policy and joint resource admission; no aggregate science score or global optimality claim',
-            'research_conclusion_supported': False, 'hardware_certified': False}
-        return self.keep(DataProduct(name='asset-study-result', format_id=RESULT, data=report,
-            data_schema={'type': 'object', 'required': list(report)}, provenance={'result_hash': digest(report)}))
+            outcomes = [check['status'] for check in row['checks'].values()]
+            row['status'] = ('INVALID' if 'INVALID' in outcomes else
+                'VALID' if all(status == 'VALID' for status in outcomes) and not row['missing_scopes'] else 'UNKNOWN')
+            if task.planner.progress:
+                task.planner.progress({'asset_id': row['asset_id'], 'asset_status': row['status']})
+    statuses = [row['status'] for row in rows] + [shared['status']]
+    report = {'schema_version': RESULT, 'study_hash': obj.provenance['study_hash'], 'study_name': obj.name,
+        'status': ('UNKNOWN' if planning['status'] != 'VALID' else
+                   'INVALID' if 'INVALID' in statuses else 'VALID' if all(status == 'VALID' for status in statuses) else 'UNKNOWN'),
+        'execution_admitted': admitted, 'assets': rows, 'shared_resources': shared, 'planning': planning,
+        'required_scopes': value['required_scopes'], 'assumptions': value['assumptions'],
+        'scope': 'declared planning policy and joint resource admission; no aggregate science score or global optimality claim',
+        'research_conclusion_supported': False, 'hardware_certified': False}
+    return task.keep(DataProduct(name='asset-study-result', format_id=RESULT, data=report,
+        data_schema={'type': 'object', 'required': list(report)}, provenance={'result_hash': digest(report)}))
 
 
 TASKS = (CreateAssetStudy, EvaluateAssetStudy)

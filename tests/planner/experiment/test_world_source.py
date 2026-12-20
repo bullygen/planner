@@ -131,7 +131,7 @@ def test_world_changes_preserve_notes_and_independent_functions():
 def test_world_source_rejects_an_invalid_board_shape():
     item = {'name':'world','data':{'components':[], 'mounts':[], 'connections':[], 'observations':[], 'transfers':[]}}
     source = render_world(item, {})['source_text'].replace('    return world','    world.settings(components=17)\n    return world')
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='2632_WORLD_OBJECT_LIST'):
         read_world_source(source, item, {})
 
 
@@ -302,9 +302,9 @@ def test_world_files_use_project_names_and_embedded_inputs(tmp_path, dish):
     assert execute_world(tmp_path, edited).project.get_item(model['name']).to_dict() == actual
     for name in ('C04.cat', '../C04.cat', str(Path('/tmp')/'C04.cat')):
         bad = code.replace("world.input_file('morning/C04.cat')", f'world.input_file({name!r})')
-        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        with pytest.raises(PlannerError, match='1905_WORLD_INPUT_FILE_INVALID'):
             read_world_source(bad, world, models)
-        with pytest.raises(PlannerError, match='WORLD_SOURCE_INVALID'):
+        with pytest.raises(PlannerError, match='1905_WORLD_INPUT_FILE_INVALID'):
             World.draft(inputs=side).input_file(name)
 
 

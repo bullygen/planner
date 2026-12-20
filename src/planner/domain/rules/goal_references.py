@@ -1,7 +1,19 @@
 """Перепривязка явно объявленных ссылок на цели при размещении блоков."""
 
 from copy import deepcopy
+from dataclasses import dataclass
+
 from planner.errors import PlannerError
+
+
+@dataclass(frozen=True)
+class BoundRule:
+    """Выражение, глобальные ID его целей и начало локальной оси блока."""
+    reference: str
+    expression: dict
+    goal_ids: tuple[str, ...]
+    origin_s: float
+    name: str
 
 
 def rebind_goal_parameters(parameters, goal_map, snapshot):

@@ -223,7 +223,7 @@ def tutorial_index(root=ROOT):
             tree = ast.parse(path.read_text())
             tutorial_key = path.relative_to(root / 'tutorials').as_posix()
             if tutorial_key not in TITLES:
-                raise ValueError('Добавьте понятное название примера: ' + str(path.relative_to(root)))
+                raise ValueError('2538_DOC_EXAMPLE_TITLE: Добавьте понятное название примера: ' + str(path.relative_to(root)))
             title = TITLES[tutorial_key]
             number = path.parent.name if group == 'scenarios' else path.name.split('_', 1)[0]
             title = number + '. ' + title.replace('|', '/')
@@ -246,18 +246,18 @@ def tutorial_index(root=ROOT):
         lines.append('')
     unclassified = lessons - seen
     if unclassified:
-        raise ValueError('Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
+        raise ValueError('2533_DOC_EXAMPLE_GROUP: Примеры без предметной группы: ' + ', '.join(str(p.relative_to(root)) for p in sorted(unclassified)))
     lines += ['Указатель обновляется командой `python scripts/planner/check_documentation.py --update-tutorials`.', '']
     generated = '\n'.join(lines)
     path = docs / 'TUTORIALS.md'
     if path.is_file():
         current = path.read_text()
         if current.count(INDEX_START) != 1 or current.count(INDEX_END) != 1:
-            raise ValueError('TUTORIALS.md требует одну пару границ автоматически обновляемых таблиц')
+            raise ValueError('2542_DOC_TABLE_MARKERS: TUTORIALS.md требует одну пару границ автоматически обновляемых таблиц')
         intro, _, tail = current.partition(INDEX_START)
         _, separator, after = tail.partition(INDEX_END)
         if not separator:
-            raise ValueError('Нарушен порядок границ таблиц TUTORIALS.md')
+            raise ValueError('2543_DOC_TABLE_ORDER: Нарушен порядок границ таблиц TUTORIALS.md')
         return intro + INDEX_START + '\n\n' + generated + '\n' + INDEX_END + after
     return default_intro + '\n' + INDEX_START + '\n\n' + generated + '\n' + INDEX_END + '\n'
 
@@ -331,7 +331,7 @@ def check(root=ROOT, *, book=None):
             if not target.exists() and not any(target.is_relative_to(source / 'articles') for source in source_roots):
                 errors.append(f'{relative}: отсутствует {match[1]}')
     if errors:
-        raise ValueError('\n'.join(errors))
+        raise ValueError('2530_DOC_BOOK_INVALID: ' + '\n'.join(errors))
     return {'book': book or 'all', 'documents': len(chapters),
             'tutorials': len(entries(root)) if book in (None, 'planner') else 0}
 
@@ -399,7 +399,7 @@ process.stdout.write(JSON.stringify({katex_version: katex.version, formulas: blo
                             input=json.dumps(blocks), text=True, capture_output=True, check=True)
     report = json.loads(result.stdout)
     if report['errors']:
-        raise ValueError('\n'.join(report['errors']))
+        raise ValueError('2541_DOC_KATEX_INVALID: ' + '\n'.join(report['errors']))
     return {key: report[key] for key in ('katex_version', 'formulas')}
 
 
@@ -412,10 +412,10 @@ def check_examples(paths, root=ROOT):
         if (not path.is_relative_to(root / 'docs') or
                 path.relative_to(root / 'docs').parts[0] not in BOOK_SECTIONS
                 or 'sources' in path.relative_to(root / 'docs').parts):
-            raise ValueError('Примеры проверяются только в основном руководстве')
+            raise ValueError('2537_DOC_EXAMPLE_SCOPE: Примеры проверяются только в основном руководстве')
         blocks = pattern.findall(path.read_text())
         if not blocks:
-            raise ValueError('Нет помеченных самостоятельных примеров: ' + relative)
+            raise ValueError('2535_DOC_EXAMPLE_MISSING: Нет помеченных самостоятельных примеров: ' + relative)
         for name, code in blocks:
             namespace = {'__name__': '__documentation_example__'}
             exec(compile(code, str(path) + ':' + name, 'exec'), namespace)  # noqa: S102 - explicitly selected repository examples
@@ -433,9 +433,9 @@ def main(book=None):
     parser.add_argument('--examples', nargs='+', metavar='DOC', help='Проверить помеченные Python-примеры; пути относительно docs')
     args = parser.parse_args()
     if args.update_tutorials and book == 'app':
-        parser.error('Tutorials belong to planner verification')
+        parser.error('2545_DOC_TUTORIAL_OWNER: Tutorials belong to planner verification')
     if args.examples and book and any(not name.startswith(book + '/') for name in args.examples):
-        parser.error('Example paths must belong to the selected book')
+        parser.error('2536_DOC_EXAMPLE_OWNER: Example paths must belong to the selected book')
     if args.update_tutorials:
         (ROOT / 'docs/planner/TUTORIALS.md').write_text(tutorial_index())
     print(check(book=book))

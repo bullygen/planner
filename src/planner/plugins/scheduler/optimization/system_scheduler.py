@@ -24,7 +24,7 @@ from planner.errors import PlannerError
 from planner.plugins.experiment.design.programs import SYSTEM_DOMAIN, validate_system_goals
 from planner.plugins.scheduler.checker import check_schedule
 from planner.plugins.scheduler.constraints.concurrent_resources import add_capacity, goal_action
-from planner.plugins.scheduler.constraints.formulas import install_formula_constraints, install_precedence, last_start_slot, precedence_bounds
+from planner.plugins.scheduler.constraints.formulas import grid_windows, install_formula_constraints, install_precedence, precedence_bounds
 from planner.plugins.scheduler.optimization.statistics import GDS_FILES, SOLVER_METHODS, ProblemAudit, count_gds, measured_search, solver_options
 from planner.plugins.scheduler.constraints.preferences import install_preferences
 from planner.ports.runtime_budget import check_budget
@@ -135,17 +135,7 @@ class SystemScheduler:
             block_configuration_revalidation=False,
         )
 
-    def with_solver_method(self, method):
-        if method not in self.spec.capabilities['solver_methods']:
-            raise PlannerError('GDS_METHOD_UNAVAILABLE', 'Метод должен возвращать одно расписание')
-        bound = copy(self)
-        bound.solver_method = method
-        return bound
-
-    def with_twin(self, twin):
-        result = copy(self)
-        result.twin = twin
-        return result
+    from planner.plugins.scheduler.optimization.statistics import with_solver_method, with_twin
 
     @staticmethod
     def method_for(goals, preferences, objectives):
@@ -230,18 +220,10 @@ class SystemScheduler:
         bounds = precedence_bounds(goals, precedences, scene.horizon_s, earliest=starts, deadlines=deadlines)
         windows_by_goal = {}
         for goal in goals:
-            length = gds.duration_slots(goal.duration_s, quantum)
-            windows = []
             low, high = bounds.get(goal.name, (starts.get(goal.name, 0.), math.inf))
-            deadline = deadlines.get(goal.name, scene.horizon_s)
-            intervals = [(w.start_s, w.end_s) for w in goal.windows] or [(0., scene.horizon_s)]
-            for begin, end in intervals:
-                first = math.ceil(max(low, begin) / quantum)
-                last = last_start_slot(min(deadline, end), goal.duration_s, quantum, latest=high)
-                if goal.name in contact_starts:
-                    last = min(last, contact_starts[goal.name])
-                if first <= last:
-                    windows.append(gds.Window(first, min(horizon, last + length)))
+            windows = grid_windows(goal, low, deadlines.get(goal.name, scene.horizon_s), quantum,
+                                   gds.duration_slots(goal.duration_s, quantum), latest=high,
+                                   last_allowed=contact_starts.get(goal.name, math.inf), horizon=horizon)
             if not windows and not goal.optional:
                 return schedule(
                     "no-system-window",

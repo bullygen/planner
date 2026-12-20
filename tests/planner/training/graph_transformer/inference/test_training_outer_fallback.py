@@ -69,7 +69,7 @@ def outer_fixture(runtime_fixture, monkeypatch, tmp_path):
             objective_units={spec['name']: '1' for spec in candidate.snapshot.config['objectives']})
 
     data.evaluate = evaluate
-    data.optimize = lambda **kwargs: learned.LearnedOuterOptimizer(data.planner).optimize(
+    data.optimize = lambda **kwargs: learned.LearnedOuterOptimizer(data.planner.engine_context).optimize(
         data.intent, data.variables, data.evaluate, data.directory, population=4, **kwargs)
     return data
 

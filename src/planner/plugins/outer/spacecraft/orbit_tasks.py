@@ -22,7 +22,7 @@ CANDIDATE_VIEW = {
 }
 
 
-@project_task("search_orbit_windows", ('experimentintent',), (CandidateSearchResult,),
+@project_task("search_orbit_windows", (ExperimentIntent,), (CandidateSearchResult,),
     parameters_schema=object_schema({
         **{key: {'type': 'string'} for key in ('orbit_path', 'search_start_utc', 'search_end_utc')},
         **{key: {'type': 'number'} for key in ('max_mean_projection_m', 'search_step_s', 'max_gap_s')},
@@ -37,10 +37,10 @@ def SearchOrbitWindows(context, obj, attributes):
                                     context.planner.project.name, **attributes))
 
 
-@project_task("materialize_orbit_window", ('candidatesearchresult',), (ExperimentIntent,),
+@project_task("materialize_orbit_window", (CandidateSearchResult,), (ExperimentIntent,),
     parameters_schema=object_schema({'candidate_index': {'type': 'integer'}, 'soap_step_s': {'type': 'number'},
         'max_rows': {'type': 'integer'}}, required=('candidate_index', 'soap_step_s'), error_code='0822_ORBIT_CANDIDATE_INVALID'),
-    input_formats={"candidatesearchresult": ("orbit-windows-1.0",)})
+    input_format_variants={"CandidateSearchResult": ("orbit-windows-1.0",)})
 def MaterializeOrbitWindow(context, obj, attributes):
     """Создать задачу для одного геометрического кандидата и подготовить таблицу SOAP."""
     # candidate_index и soap_step_s задаются явно; max_rows ограничивает размер OEM.
@@ -48,12 +48,12 @@ def MaterializeOrbitWindow(context, obj, attributes):
                                         context.planner.project.name, **attributes))
 
 
-@project_task("compare_orbit_windows", ('candidatesearchresult',), (OptimizationResult,),
+@project_task("compare_orbit_windows", (CandidateSearchResult,), (OptimizationResult,),
     parameters_schema=object_schema({'candidate_indices': {'type': 'array', 'minItems': 1, 'uniqueItems': True,
         'items': {'type': 'integer', 'minimum': 0}}, 'soap_step_s': {'type': 'number'},
         'max_rows': {'type': 'integer'}, 'repair_limit': {'type': 'integer', 'minimum': 0, 'maximum': 100}},
         required=('candidate_indices', 'soap_step_s'), error_code='0822_ORBIT_CANDIDATE_INVALID'),
-    input_formats={"candidatesearchresult": ("orbit-windows-1.0",)})
+    input_format_variants={"CandidateSearchResult": ("orbit-windows-1.0",)})
 def CompareOrbitWindows(context, obj, attributes):
     """Серверный L1: оценить заданные окна через штатный L2–L4 и выделить Pareto front."""
     # Никакого physics proxy: infeasible окна исключаются, оценки кэшируются для resume.
@@ -74,7 +74,7 @@ def CompareOrbitWindows(context, obj, attributes):
     cache = EvaluationCache(context.planner.run_directory / "orbit-windows" / identity,
                             versions=context.planner.engine_context.software_manifest(),
                             input_provider=context.planner.engine_context.evaluation_inputs)
-    records, feasible = [], []
+    records = []
     for index in indices:
         if context.planner.control:
             context.planner.control()
@@ -90,15 +90,13 @@ def CompareOrbitWindows(context, obj, attributes):
         if evaluation.feasible and ((evaluation.science is None and any(s['source'] == 'science' for s in specs)) or any(
                 not finite_number(evaluation.objectives.get(s["name"])) for s in specs)):
             raise PlannerError("OBJECTIVE_UNAVAILABLE", "Допустимое окно требует конечных выбранных критериев и запрошенного L4")
-        record = {"candidate_index": index, "epoch_utc": intent.snapshot.epoch_utc,
+        records.append({"candidate_index": index, "epoch_utc": intent.snapshot.epoch_utc,
             "intent": intent.name, "evaluation": evaluation.name, "cache_key": key,
             "schedule": evaluation.schedule.name, "feasible": evaluation.feasible,
-            "objectives": evaluation.objectives}
-        records.append(record)
-        if evaluation.feasible:
-            feasible.append(record)
+            "objectives": evaluation.objectives})
         if context.planner.progress:
             context.planner.progress({"completed_windows": len(records), "window_count": len(indices)})
+    feasible = [row for row in records if row["feasible"]]
     front = _measured_front(feasible, specs)
     return context.keep(OptimizationResult(name="orbit-comparison", mode="pareto", results={
         "front": front, "records": records, "feasible_count": len(feasible), "evaluation_count": len(records),

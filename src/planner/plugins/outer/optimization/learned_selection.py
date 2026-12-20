@@ -61,6 +61,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
     """Последовательный проход: число intent/graph/plan в RAM не растёт с pool."""
     from planner.plugins.training.graph_transformer.inference.engine import value_prediction
     eligible, scores, records = [], [], []
+    details = {'screening': records, 'generation': generation}
     tolerance = configuration.get('ood_range_tolerance', 0.)
     plugins = planner.registry.application_plugins()
     maximum = configuration.get('max_nodes')
@@ -77,13 +78,13 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
             plan = run_teacher(prepared)
             record['teacher'] = metadata
             record['structural_feasible'] = plan.status == 'FEASIBLE'
-            if plan.status == 'FEASIBLE':
+            if record['structural_feasible']:
                 try:
                     prediction = value_prediction(bundle, candidate, plan, graph, role='l1_values',
                                                   plugins=plugins)
                     metrics = prediction.get('metrics') if isinstance(prediction, dict) else None
-                    if (not isinstance(metrics, dict) or any(type(metrics.get('objective:' + spec['name'])) not in (int, float)
-                            or not np.isfinite(metrics['objective:' + spec['name']]) for spec in objective_specs)):
+                    if (not isinstance(metrics, dict) or any(not finite_number(
+                            metrics.get('objective:' + spec['name'])) for spec in objective_specs)):
                         raise PlannerError('MODEL_PREDICTION_INVALID', 'Нужны конечные прогнозы всех objectives L1')
                 except PlannerError as error:
                     if error.code not in ('0705_MODEL_INFERENCE_FAILED', '0712_MODEL_PREDICTION_INVALID'):
@@ -95,7 +96,7 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
                     scores.append(_minimize(metrics, objective_specs, prefix='objective:'))
         records.append(record)
         if reason:
-            return None, {'fallback_reason': reason, 'screening': records, 'generation': generation}
+            return None, details | {'fallback_reason': reason}
     if len(records) != total:
         raise PlannerError('OUTER_SELECTION_INVALID', 'Число кандидатов изменилось во время отбора')
     try:
@@ -103,12 +104,12 @@ def screen_candidates(planner, bundle, candidates, count, *, total, seed, genera
     except PlannerError as error:
         if error.code != '0712_MODEL_PREDICTION_INVALID':
             raise
-        return None, {'fallback_reason': error.code, 'screening': records, 'generation': generation}
+        return None, details | {'fallback_reason': error.code}
     exploit = max(0, count - int(np.ceil(count * configuration['exploration_fraction'])))
     selected = ranked[:exploit]
     used = set(selected)
     remaining = [index for index in range(total) if index not in used]
     rng = np.random.default_rng(seed + generation)
-    selected.extend(int(index) for index in rng.choice(remaining, size=count-len(selected), replace=False))
-    return selected, {'screening': records, 'selected_indices': selected, 'generation': generation,
-                      'exploration_count': count - min(exploit, len(ranked))}
+    explore = count - len(selected)
+    selected.extend(int(index) for index in rng.choice(remaining, size=explore, replace=False))
+    return selected, details | {'selected_indices': selected, 'exploration_count': explore}

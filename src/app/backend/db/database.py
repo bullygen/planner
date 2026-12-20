@@ -4,12 +4,11 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
-from alembic import command
-from alembic.config import Config
-from sqlalchemy import URL, create_engine, event, text
+from sqlalchemy import URL, create_engine, event, inspect, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
+from aps_app.db import schema
 from planner.errors import PlannerError
 
 
@@ -26,7 +25,6 @@ class Database:
                 connection.isolation_level = None
                 connection.execute('PRAGMA busy_timeout=30000')
                 connection.execute('PRAGMA foreign_keys=ON')
-                connection.execute('PRAGMA journal_mode=WAL')
         if migrate:
             self.migrate()
 
@@ -83,14 +81,21 @@ class Database:
         with self.transaction(write=True) as connection:
             if self.dialect == 'postgresql':
                 connection.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': 1095783217})
-            upgrade_schema(connection)
+
+            tables = set(inspect(connection).get_table_names())
+            if not tables:
+                schema.metadata.create_all(connection, checkfirst=False)
+                schema.version.create(connection)
+                connection.execute(schema.auth_control.insert(), {'id': 1})
+                connection.execute(schema.resource_control.insert(), {'id': 1})
+                connection.execute(schema.installation_settings.insert(), {'name': 'resource-policy'})
+                connection.execute(schema.version.insert(), {'version_num': schema.SERVICE_REVISION})
+            elif (tables != schema.metadata.tables.keys() | {schema.version.name}
+                  or connection.scalars(select(schema.version)).all() != [schema.SERVICE_REVISION]):
+                raise PlannerError('METADATA_LAYOUT_INVALID', 'Укажите пустую базу или базу текущей версии APS')
+        if self.dialect == 'sqlite':
+            with self.engine.connect() as connection:
+                connection.exec_driver_sql('PRAGMA journal_mode=WAL')
 
     def close(self):
         self.engine.dispose()
-
-
-def upgrade_schema(connection, revision='head'):
-    config = Config(attributes={'connection': connection})
-    config.set_main_option('script_location', str(Path(__file__).parent / 'migrations'))
-    config.set_main_option('recursive_version_locations', 'true')
-    command.upgrade(config, revision)

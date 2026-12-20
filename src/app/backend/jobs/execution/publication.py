@@ -7,10 +7,6 @@ from planner.errors import PlannerError
 from planner.storage.local_project_store import atomic_json, digest
 
 
-def request_identity(request):
-    return {'request_sha256': digest(request), 'idempotency_key': request.get('idempotency_key')}
-
-
 def reconcile_completion(store, jobs, job, *, request=None):
     """A committed manifest is the completion receipt, even if the child lost its DB update.
 
@@ -25,7 +21,7 @@ def reconcile_completion(store, jobs, job, *, request=None):
     request = jobs.read_request(job) if request is None else request
     if (not isinstance(manifest, RunManifest) or manifest.state != 'COMPLETE'
             or manifest.project_fingerprint != job['fingerprint']
-            or manifest.provenance.get('job_request') != request_identity(request)):
+            or manifest.provenance.get('request_sha256') != digest(request)):
         raise PlannerError('JOB_PUBLICATION_CONFLICT', 'Публикация не принадлежит этому запросу')
     items = current.get_all()
     for output in manifest.provenance.get('outputs', ()):

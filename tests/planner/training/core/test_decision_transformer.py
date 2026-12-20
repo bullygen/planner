@@ -18,7 +18,7 @@ def test_comparison_checks_saved_models_without_graph_transformer_benchmark(monk
     with MissionPlanner(store.create('comparison'), artifact_store=store) as planner:
         monkeypatch.setitem(sys.modules, 'planner.plugins.training.graph_transformer.evaluation.benchmark', None)
         cases = DataProduct(name='heldout', format_id=dt.CASES, data={'cases': []})
-        result = planner.run_task(cases, task=dt.ComparePolicies.TASK, scratch=cases,
+        result = planner.run_task(cases, task=dt.ComparePolicies.name, scratch=cases,
                                   adapted=cases, raise_on_error=False)
         assert not result.ok and 'EXTERNAL_MODEL_REQUIRED' in result.error
 

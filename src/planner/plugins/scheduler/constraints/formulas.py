@@ -34,6 +34,23 @@ def last_start_slot(finish, duration, quantum, *, origin=0., latest=math.inf):
     return slot
 
 
+def grid_windows(goal, lower, upper, quantum, length, *, origin=0., latest=math.inf,
+                 last_allowed=math.inf, horizon=None):
+    """Пересечь окна со сроками, затем округлить последний старт и прибавить длину в слотах."""
+    import gds
+    windows = []
+    intervals = [(w.start_s, w.end_s) for w in goal.windows] or [(0., upper)]
+    for begin, end in intervals:
+        start, finish = max(lower, begin), min(upper, end)
+        if horizon is None and start + goal.duration_s > finish:
+            continue
+        first = math.ceil((start - origin) / quantum)
+        last = min(last_allowed, last_start_slot(finish, goal.duration_s, quantum, origin=origin, latest=latest))
+        if first <= last:
+            windows.append(gds.Window(first, last + length if horizon is None else min(horizon, last + length)))
+    return windows
+
+
 def precedence_bounds(goals, rules, horizon_s, *, earliest=None, deadlines=None):
     """Propagate only bounds implied by goal duration, deadlines and required predecessors."""
     from graphlib import CycleError, TopologicalSorter

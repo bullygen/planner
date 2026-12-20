@@ -126,7 +126,8 @@ def test_incomplete_momentum_trace_never_becomes_zero_growth(damage):
 ])
 def test_policy_errors_precede_any_native_or_physical_call(change):
     raw=configuration(); change(raw)
-    with pytest.raises(PlannerError): validate(NS(domain='spacecraft',config={'scheduling_preferences':raw}),[goal()])
+    code = '1137_SCHEDULING_PREFERENCES_INVALID'
+    with pytest.raises(PlannerError, match=code): validate(NS(domain='spacecraft',config={'scheduling_preferences':raw}),[goal()])
 
 
 class CallbackFixture:

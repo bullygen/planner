@@ -43,7 +43,7 @@ class JobManager:
     def execution_kind(self, operation, attributes):
         """Выбор делает установленный код, не переданный пользователем номер очереди."""
         descriptor = self.catalogue.resolve(operation, attributes)
-        if descriptor.side_effect_class == 'read' and descriptor.task is not None:
+        if descriptor.side_effect_class == 'read' and descriptor.role == 'task':
             raise PlannerError('TASK_READ_ONLY', 'Представление читается через GET API, без очереди вычислений')
         if descriptor.execution_kind not in {'worker', 'trainer'}:
             raise PlannerError('OPERATION_NOT_HEAVY', 'Эта операция не является worker job')
@@ -90,11 +90,8 @@ class JobManager:
             from aps_app.jobs.execution.receipt import require_environment
             require_environment(requirements, selected_environment[1]['digest'] if selected_environment is not None else None)
             requested = attributes.get("compute_budget")
-            if operation == 'run_task':
-                task = self.registry.task(attributes['task'])
-                subject = planner.materialize(subject)
-                declared = task.submission_budget(subject, attributes)
-                declared_requirements = task.execution_requirements(subject, attributes)
+            if operation == 'run_task' and (limits := self.registry.task(attributes['task']).limits):
+                declared, declared_requirements = limits(planner.materialize(subject), attributes)
                 if any(key in requirements and requirements[key] != value for key, value in declared_requirements.items()):
                     raise PlannerError('EXECUTION_REQUIREMENTS_INVALID', 'Провайдер изменил обязательный тип executor')
                 requirements |= declared_requirements
@@ -143,7 +140,7 @@ class JobManager:
             atomic_json(directory / "input-project.json", raw_project)
             snapshot = self.store.put_artifact_file(project_id, directory / 'input-project.json',
                 role='job-input-project', media_type='application/json')
-            envelope = JobEnvelope.create(name=job_id, job_id=job_id, project_id=project_id,
+            envelope = JobEnvelope(name=job_id, project_id=project_id,
                 operation=operation, object_name=object_name, attributes=attributes, owner=owner,
                 execution_kind=kind, execution_requirements=requirements, operation_contract=contract,
                 project_fingerprint=expected_fingerprint, input_project=snapshot, input_artifacts=inputs,
@@ -152,7 +149,7 @@ class JobManager:
                 retry_policy='manual' if descriptor.side_effect_class == 'external' else 'recompute')
             request = envelope.to_dict()
             atomic_json(directory / "request.json", request)
-            self.queue.insert_job(request, connection=connection)
+            self.queue.insert_job(request, envelope.content_key(), connection=connection)
         return self.queue.get(job_id, connection=connection)
 
     def read_request(self, job, *, control=None):
@@ -177,8 +174,8 @@ class JobManager:
             envelope = JobEnvelope.from_dict(value)
         except Exception as error:
             raise PlannerError('JOB_ENVELOPE_INVALID', 'Некорректный переносимый запрос') from error
-        if (envelope.to_dict() != value or envelope.idempotency_key != fixed['idempotency_key']
-                or envelope.job_id != job['id'] or envelope.project_id != job['project_id']):
+        if (envelope.to_dict() != value or envelope.content_key() != fixed['idempotency_key']
+                or envelope.name != job['id'] or envelope.project_id != job['project_id']):
             raise PlannerError('JOB_ENVELOPE_INVALID', 'Конверт не соответствует записи задания')
         from aps_app.jobs.offline.bundle import checked_digest, verify_reference
         try:

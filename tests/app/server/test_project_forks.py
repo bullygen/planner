@@ -1,5 +1,6 @@
 """Independent project copies retain permitted versions, owned data and source."""
 
+from planner.domain import ArtifactRef
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -135,9 +136,9 @@ def test_fork_reuses_tables_from_selected_revision_after_installation_replacemen
     target = fork['project_id']
     assert recorded_inputs(store, target) == old
     assert service.read(target, 'main', 'other')['soap_tables'] == old_listing
-    private_file = recorded_inputs(store, source)['new.dat']['relative_path']
+    private_file = ArtifactRef.from_dict(recorded_inputs(store, source)['new.dat']).relative_path
     assert not (store.project_path(target)/private_file).exists()
-    ref = old['eop.txt']['relative_path']
+    ref = ArtifactRef.from_dict(old['eop.txt']).relative_path
     assert (store.project_path(target)/ref).read_bytes() == b'first scientific table'
     assert (store.project_path(target)/ref).samefile(store.project_path(source)/ref)
 

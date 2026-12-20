@@ -32,7 +32,7 @@ def routine_input(domain="antennaarray"):
         simulator_action="antenna_track" if antenna else "stop", science_hook="eop" if antenna else None,
         effects={"resources": ["station" if antenna else "spacecraft"]})
     engines = SimpleNamespace(resolve=lambda kind, context: SimpleNamespace(spec=SimpleNamespace(
-        plugin_id=getattr(context.profile, kind), capabilities={"routine_conditions": True})))
+        name=getattr(context.profile, kind), capabilities={"routine_conditions": True})))
     return intent, routine, engines
 
 

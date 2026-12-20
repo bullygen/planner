@@ -50,10 +50,10 @@ def test_complete_action_vocabulary_maps_explicit_modes_without_changing_base():
 
 def test_adapter_sequence_copies_nested_base_and_replaces_previous_modes(tmp_path):
     class Capture(SoapSimulator):
-        def _execute(self, prepared, **kwargs):
-            return prepared
+        def _execute(self, payload, **kwargs):
+            return payload
     base = payload(); original = deepcopy(base)
-    simulator = Capture(root=tmp_path / 'soap', auto_update=False)
+    simulator = Capture(root=tmp_path / 'soap')
     first = simulator.run_sequence(base, action_sequence(NS(actions=actions())))
     second = simulator.run_sequence(base, [])
     assert base == original
@@ -98,7 +98,7 @@ def test_twin_changes_only_execution_epoch_horizon_and_commands_before_adapter()
 def test_native_result_available_when_postprocessing_raises(monkeypatch):
     from tests.planner.spacecraft.test_spacecraft_thermal_contract import plan
     from planner.plugins.twin.spacecraft import soap_twin
-    from planner.ports.simulator import SimulationResult, SimulationStatus
+    from soap_adapter.contracts import SimulationResult, SimulationStatus
     result = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal-result')
     class Capture:
         def run_sequence(self, *args, **kwargs): return result

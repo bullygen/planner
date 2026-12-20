@@ -41,7 +41,7 @@ def test_http_reader_and_externalized_samples_never_load_blobs_or_start_engines(
         assert row['science']['realized_mean'] is None and row['science']['paired_samples'] == 0
         catalogue = client.get('/api/catalogue')
         assert catalogue.status_code == 200
-        assert catalogue.json()['tasks']['failure_comparison']['read_only']
+        assert catalogue.json()['public_operations']['failure_comparison']['side_effect_class'] == 'read'
         # The constructor reads the installed contract. Removed legacy fragments
         # must not become an alternate view or cause a calculation.
         for asset in ('failure-comparison.html', 'failure-comparison.js'):

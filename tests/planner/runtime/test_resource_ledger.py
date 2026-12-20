@@ -63,11 +63,11 @@ def test_streaming_and_retained_pass_have_same_physics_and_do_not_mutate_input()
     emitted = []
     report = SpacecraftResourceLedger().evaluate(plan, sample_sink=emitted.append)
     assert emitted == rows and plan.to_dict() == before
-    assert report.status == "INVALID" and len(report.violations) == len(violations)
-    assert report.summary["samples"] == len(rows) == 3 and report.summary["retained_samples"] == 0
-    assert report.final_state["temperature_k"] == state["temperature_k"]
-    assert [v["time_range"] for v in report.violations] == [v.time_range for v in violations]
-    assert next(v for v in report.violations if v["code"] == "1496_TEMPERATURE_LIMIT")["time_range"][0] == pytest.approx(2.5)
+    assert report["status"] == "INVALID" and len(report["violations"]) == len(violations)
+    assert report["summary"]["samples"] == len(rows) == 3 and report["summary"]["retained_samples"] == 0
+    assert report["final_state"]["temperature_k"] == state["temperature_k"]
+    assert [v["time_range"] for v in report["violations"]] == [v.time_range for v in violations]
+    assert next(v for v in report["violations"] if v["code"] == "1496_TEMPERATURE_LIMIT")["time_range"][0] == pytest.approx(2.5)
     assert rows[1]["thermal_limit_crossings"][0]["time_s"] == pytest.approx(2.5)
 
 
@@ -86,33 +86,33 @@ def test_full_energy_ledger_includes_efficiencies_and_curtailment(surplus, initi
     resources["solar_generation_w"][0]["value"] = 56. if surplus else 0.
     resources["base_power_w"][0]["value"] = 28.
     result = SpacecraftResourceLedger().evaluate(plan)
-    assert result.status == "VALID"
+    assert result["status"] == "VALID"
     expected_change = (0. if initial == 70 else 28. * 6 * .9) if surplus else -28. * 6 / .8
-    assert result.summary["stored_energy_change_j"] == pytest.approx(expected_change, abs=1e-7)
-    assert result.summary["energy_balance_residual_j"] == pytest.approx(0., abs=1e-7)
-    assert result.summary["curtailed_energy_j"] == pytest.approx(168. if initial == 70 else 0.)
-    assert result.summary["conservation_checks"]["energy"]["passed"]
+    assert result["summary"]["stored_energy_change_j"] == pytest.approx(expected_change, abs=1e-7)
+    assert result["summary"]["energy_balance_residual_j"] == pytest.approx(0., abs=1e-7)
+    assert result["summary"]["curtailed_energy_j"] == pytest.approx(168. if initial == 70 else 0.)
+    assert result["summary"]["conservation_checks"]["energy"]["passed"]
 
 
 def test_independent_conservation_check_rejects_inconsistent_step_output(monkeypatch):
     from planner.plugins.twin.spacecraft.equipment import ledger as spacecraft_ledger
-    actual = spacecraft_ledger.spacecraft_resource_trace
+    actual = spacecraft_ledger.resource_trace
     def corrupted(*args, **kwargs):
         violations, trace, final = actual(*args, **kwargs)
         final["storage_used_bytes"][0] += 1000.
         return violations, trace, final
-    monkeypatch.setattr(spacecraft_ledger, "spacecraft_resource_trace", corrupted)
+    monkeypatch.setattr(spacecraft_ledger, "resource_trace", corrupted)
     report = SpacecraftResourceLedger().evaluate(plan_with_thermal())
-    assert report.status == "INVALID"
-    assert not report.summary["conservation_checks"]["storage"]["passed"]
-    assert report.violations[-1]["code"] == "1798_STORAGE_CONSERVATION"
+    assert report["status"] == "INVALID"
+    assert not report["summary"]["conservation_checks"]["storage"]["passed"]
+    assert report["violations"][-1]["code"] == "1798_STORAGE_CONSERVATION"
 
 
 def test_unknown_thermal_and_fifo_coverage_do_not_become_valid():
     plan = schedule()
     result = SpacecraftResourceLedger(required_coverage=("thermal", "data_lineage")).evaluate(plan)
-    assert result.status == "UNKNOWN"
-    assert result.final_state["temperature_k"] is None and result.coverage["data_lineage"] == "not_modeled"
+    assert result["status"] == "UNKNOWN"
+    assert result["final_state"]["temperature_k"] is None and result["coverage"]["data_lineage"] == "not_modeled"
 
 
 def test_missing_native_fuel_trace_is_unknown_not_physical_failure():
@@ -121,11 +121,11 @@ def test_missing_native_fuel_trace_is_unknown_not_physical_failure():
     plan.snapshot.config["soap_payload"]["control_systems"] = {
         "pulse_engines": {"count": 1, "parameters": [{"propellant_mass_kg": initial}]}}
     result = SpacecraftResourceLedger().evaluate(plan)
-    assert result.status == "UNKNOWN" and result.final_state["propellant_kg"] is None
-    assert result.summary["violation_severity_counts"]["unknown"] == 1
-    assert result.summary["violation_severity_counts"]["hard"] == 0
-    assert result.units["final_state.propellant_kg"] == "kg"
-    assert result.units["summary.unique_delivered_bytes"] == "byte"
+    assert result["status"] == "UNKNOWN" and result["final_state"]["propellant_kg"] is None
+    assert result["summary"]["violation_severity_counts"]["unknown"] == 1
+    assert result["summary"]["violation_severity_counts"]["hard"] == 0
+    assert result["units"]["final_state.propellant_kg"] == "kg"
+    assert result["units"]["summary.unique_delivered_bytes"] == "byte"
 
 
 def test_violation_output_is_bounded_but_count_and_sink_are_complete():
@@ -137,10 +137,10 @@ def test_violation_output_is_bounded_but_count_and_sink_are_complete():
     delivered = []
     result = SpacecraftResourceLedger(max_violation_records=5).evaluate(
         plan, violation_sink=lambda row: delivered.append(row["name"]))
-    assert result.status == "INVALID" and len(result.violations) == 5
-    assert result.summary["samples"] == 600
-    assert result.summary["violation_records"] == len(delivered) == 601
-    assert result.summary["violations_truncated"] and result.summary["retained_samples"] == 0
+    assert result["status"] == "INVALID" and len(result["violations"]) == 5
+    assert result["summary"]["samples"] == 600
+    assert result["summary"]["violation_records"] == len(delivered) == 601
+    assert result["summary"]["violations_truncated"] and result["summary"]["retained_samples"] == 0
 
 
 def test_battery_limits_use_actual_crossing_and_preserve_negative_proposal():
@@ -150,12 +150,12 @@ def test_battery_limits_use_actual_crossing_and_preserve_negative_proposal():
     resources["solar_generation_w"][0]["value"] = 0.
     resources["base_power_w"][0]["value"] = 28. * 3600.
     result = SpacecraftResourceLedger().evaluate(plan)
-    reserve = next(v for v in result.violations if v["code"] == "0118_BATTERY_RESERVE")
-    critical = next(v for v in result.violations if v["code"] == "0116_BATTERY_CRITICAL")
+    reserve = next(v for v in result["violations"] if v["code"] == "0118_BATTERY_RESERVE")
+    critical = next(v for v in result["violations"] if v["code"] == "0116_BATTERY_CRITICAL")
     assert reserve["time_range"][0] == pytest.approx(.25)
     assert critical["time_range"][0] == pytest.approx(.5)
-    assert result.final_state["battery_charge_ah"] == pytest.approx(-5.5)
-    assert result.status == "INVALID"
+    assert result["final_state"]["battery_charge_ah"] == pytest.approx(-5.5)
+    assert result["status"] == "INVALID"
 
 
 def test_capacity_above_legacy_bound_requires_explicit_configuration_passport():
@@ -171,7 +171,7 @@ def test_capacity_above_legacy_bound_requires_explicit_configuration_passport():
     intent = ExperimentIntent(name="source", snapshot=plan.snapshot.clone(), goals=plan.goals.clone())
     plan.snapshot = attach_passport(intent, product).snapshot
     result = SpacecraftResourceLedger().evaluate(plan)
-    assert result.status == "VALID" and result.final_state["battery_charge_ah"] > 60.
+    assert result["status"] == "VALID" and result["final_state"]["battery_charge_ah"] > 60.
     assert plan.snapshot.config["resources"]["battery"]["capacity_ah"] == 100.
 
 
@@ -181,8 +181,8 @@ def test_sink_cannot_modify_integrator_state_and_cancellation_propagates():
         row["battery_charge_ah"] = -999.
         row["storage_used_bytes"][0] = -999.
     result = SpacecraftResourceLedger().evaluate(plan, sample_sink=changed)
-    assert result.final_state["battery_charge_ah"] > 60.
-    assert result.final_state["storage_used_bytes"][0] == 0.
+    assert result["final_state"]["battery_charge_ah"] > 60.
+    assert result["final_state"]["storage_used_bytes"][0] == 0.
     calls = []
     def check():
         calls.append(1)
@@ -203,9 +203,9 @@ def test_unique_data_balance_at_two_600_mbit_links(mode, unique_rate):
         parameters={"channel_rates_bps": [600e6, 600e6], "data_mode": mode, "group_fractions": routing,
                     "additional_power_w": 0.})]
     result = SpacecraftResourceLedger().evaluate(plan)
-    assert result.summary["unique_delivered_bytes"] == pytest.approx(6 * unique_rate)
-    assert result.summary["storage_balance_residual_bytes"] == pytest.approx(0., abs=1e-6)
-    assert result.final_state["storage_used_bytes"][0] == pytest.approx(2e9 - 6 * unique_rate)
+    assert result["summary"]["unique_delivered_bytes"] == pytest.approx(6 * unique_rate)
+    assert result["summary"]["storage_balance_residual_bytes"] == pytest.approx(0., abs=1e-6)
+    assert result["final_state"]["storage_used_bytes"][0] == pytest.approx(2e9 - 6 * unique_rate)
 
 
 def test_unknown_action_power_does_not_become_zero_consumption():
@@ -213,8 +213,8 @@ def test_unknown_action_power_does_not_become_zero_consumption():
     plan.actions = [Action(name="unknown-load", goal_id="unknown-load", kind="hold", target_id="", start_s=0., duration_s=1.)]
     received = []
     result = SpacecraftResourceLedger().evaluate(plan, sample_sink=received.append)
-    assert result.status == "UNKNOWN" and result.final_state == {} and not received
-    assert result.summary["missing_action_power"] == ["unknown-load"]
+    assert result["status"] == "UNKNOWN" and result["final_state"] == {} and not received
+    assert result["summary"]["missing_action_power"] == ["unknown-load"]
 
 
 def test_long_horizon_does_not_allocate_regular_grid_before_cancellation():
@@ -257,13 +257,13 @@ def test_registered_task_publishes_streams_and_keeps_input_without_soap(tmp_path
     assert not list((store.project_path("ledger") / "tmp").glob("resource-ledger-*"))
 
 
-def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_resources(tmp_path):
+def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_resources(tmp_path, monkeypatch):
     from planner.runtime.extensions import ApplicationPlugin
     from planner import MissionPlanner
     from planner.runtime.registry import engine_spec
     from planner.domain import EngineProfile, Goals, ModelSnapshot, ScheduleCandidate
     from planner.plugins.twin.ledger_task import EvaluateResourceLedger
-    from planner.plugins.twin.resource_ledger import ResourceLedgerReport
+    from planner.plugins.twin.resource_ledger import ledger_report
     from planner.storage.local_project_store import ProjectStore
 
     class Laboratory:
@@ -276,7 +276,7 @@ def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_res
         def evaluate(self, plan, *, sample_sink, violation_sink, control_check):
             control_check()
             sample_sink({"time_s": 1., "dose": .5})
-            return ResourceLedgerReport("VALID", {"dose": .5}, {"samples": 1}, {"dose": "modeled"}, {"dose": "Gy"}, ())
+            return ledger_report("VALID", {"dose": .5}, {"samples": 1}, {"dose": "modeled"}, {"dose": "Gy"}, [])
     def register(registry, **kwargs):
         registry.register(Laboratory())
     store = ProjectStore(tmp_path)
@@ -290,3 +290,19 @@ def test_generic_ledger_task_accepts_unrelated_instrument_without_spacecraft_res
     result = planner.run_task(plan, task="evaluate_resource_ledger")
     assert result.data["final_state"] == {"dose": .5} and result.data["units"] == {"dose": "Gy"}
     assert len(checks) >= 2  # During the model step and before CAS publication.
+    for damage in ({"status": "UNEXPECTED"}, {"final_state": {"dose": float("inf")}}, {"summary": []}):
+        monkeypatch.setattr(Laboratory, "evaluate", lambda self, plan, **kwargs: result.data | damage)
+        failure = planner.run_task(plan, task="evaluate_resource_ledger", raise_on_error=False)
+        assert not failure["status"] and "1032_RESOURCE_LEDGER_INVALID" in failure["error"]
+
+
+def test_ledger_validates_passport_and_subsystems_once():
+    from unittest.mock import patch
+    from planner.plugins.twin.spacecraft.equipment import battery
+    from planner.plugins.twin.spacecraft.telemetry import passport
+    from planner.plugins.twin.spacecraft import spacecraft_thermal
+    with patch.object(passport, 'checked_passport', wraps=passport.checked_passport) as registry, \
+         patch.object(battery, 'validate_battery', wraps=battery.validate_battery) as energy, \
+         patch.object(spacecraft_thermal, 'validate_thermal', wraps=spacecraft_thermal.validate_thermal) as heat:
+        SpacecraftResourceLedger().evaluate(schedule())
+    assert [registry.call_count, energy.call_count, heat.call_count] == [1, 1, 1]

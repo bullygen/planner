@@ -43,9 +43,9 @@ def test_native_early_success_does_not_claim_configured_restart_limit():
 def test_problem_audit_sums_initial_repair_and_fallback_solver_once():
     with measure_gds() as counters:
         audit = ProblemAudit()
-        problem = audit.compile(gds.make_parallel_jobs(1, 1, [1, 1], capacity=1))
-        audit.solve("min_conflicts", gds.min_conflicts, problem, [0, 0], options())
-        audit.solve("solve_gds", gds.solve_gds, problem, options())
+        audit.compile(gds.make_parallel_jobs(1, 1, [1, 1], capacity=1))
+        audit.search("min_conflicts", options(), [0, 0])
+        audit.search("solve_gds", options())
     result = counters.result()
     assert result["compiled_problems"] == 1 and result["native_solver_invocations"] == 2
     assert result["min_conflicts_calls"] == 4 and result["repair_steps"] == 20
@@ -75,27 +75,29 @@ def test_nested_rejected_candidates_and_repair_do_not_double_count():
     assert independent.result()["compiled_problems"] == 0
 
 
-def test_native_exception_records_actual_provider_calls_but_not_fabricated_restarts():
+def test_native_exception_records_actual_provider_calls_but_not_fabricated_restarts(monkeypatch):
     with measure_gds() as counters:
         audit = ProblemAudit()
-        problem = audit.compile(gds.make_parallel_jobs(1, 1, [1], capacity=1))
+        audit.compile(gds.make_parallel_jobs(1, 1, [1], capacity=1))
         def fails(*args):
             count_gds(transition_provider_calls=1)
             raise RuntimeError("fixture")
+        monkeypatch.setattr(gds, "solve_gds", fails)
         with pytest.raises(RuntimeError, match="fixture"):
-            audit.solve("solve_gds", fails, problem, options())
+            audit.search("solve_gds", options())
     result = counters.result()
     assert result["transition_provider_calls"] == 1 and result["native_solver_failures"] == 1
     assert result["actual_restarts"] is None and not result["complete"]
     assert not sum_gds([{"gds": result}])["complete"]
 
 
-def test_incomplete_result_and_missing_method_are_not_silently_accepted():
+def test_incomplete_result_and_missing_method_are_not_silently_accepted(monkeypatch):
     with measure_gds() as counters:
         audit = ProblemAudit()
-        problem = audit.compile(gds.make_parallel_jobs(1, 1, [1], capacity=1))
+        audit.compile(gds.make_parallel_jobs(1, 1, [1], capacity=1))
+        monkeypatch.setattr(gds, "solve_gds", lambda *args: NS())
         with pytest.raises(PlannerError, match="GDS_COUNTER_API_REQUIRED"):
-            audit.solve("solve_gds", lambda *args: NS(), problem, options())
+            audit.search("solve_gds", options())
     assert not counters.result()["complete"]
     assert sum_gds([{}])["actual_restarts"] is None
 
@@ -126,9 +128,9 @@ def test_public_diagnostics_preserve_measured_work_on_native_failure(fail_at):
     problem.set_network_weight_provider(provider, "fixture")
     with measure_gds() as counters:
         audit = ProblemAudit()
-        compiled = audit.compile(problem)
+        audit.compile(problem)
         with pytest.raises(LookupError) as caught:
-            audit.solve("solve_gds", gds.solve_gds, compiled, options())
+            audit.search("solve_gds", options())
     assert caught.value is error and len(calls) == fail_at
     result = counters.result()
     diagnostics = result["last_native_failure"]

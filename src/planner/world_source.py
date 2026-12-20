@@ -103,7 +103,7 @@ class _SharedFields:
         if name in self.input_files and self.input_files[name] != ref:
             name = f'{self.owner}/{role}'
         if name in self.input_files and self.input_files[name] != ref:
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите разные проектные имена для входных файлов', file=name)
+            raise PlannerError('INPUT_NAME_OCCUPIED', 'Укажите разные проектные имена для входных файлов', file=name)
         self.input_files[name] = ref
         return name
 
@@ -487,7 +487,7 @@ def _value(node, sketch, names=None):
 def _world_function(tree):
     matches = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'make_world']
     if len(matches) != 1:
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите одну функцию make_world')
+        raise PlannerError('WORLD_FACTORY_INVALID', 'Укажите одну функцию make_world')
     return matches[0]
 
 
@@ -495,7 +495,7 @@ def _draft(function):
     first = function.body[0]
     if (not isinstance(first, ast.Assign) or not isinstance(first.value, ast.Call)
             or ast.unparse(first.value.func) not in ('WorldSketch', 'World.draft')):
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Начните make_world с объявления мира World')
+        raise PlannerError('WORLD_FACTORY_INVALID', 'Начните make_world с объявления мира World')
     return first.value
 
 
@@ -519,7 +519,7 @@ def _compact_inputs(inputs, name):
 def _input_declaration(call):
     value = next((kw.value for kw in call.keywords if kw.arg == 'inputs'), None)
     if value is not None and not isinstance(value, ast.Dict):
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите словарь входных данных в World.draft')
+        raise PlannerError('WORLD_INPUT_MAPPING', 'Укажите словарь входных данных в World.draft')
     return value
 
 
@@ -531,7 +531,7 @@ def _additional(function):
             and ast.unparse(assignment.targets[0]) == 'world.additional'):
         return len(body) - 1, None, {}
     if not isinstance(assignment.value, ast.Dict):
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите дополнительные объекты мира словарём')
+        raise PlannerError('WORLD_INPUT_MAPPING', 'Укажите дополнительные объекты мира словарём')
     start = len(body) - 2
     names = {}
     while start > 1:
@@ -540,7 +540,7 @@ def _additional(function):
             break
         name = stmt.targets[0].id
         if name in names or name in ('world', 'deepcopy'):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Задайте общие данные отдельными переменными')
+            raise PlannerError('WORLD_INPUT_EXPRESSION', 'Задайте общие данные отдельными переменными')
         names[name] = _literal(stmt.value, {})
         start -= 1
     return start, assignment.value, names
@@ -564,10 +564,10 @@ def _literal(node, names=None):
                 else:
                     result = _literal(child, names)
                 if not isinstance(result, dict):
-                    raise PlannerError('WORLD_SOURCE_INVALID', 'Для общих полей нужен словарь')
+                    raise PlannerError('WORLD_INPUT_MAPPING', 'Для общих полей нужен словарь')
                 continue
             if not isinstance(key, ast.Constant) or type(key.value) is not str or key.value in explicit:
-                raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите разные строковые имена полей входных данных')
+                raise PlannerError('WORLD_INPUT_EXPRESSION', 'Укажите разные строковые имена полей входных данных')
             result[key.value] = _literal(child, names)
             explicit.add(key.value)
         return result
@@ -581,7 +581,7 @@ def _literal(node, names=None):
         value = ast.literal_eval(node)
         if value is None or type(value) in (str, bool, int) or type(value) is float and math.isfinite(value):
             return value
-    raise PlannerError('WORLD_SOURCE_INVALID', 'Во входах мира укажите значения Python или копии общих данных')
+    raise PlannerError('WORLD_INPUT_EXPRESSION', 'Во входах мира укажите значения Python или копии общих данных')
 
 
 def _headers(function):
@@ -616,7 +616,7 @@ def _python_value(value, indent, shared=None):
     if not isinstance(value, (dict, list)):
         if value is None or type(value) in (str, bool, int) or type(value) is float and math.isfinite(value):
             return repr(value)
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Проверьте тип и конечность значения входных данных')
+        raise PlannerError('WORLD_INPUT_VALUE', 'Проверьте тип и конечность значения входных данных')
     parts = []
     if shared and id(value) in shared:
         return _session_source(shared[id(value)], indent)
@@ -939,12 +939,12 @@ def _read_sketch(tree, name=None, templates=None, registered_files=None):
     if not (isinstance(first, ast.Assign) and [ast.unparse(x) for x in first.targets] == ['world']
             and isinstance(first.value, ast.Call) and ast.unparse(first.value.func) in ('WorldSketch','World.draft')
             and isinstance(last, ast.Return) and ast.unparse(last.value) == 'world'):
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Ожидается функция make_world с объявлением мира World')
+        raise PlannerError('WORLD_FACTORY_INVALID', 'Ожидается функция make_world с объявлением мира World')
     if first.value.args:
         name, = first.value.args
         sketch.name = ast.literal_eval(name)
         if not isinstance(sketch.name, str):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите название мира')
+            raise PlannerError('WORLD_NAME_REQUIRED', 'Укажите название мира')
     from planner.plugins.experiment.world.modules import selection
     names, targets = {}, {}
     for stmt in statements:
@@ -961,7 +961,7 @@ def _read_sketch(tree, name=None, templates=None, registered_files=None):
                       ast.unparse(obj.func) == 'world.receiver' and len(obj.args) == 1 and not obj.keywords):
                     method = sketch.receiver(_value(obj.args[0], sketch, names)).configure
                 else:
-                    raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите действие мира или приёмника')
+                    raise PlannerError('WORLD_OPERATION_UNKNOWN', 'Выберите действие мира или приёмника')
                 fields = {}
                 for key in call.keywords:
                     if key.arg is None:
@@ -979,7 +979,7 @@ def _read_sketch(tree, name=None, templates=None, registered_files=None):
                 name, = target.value.args
                 sketch.receiver(_value(name, sketch)).sefd = _value(stmt.value, sketch, names)
                 continue
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Для вычисляемого Python используйте подготовку входов в IDE')
+        raise PlannerError('WORLD_PYTHON_EDIT', 'Для вычисляемого Python используйте подготовку входов в IDE')
     if additional is not None:
         local['world'] = sketch
         sketch.additional = inputs['project_inputs'] = _literal(additional, local)
@@ -992,17 +992,17 @@ def read_world_source(text, entity, models, *, partial=False, templates=None, re
     for name in _ROWS.values():
         rows = sketch.definition.get(name, [])
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise PlannerError('WORLD_SOURCE_INVALID', f'Поле {name} должно содержать список объектов')
+            raise PlannerError('WORLD_OBJECT_LIST', f'Поле {name} должно содержать список объектов')
     components = sketch.definition['components']
     if any(not isinstance(row.get('id'), str) or not isinstance(row.get('roles', []), list) for row in components):
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Укажите имя и роли каждого объекта мира')
+        raise PlannerError('WORLD_OBJECT_LIST', 'Укажите имя и роли каждого объекта мира')
     if len({row['id'] for row in components}) != len(components):
         raise PlannerError('WORLD_OBJECT_DUPLICATE', 'Названия объектов мира должны различаться')
     native = {item.name:item.to_dict() for item in sketch.project.get_all().values()}
     if explicit and not partial:
         bound = {entry['input_ref'] for entry in sketch.definition.get('model_bindings',[])}
         if native.keys()!=bound:
-            raise PlannerError('WORLD_SOURCE_INVALID','Свяжите каждую объявленную модель с объектом мира')
+            raise PlannerError('SOURCE_BINDINGS_INVALID','Свяжите каждую объявленную модель с объектом мира')
     changed = {name:value for name,value in native.items() if models.get(name)!=value}
     world = sketch.build().to_dict() if not partial and (explicit or inputs['world_metadata']) else {**entity,'name':sketch.name,'data':sketch.definition}
     result = {'world': world, 'models': changed}

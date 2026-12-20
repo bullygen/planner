@@ -1,6 +1,7 @@
 """Explicit windows do not infer an experiment program or fixed mission duration."""
 
 from planner.domain import EngineProfile, ExperimentIntent, Goals, ObservationGoal, ModelSnapshot, TimeWindow
+from planner.errors import PlannerError
 from planner.plugins.outer.windows import allocate_windows
 import pytest
 
@@ -18,10 +19,15 @@ def test_arbitrary_domain_and_duration_keep_user_window_assignments():
     windows = [{'window_id': key, 'start_s': start, 'end_s': start+2.,
                 'quantum_s': .5, 'goal_ids': [goal]}
                for key, start, goal in [('first', 0., 'read-a'), ('second', 2., 'heat-b')]]
-    allocation = allocate_windows(intent, windows)
-    assert allocation.assignments == {'first': ['read-a'], 'second': ['heat-b']}
+    windows[0]['end_s'] = 1.5
+    allocation = allocate_windows(intent, list(reversed(windows)))
+    assert [w["window_id"] for w in allocation.windows] == ['first', 'second']
+    assert {w['window_id']: w['goal_ids'] for w in allocation.windows} == {'first': ['read-a'], 'second': ['heat-b']}
     assert allocation.summary['full_horizon_s'] == 4.
     assert intent.to_dict() == before
+    windows[0]['goal_ids'] = ['unknown']
+    with pytest.raises(PlannerError, match='1635_WINDOW_ALLOCATION_INVALID'):
+        allocate_windows(intent, windows)
 
 
 @pytest.mark.parametrize('station_count', [1, 2, 3])
@@ -61,5 +67,5 @@ def test_empty_station_window_never_uses_the_spacecraft_default():
         dict(window_id='idle', start_s=0., end_s=intent.snapshot.horizon_s, quantum_s=5., goal_ids=[])]
     from planner.plugins.twin.antenna.antennaarray import AntennaTwin
     plan = WindowScheduler(twin=AntennaTwin()).plan(intent)
-    assert plan.status == 'FEASIBLE' and plan.diagnostics['dynamic_twin']['plugin_id'] == 'antenna'
+    assert plan.status == 'FEASIBLE' and plan.diagnostics['dynamic_twin']['name'] == 'antenna'
     assert not plan.actions and 'session_hierarchy' not in plan.diagnostics

@@ -145,13 +145,13 @@ def main(output, *, intent=None):
     search_method = "greedy" if intent is None else "auto"
     intent = build_calibration_input() if intent is None else intent.clone()
     if not intent.snapshot.config.get("svlbi_calibration"):
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Пример требует каталог и контракты калибраторов", field='calibrators')
+        raise PlannerError("CALIBRATION_CATALOGUE_INVALID", "Пример требует каталог и контракты калибраторов", field='calibrators')
     project = MissionProject(name="svlbi-calibrator-selection")
     project.add_item(intent)
     planner = MissionPlanner(project)
     observer, _ = configured_science(planner.registry, intent.snapshot)
     if observer is not None and intent.snapshot.profile.observation != "visibility":
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Научная ветвь примера требует observation=visibility", field='observation')
+        raise PlannerError("VISIBILITY_OBSERVER_REQUIRED", "Научная ветвь примера требует observation=visibility", field='observation')
     schedule = planner.schedule(intent, solver_method=search_method)
     receipt = {
         "status": schedule.status,

@@ -22,7 +22,7 @@ from planner.runtime.engines.scheduling import selected_scheduler
 from planner.plugins.scheduler.spacecraft.dynamics.events import prepare_target_event, repair_target_event
 
 
-@project_task("add_target_of_opportunity", ('schedulecandidate',), (ScheduleCandidate,),
+@project_task("add_target_of_opportunity", (ScheduleCandidate,), (ScheduleCandidate,),
     publication_types=(PlanEvaluation, OptimizationResult),
     parameters_schema=object_schema({'event': {'type': 'object'}, 'window_s': {'type': 'array'},
         'goal_ids': {'type': ['array', 'null']}, 'pareto': {'type': ['object', 'null']}}, required=('event', 'window_s')))
@@ -55,7 +55,7 @@ def AddTargetOfOpportunity(context, obj, attributes):
     return context.keep(result)
 
 
-@project_task("plan_survey", ('experimentintent', 'schedulecandidate'), (ScheduleCandidate,),
+@project_task("plan_survey", (ExperimentIntent, ScheduleCandidate), (ScheduleCandidate,),
     parameters_schema=object_schema({'restarts': {'type': 'integer'}}, error_code='1338_SURVEY_CONFIG_INVALID'),
     parameter_variants={'ScheduleCandidate': object_schema({'survey_name': {'type': 'string'},
         'restarts': {'type': 'integer'}}, required=('survey_name',), error_code='1338_SURVEY_CONFIG_INVALID')})
@@ -75,12 +75,12 @@ def PlanSurvey(context, obj, attributes):
         raise PlannerError("SURVEY_ENGINE_UNSUPPORTED", "Поиск обзора требует профиля scheduler=gds")
     result = plan_spectral_survey(mission, survey,
         restarts=attributes.get("restarts", 3),
-        twin=context.engine("twin", survey.snapshot),
+        twin=context.planner.registry.resolve("twin", survey.snapshot),
         control=context.planner.control, progress=context.planner.progress)
     return context.keep(result)
 
 
-@project_task("save_survey_block", ('schedulecandidate',), (PlanNode,),
+@project_task("save_survey_block", (ScheduleCandidate,), (PlanNode,),
     parameters_schema=object_schema({'survey_id': {'type': 'string'}, 'start_s': {'type': 'number'},
         'end_s': {'type': 'number'}}, required=('survey_id', 'start_s', 'end_s'), error_code='1338_SURVEY_CONFIG_INVALID'))
 def SaveSurveyBlock(context, obj, attributes):

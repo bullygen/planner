@@ -63,9 +63,9 @@ def _get_item(node, project_name):
     return None
 
 
-def experiment_description(bindings, name, profile=None, graph_metadata=None, dependencies=None):
+def experiment_description(bindings, name, graph_metadata=None, dependencies=None):
     from planner.program_source import program_section
-    program = program_section(name, bindings, region='calculation', profile=profile, graph_metadata=graph_metadata)
+    program = program_section(name, bindings, region='calculation', graph_metadata=graph_metadata)
     desc = {'format_id': FORMAT, 'entrypoint': program['symbol'], 'sections': {'program': program}}
     if dependencies:
         desc['dependencies'] = dependencies
@@ -212,7 +212,7 @@ def project_header(paths, content):
             if name in description.get('dependencies', ()) or name in extra:
                 continue
             if name not in paths:
-                raise PlannerError('WORLD_SOURCE_INVALID', f'Добавьте {name}, указанный в {path}')
+                raise PlannerError('WORLD_DEPENDENCY_MISSING', f'Добавьте {name}, указанный в {path}')
             extra.append(name)
     if extra:
         description.setdefault('dependencies', []).extend(extra)
@@ -223,7 +223,7 @@ def project_header(paths, content):
 def _rename_experiment(mod, fn, description):
     """Edit only the experiment identity and nondefault planner settings."""
     program = description['sections']['program']
-    options = {key: program[key] for key in ('profile', 'graph_metadata') if key in program}
+    options = {'graph_metadata': program['graph_metadata']} if 'graph_metadata' in program else {}
     name = program['graph_name']
     if fn.decorators:
         decorator, = fn.decorators

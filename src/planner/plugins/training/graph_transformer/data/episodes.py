@@ -164,7 +164,7 @@ def build_dataset(planner, teachers, *, max_pairs_per_instance=64):
                     )
                     plan_record = read_json(planner, row['reference'])
                     saved_instance = read_instance(planner, plan_record['instance_ref'])
-                    domain_id = saved_instance['domain_type']
+                    domain_id = saved_instance['intent']['snapshot']['domain']
                     gate.domain(planner, domain_id)
                     if row.get('evaluation_ref'):
                         gate.label(read_json(planner, row['evaluation_ref']), domain_id)

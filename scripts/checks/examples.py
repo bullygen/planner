@@ -29,20 +29,20 @@ def blocks(path):
         scripts = {code: row['name'] for row, code in blocks(GUIDE) if row['kind'] == 'script'}
     matches = list(BLOCK.finditer(text))
     if len(matches) != sum(line.strip() == '```python' for line in text.splitlines()):
-        raise ValueError(f'{relative}: проверьте границы примера Python')
+        raise ValueError(f'2532_DOC_EXAMPLE_FENCE: {relative}: проверьте границы примера Python')
     for match in matches:
         line = text.count('\n', 0, match.start(1))
         code = match[1].removesuffix('\n')
         if not code.strip():
-            raise ValueError(f'{relative}:{line}: пустой пример')
+            raise ValueError(f'2531_DOC_EXAMPLE_EMPTY: {relative}:{line}: пустой пример')
         if path == IDE:
             if code not in scripts:
-                raise ValueError(f'{relative}:{line}: пример IDE отличается от книги')
+                raise ValueError(f'2540_DOC_IDE_SOURCE: {relative}:{line}: пример IDE отличается от книги')
             kind, name = 'script', scripts[code]
         else:
             marker = MARK.search(text[:match.start()].rstrip())
             if not marker:
-                raise ValueError(f'{relative}:{line}: укажите вид и имя проверки example')
+                raise ValueError(f'2534_DOC_EXAMPLE_MARKER: {relative}:{line}: укажите вид и имя проверки example')
             kind, name = marker.groups()
         yield {'file': relative, 'line': line, 'kind': kind, 'name': name,
                'code_sha256': hashlib.sha256(code.encode()).hexdigest()}, code
@@ -57,7 +57,8 @@ def examples(book=None):
         for path in paths:
             if 'sources' not in path.relative_to(ROOT).parts:
                 rows.extend(row for row, _ in blocks(path))
-    assert len({(row['file'], row['name']) for row in rows}) == len(rows)
+    if len({(row['file'], row['name']) for row in rows}) != len(rows):
+        raise ValueError('2648_CHECK_EXAMPLE_DUPLICATE: Use unique example names within each file')
     return rows
 
 
@@ -137,7 +138,7 @@ def main(book):
     plan = work / 'plan.json'
     if args.mode == 'prepare':
         if plan.exists():
-            raise SystemExit('Refusing to replace an example plan')
+            raise SystemExit('2492_CHECK_PLAN_OCCUPIED: Refusing to replace an example plan')
         rows = examples(book)
         work.mkdir(parents=True, exist_ok=True)
         plan.write_text(json.dumps(rows, ensure_ascii=False, indent=2) + '\n')
@@ -169,11 +170,14 @@ def main(book):
     row = rows[args.index]
     receipt = work / f'result-{args.index:03d}.json'
     if receipt.exists():
-        raise SystemExit('Refusing to replace a completed example receipt')
+        raise SystemExit('2496_CHECK_RECEIPT_OCCUPIED: Refusing to replace a completed example receipt')
     import planner
-    assert sys.flags.isolated and Path(planner.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
-    code, = [code for item, code in blocks(ROOT / row['file']) if item == row]
-    assert hashlib.sha256(code.encode()).hexdigest() == row['code_sha256']
+    if not sys.flags.isolated or not Path(planner.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()):
+        raise SystemExit('2484_CHECK_ISOLATION_REQUIRED: Use python -I with the installed planner wheel')
+    # Each row includes the SHA-256 of its Python block.
+    code = next((code for item, code in blocks(ROOT / row['file']) if item == row), None)
+    if code is None:
+        raise SystemExit('2647_CHECK_EXAMPLE_CHANGED: Prepare a new plan for the changed example')
     started = time.monotonic()
     result = {**row, 'package': planner.__file__, 'exit_code': 1, 'scientific_acceptance': False}
     try:

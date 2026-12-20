@@ -231,7 +231,7 @@ def test_msb_task_and_assessment_dispatch_reuse_generic_operations(context):
     result = planner.run_task(parent, task='recover_schedule', **case(parent))
     require_checked(result)
     assert 'recover_schedule' not in planner.describe_operations()
-    assert 'recover_schedule' in planner.registry.describe_tasks()
+    assert 'recover_schedule' in planner.get_catalogue()['public_operations']
     assert project.get_item(result.name).diagnostics['recovery']['outcome'] == 'confirmed'
     plan, laboratory_registry, config = laboratory()
     registry = default_registry()

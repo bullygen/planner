@@ -48,13 +48,13 @@ def main(output, *, intent=None):
     output = Path(output)
     intent = build_interferometry_input(scan_count=6, service_s=1.0) if intent is None else intent.clone()
     if not any((g.kind == "calibration_scan" for g in intent.goals.get_items())):
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Пример требует пачку с калибровкой полной тройки", field='calibration')
+        raise PlannerError("CALIBRATION_REQUIRED", "Пример требует пачку с калибровкой полной тройки", field='calibration')
     project = MissionProject(name="svlbi-service-chain")
     project.add_item(intent)
     planner = MissionPlanner(project)
     observer, _ = configured_science(planner.registry, intent.snapshot)
     if observer is not None and intent.snapshot.profile.observation != "visibility":
-        raise PlannerError("EXAMPLE_ARGUMENTS_INVALID", "Научная ветвь примера требует observation=visibility", field='observation')
+        raise PlannerError("VISIBILITY_OBSERVER_REQUIRED", "Научная ветвь примера требует observation=visibility", field='observation')
     schedule = planner.schedule(intent)
     output.parent.mkdir(parents=True, exist_ok=True)
     receipt = {

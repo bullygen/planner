@@ -364,11 +364,11 @@ def test_nested_soap_hook_retains_actual_native_input_without_raw_telemetry(mani
     original = LaboratoryTwin.simulate_nominal
     def simulate(self, schedule, seed=42):
         value = original(self, schedule, seed)
-        from planner.ports.simulator import SimulationResult, SimulationStatus
-        native = SimulationResult(ok=True, status=SimulationStatus.SUCCESS, run_id='literal-native',
+        from planner.domain import SimulatorResultEnvelope
+        native = SimulatorResultEnvelope(name='literal', simulator='soap', status='SUCCESS', run_id='literal-native',
             release='fixture', commit='b'*40,
-            artifacts={'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)})
-        value.provenance = {'soap_result': native.to_envelope(simulator='soap').to_dict()}
+            native_artifacts={'input': str(input_file), 'provenance': str(metadata), 'telemetry': str(telemetry)})
+        value.provenance = {'soap_result': native.to_dict()}
         if postprocess_error:
             self.last_native_result = native
             raise ValueError('postprocess fixture error')

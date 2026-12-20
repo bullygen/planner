@@ -6,8 +6,10 @@ from planner.plugins.scheduler.spacecraft.dynamics.session_calendar import valid
 
 def test_arbitrary_reservations_on_one_shared_timeline():
     windows = [{'window_id': str(i), 'start_s': i * 2., 'end_s': i * 2. + .5} for i in range(7)]
-    assert validate_reserved_windows({'reserved_windows': windows}, horizon_s=20.) == {'reserved_windows': 7}
-    assert validate_reserved_windows({}) == {'reserved_windows': 0}
+    declarations = list(reversed(windows))
+    assert validate_reserved_windows({'reserved_windows': declarations}, horizon_s=20.) == windows[::-1]
+    assert declarations == windows[::-1]
+    assert validate_reserved_windows({}) == []
 
 
 @pytest.mark.parametrize('windows', [{}, [{'window_id': 'a', 'start_s': True, 'end_s': 2.}],

@@ -51,7 +51,6 @@ from planner.domain import PipelineDefinition
 workflow = PipelineDefinition.from_dict({
     'type': 'PipelineDefinition',
     'name': 'my_graph',
-    'profile': {'type': 'EngineProfile', 'name': 'explicit'},
     'steps': {
         # Устойчивое имя шага не зависит от подписи или положения на холсте.
         'read_input': {'operation': 'inspect', 'obj': '@input', 'get': 'data'},
@@ -70,7 +69,7 @@ workflow = PipelineDefinition.from_dict({
 
 Имя шага задаёт `stable_node_id`. SourceMap хранит диапазоны и SHA-256 текста. Строки начинаются с 1, столбцы Unicode с 0.
 
-Python и SourceMap образуют одну запись CAS. SQL сохраняет ссылку вместе с ревизией и указателем ветви. Копия проекта использует ту же ссылку. Отпечаток вычислений сохраняется. Миграция `0009_sources` оставляет прежние снимки. Для них код строится при чтении.
+Python и SourceMap образуют одну запись CAS. SQL сохраняет ссылку вместе с ревизией и указателем ветви. Копия проекта использует ту же ссылку. Отпечаток вычислений сохраняется.
 
 Очередь закрепляет ссылку и хеш в `RunManifest.provenance.experiment_revision.workflow_source`. Исполнитель запускает только принятую схему.
 

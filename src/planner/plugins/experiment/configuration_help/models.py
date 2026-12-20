@@ -137,7 +137,6 @@ def entries():
         "model_id": ("ModelContract.model_id ровно одного сохранённого checkpoint. Автоматического выбора latest нет.", None),
     })
     rows += section("operation:propose", "request", layer="L2", guide="L5_training/INFERENCE.md", fields={
-        'snapshot': ("Полный сериализованный ExperimentIntent, включая ModelSnapshot, цели, decisions и blocks. При MSB вызове должен совпасть с объектом propose.", None),
         "partial_plan": ("Упорядоченный prefix полных Action. Его действия фиксируются, не повторяются декодером и сохраняются после repair/fallback.", None),
         "current_state": ("Текущие признаки decoder, полученные make_context или заданные явно в его схеме. Не заменяют физический checkpoint/начальные условия intent и обязательную L3 проверку.", None),
         "current_state.schema_version": ("planning-graph-1.2: фиксированный порядок и единицы decoder features.", None),
@@ -164,8 +163,7 @@ def entries():
     })
     rows += section('operation:propose', 'request.search', layer='L2', guide='L5_training/INFERENCE.md', fields=request_search)
     rows += section('operation:propose', 'request', layer='L1', guide='L5_training/INFERENCE.md', fields={
-        'instance': ('Контекст L1: полный intent, явный порядок целей, переменные, настройки и бюджеты. В MSB intent должен совпасть с объектом propose.', None),
-        'instance.intent': ('Полный сериализованный ExperimentIntent с физическими входами, seed и определениями objectives. Используйте intent.to_dict().', None),
+        'instance': ('Для исходной задачи L1 задайте порядок целей, переменные, настройки и бюджеты.', None),
         'instance.goal_order': ('Массив goal IDs в исходном порядке; сохраняет порядок после сортировки ключей JSON.', None),
         'instance.variables': ('Порядок координат decision_vector. Каждый элемент задаёт kind, bounds, type и ссылку на цель/параметр. Learned value поддерживает preferred_start и duration.', None),
         'instance.configuration': ('Настройки L1 selector. Все влияют на контракт отдельного допуска benchmark.', None),
@@ -221,11 +219,9 @@ def entries():
     })
     rows += section("operation:promote_model", "", layer="Обучение L1/L2", guide="L5_training/README.md", fields={
         "state": ("Новое состояние записи модели: VALIDATED/PRODUCTION требуют пройденных критериев и неизменных evidence; REJECTED/RETIRED запрещают дальнейшее применение.", None),
-        "benchmark": ("Имя одного завершённого BenchmarkRun для требуемой роли. Задайте benchmark или benchmarks, не оба поля.", None),
         "benchmarks": ("Список завершённых BenchmarkRun для разных ролей; одна запись на роль. L1 и L2 допускаются независимо.", None),
     })
     rows += section("operation:register_model", "", layer="Обучение L1/L2", guide="L5_training/INFERENCE.md", fields={
-        "benchmark": ("Имя или объект успешной проверки выбранного обучения. В схеме допустима ссылка @comparison. Проверяются веса, учебный набор, условия расчёта и критерии допуска.", None),
-        "benchmarks": ("Альтернатива benchmark: список имён/объектов, не более одного для L1 и одного для L2. Неуспешная проверка любой роли запрещает регистрацию.", None),
+        "benchmarks": ("Список проверок по имени, ссылке @comparison или объекту BenchmarkRun, не более одного для L1 и одного для L2. Неуспешная проверка любой роли запрещает регистрацию.", None),
     })
     return rows

@@ -9,22 +9,6 @@
       "type": "string",
       "minLength": 1
     },
-    "snapshot": {
-      "type": "object",
-      "required": [
-        "type",
-        "name",
-        "snapshot",
-        "goals"
-      ],
-      "properties": {
-        "type": {
-          "const": "ExperimentIntent"
-        },
-        "snapshot": {"type": "object"},
-        "goals": {"type": "object"}
-      }
-    },
     "partial_plan": {
       "type": "array",
       "items": {
@@ -205,7 +189,6 @@
   "required": [
     "schema_version",
     "model_id",
-    "snapshot",
     "partial_plan",
     "current_state",
     "valid_action_mask",

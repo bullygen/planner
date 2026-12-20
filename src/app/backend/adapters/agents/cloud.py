@@ -63,7 +63,7 @@ def cloud_profiles(settings):
             if (not isinstance(names, list) or not 1 <= len(names) <= 8 or
                     any(not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}",name)
                         for name in names) or len(set(names)) != len(names)):
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
             profile = CloudProfile(provider, tuple(names))
             profiles[profile.id] = profile
         return profiles
@@ -83,15 +83,15 @@ class CloudModel:
                 if not response.is_success:
                     raise PlannerError("AGENT_PROVIDER_HTTP", f"Провайдер вернул HTTP {response.status_code}")
                 if response.headers.get("content-encoding","identity").lower() != "identity":
-                    raise ValueError()
+                    raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
                 raw = bytearray()
                 async for chunk in response.aiter_bytes(65536):
                     if len(raw) + len(chunk) > 1024**2:
-                        raise ValueError()
+                        raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
                     raw.extend(chunk)
             value = json.loads(raw)
             if not isinstance(value, dict):
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
             return value
         except PlannerError:
             raise
@@ -119,7 +119,7 @@ class CloudModel:
                 results = messages[-len(self.pending):]
                 if len(results) != len(self.pending) or any(item["role"] != "tool" or item["tool_name"] != fn
                       for item, (_,fn) in zip(results,self.pending,strict=True)):
-                    raise ValueError()
+                    raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
                 self.append_results(results)
             else:
                 self.history = [dict(item) for item in messages if item["role"] != "system"]
@@ -127,7 +127,7 @@ class CloudModel:
             body = self.input(name,system,tools)
             tokens = (await self.request(self.count_path,body)).get("input_tokens")
             if type(tokens) is not int or tokens < 0:
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
             if tokens + output_tokens > context_tokens:
                 raise PlannerError("AGENT_CONTEXT_LIMIT", "Контекст с выбранными инструментами превышает бюджет модели")
             response = await self.request(self.generate_path, body | self.limits(output_tokens))
@@ -136,12 +136,12 @@ class CloudModel:
             text, calls = self.output(response)
             identifiers = [call[0] for call in calls]
             if len(set(identifiers)) != len(identifiers) or any(not isinstance(value,str) or not value for value in identifiers):
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
             self.pending = [(identity,fn) for identity,fn,_ in calls]
             usage = response["usage"]
             counts = {key:usage[key] for key in ("input_tokens","output_tokens")}
             if any(type(value) is not int or value < 0 for value in counts.values()):
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
             return {"role":"assistant","content":text,
                     "tool_calls":[{"function":{"name":fn,"arguments":args}} for _,fn,args in calls]}, counts
         except PlannerError:
@@ -176,7 +176,7 @@ class Responses(CloudModel):
                 for block in item["content"]:
                     parts.append(block["text"] if block["type"]=="output_text" else block["refusal"])
             elif item["type"] != "reasoning":
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
         self.history.extend(response["output"])
         return "\n".join(parts), calls
 
@@ -213,6 +213,6 @@ class Messages(CloudModel):
             elif block["type"] == "text":
                 parts.append(block["text"])
             else:
-                raise ValueError()
+                raise PlannerError("AGENT_PROVIDER_PROTOCOL", "Провайдер вернул неполное сообщение или вызов инструмента")
         self.history.append({"role":"assistant","content":response["content"]})
         return "\n".join(parts), calls

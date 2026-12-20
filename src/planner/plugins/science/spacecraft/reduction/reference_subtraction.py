@@ -50,6 +50,10 @@ def pair_rows(pairs, goals, rows, raw_parameters):
     return parameters, selected, excluded
 
 
+def reference_fields(row):
+    return {'reference_' + key: row[key] for key in ('observation_id', 'goal_id', 'target_id', 'exposure_s', 'usable_intervals_s')}
+
+
 def subtract(pairs, goals, rows, arrays, covariance):
     raw_parameters = {(p['target_id'], p['band']): value
                       for p, value in zip(arrays['parameter_names'], arrays['truth'], strict=True)}
@@ -62,9 +66,7 @@ def subtract(pairs, goals, rows, arrays, covariance):
     selected = []
     for i, j, index in bindings:
         obs, ref = rows[i], rows[j]
-        selected.append({**obs, 'reference_observation_id': ref['observation_id'], 'reference_goal_id': ref['goal_id'],
-            'reference_target_id': ref['target_id'], 'reference_exposure_s': ref['exposure_s'],
-            'reference_usable_intervals_s': ref['usable_intervals_s'], 'parameter_index': index,
+        selected.append({**obs, **reference_fields(ref), 'parameter_index': index,
             'on_thermal_sigma_jy': obs['thermal_sigma_jy'], 'off_thermal_sigma_jy': ref['thermal_sigma_jy'],
             'thermal_sigma_jy': float(np.hypot(obs['thermal_sigma_jy'], ref['thermal_sigma_jy'])),
             'flux_measurement_jy': obs['flux_measurement_jy'] - ref['flux_measurement_jy']})
@@ -76,12 +78,8 @@ def subtract(pairs, goals, rows, arrays, covariance):
     cov = covariance[np.ix_(on, on)] + covariance[np.ix_(off, off)]
     cross = covariance[np.ix_(on, off)]
     cov -= cross + cross.T
-    design = np.zeros((len(selected), len(parameters)))
-    for i, row in enumerate(selected):
-        design[i, row['parameter_index']] = 1.
     raw_data = {'records': rows, 'covariance': arrays['covariance'], 'parameter_names': arrays['parameter_names'],
                 'excluded': arrays['excluded'], 'unknown_parameters': arrays['unknown_parameters']}
     return selected, {**arrays, 'raw_observations': raw_data, 'observable': 'on_minus_off_flux_density',
-        'design': design.tolist(), 'covariance': cov.tolist(), 'measurements': [r['flux_measurement_jy'] for r in selected],
-        'truth': truth, 'parameter_names': parameters, 'parameter_scales': [1.] * len(parameters),
+        'covariance': cov.tolist(), 'truth': truth, 'parameter_names': parameters,
         'excluded': excluded, 'unknown_parameters': [p for p, v in zip(parameters, truth, strict=True) if v is None]}

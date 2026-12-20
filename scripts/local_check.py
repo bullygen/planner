@@ -25,12 +25,12 @@ def check_cgroup():
     """Проверить фактические kernel limits до импорта научных библиотек."""
     line = next((line for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::')), None)
     if line is None:
-        raise RuntimeError('Для локальной проверки требуется cgroup v2')
+        raise RuntimeError('2474_CHECK_CGROUP_REQUIRED: Для локальной проверки требуется cgroup v2')
     root = Path('/sys/fs/cgroup') / line[3:].lstrip('/')
     memory = (root / 'memory.max').read_text().strip()
     swap = (root / 'memory.swap.max').read_text().strip()
     if memory == 'max' or int(memory) > MAX_BYTES or swap != '0':
-        raise RuntimeError('Ядро не подтвердило RAM/swap limits; команда не запущена')
+        raise RuntimeError('2473_CHECK_CGROUP_LIMITS: Ядро не подтвердило RAM/swap limits; команда не запущена')
     return root
 
 
@@ -59,19 +59,19 @@ def main():
     if arguments[:1] == ['--']:
         arguments = arguments[1:]
     if not arguments:
-        print('Пример: python3 scripts/local_check.py -- .venv/bin/python -m pytest -q tests/planner/runtime/test_memory_limits.py')
+        print('2475_CHECK_COMMAND_REQUIRED: Пример: python3 scripts/local_check.py -- .venv/bin/python -m pytest -q tests/planner/runtime/test_memory_limits.py')
         return 2
     if shutil.which('systemd-run') is None:
-        raise RuntimeError('Нет systemd-run; локальная команда не запускается без cgroup')
+        raise RuntimeError('2514_CHECK_SYSTEMD_REQUIRED: Нет systemd-run; локальная команда не запускается без cgroup')
     available = next(int(line.split()[1]) * 1024 for line in Path('/proc/meminfo').read_text().splitlines()
                      if line.startswith('MemAvailable:'))
     if available < 4 * MAX_BYTES:
-        raise RuntimeError('Доступно менее 4 GiB RAM; локальная проверка отложена')
+        raise RuntimeError('2486_CHECK_MEMORY_AVAILABLE: Доступно менее 4 GiB RAM; локальная проверка отложена')
     with open(f'/tmp/aps-local-check-{os.getuid()}.lock', 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise RuntimeError('Другая локальная проверка уже выполняется') from error
+            raise RuntimeError('2471_CHECK_BUSY: Другая локальная проверка уже выполняется') from error
         unit = 'aps-local-check-' + uuid.uuid4().hex
         command = ['systemd-run', '--user', '--wait', '--pipe', '--collect', '--unit=' + unit,
                    '--working-directory=' + str(Path.cwd()), '--property=MemoryAccounting=yes',

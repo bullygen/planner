@@ -55,7 +55,7 @@ def main(worker=None):
             operation, kind, engine_id = 'train', 'training', provider.training_module.name
         project.add_item(intent)
         api = MissionPlanner(project, artifact_store=store, run_directory=Path(temporary) / 'direct')
-        assert api.registry.get(kind, engine_id).spec.plugin_id == engine_id
+        assert api.registry.get(kind, engine_id).spec.name == engine_id
         receipt['factory'] = assert_factory_isolated(api.registry.factories[kind, engine_id], project)
         subject = api.schedule(intent) if args.level in {'L3', 'L4'} else intent
         if args.level == 'L4':

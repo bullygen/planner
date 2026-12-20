@@ -10,16 +10,30 @@ from planner.plugins.twin.antenna.tracking.execution import completed_history_ac
 from planner.errors import PlannerError
 
 
-def observation_progress(execution, records):
-    """Сохранить компактные scan rows для графиков без повторной симуляции.
+def planned_scans(schedule):
+    return [a for a in [*completed_history_actions(schedule.snapshot), *schedule.actions] if a.kind == 'science_scan']
 
-    Неисполненные сканы привязаны к времени плана; это не измеренный момент
-    отказа. Восстановленная история входит ровно один раз, как в speed metrics.
-    """
-    snapshot = execution.schedule.snapshot
-    physical = {a.name:a for a in execution.executed_actions if a.kind == 'science_scan'}
-    planned = [a for a in [*completed_history_actions(snapshot), *execution.schedule.actions] if a.kind == 'science_scan']
-    counts = Counter(row['scan_id'] for row in records)
+
+def scan_activity(execution, records):
+    """Движения и наблюдения учитываются в занятости даже при потере данных."""
+    physical = {a.name: a for a in execution.executed_actions if a.kind == 'science_scan'}
+    busy = [(a.start_s, a.get_end_s()) for a in physical.values()]
+    slew = {}
+    for row in getattr(execution, 'telemetry', ()):
+        key = row.get('action_id')
+        if key in physical and 'slew_duration_s' in row:
+            start, duration = row['slew_start_s'], row['slew_duration_s']
+            slew[key] = max(slew.get(key, 0.), duration)
+            busy.append((start, start + duration))
+    return dict(physical=physical, counts=Counter(r['scan_id'] for r in records), busy=busy, slew=slew)
+
+
+def observation_progress(execution, records):
+    return scan_progress(execution.schedule.snapshot, planned_scans(execution.schedule), **scan_activity(execution, records))
+
+
+def scan_progress(snapshot, planned, *, physical, counts, busy, slew):
+    """Неисполненные сканы привязаны к времени плана, а не измеренному моменту отказа."""
     if len({a.name for a in planned}) != len(planned) or not counts.keys() <= physical.keys():
         raise PlannerError('ANTENNA_PROGRESS_INVALID', 'Нужны уникальные сканы плана и данные только исполненных сканов')
     if not counts.keys() <= {a.name for a in planned}:
@@ -34,18 +48,15 @@ def observation_progress(execution, records):
              'physically_executed':actual is not None}
         rows.append(row)
     rows.sort(key=lambda r:(r['end_s'],r['scan_id']))
-    # Та же мера объединения, что у observation_speed: одновременные сканы
-    # и движения разных станций не умножают время сети.
     events=defaultdict(lambda:[0,0]);events[0.];events[snapshot.horizon_s]
     def interval(a,b,kind):
         a,b=max(0.,a),min(snapshot.horizon_s,b)
         if a<b:events[a][kind]+=1;events[b][kind]-=1
-    for key,action in physical.items():
-        interval(action.start_s,action.get_end_s(),0)
-        if counts[key]:interval(action.start_s,action.get_end_s(),1)
-    for row in getattr(execution,'telemetry',[]):
-        if row.get('action_id') in physical and 'slew_duration_s' in row:
-            interval(row['slew_start_s'],row['slew_start_s']+row['slew_duration_s'],0)
+    for start, end in busy:
+        interval(start, end, 0)
+    for key in counts:
+        action = physical[key]
+        interval(action.start_s, action.get_end_s(), 1)
     busy=science=previous=0.;active=[0,0];time_curve=[]
     for time in sorted(events):
         dt=time-previous;busy+=dt*(active[0]>0);science+=dt*(active[1]>0)

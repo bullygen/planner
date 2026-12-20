@@ -5,7 +5,7 @@ from aps_app.projects.code.managed import generate
 from aps_app.jobs.worker import run_worker
 from fastapi.testclient import TestClient
 
-from planner.domain import EngineProfile, PipelineDefinition
+from planner.domain import PipelineDefinition
 
 
 def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
@@ -23,7 +23,7 @@ def test_code_http_draft_guard_queue_and_immutable_source(tmp_path):
             'entity': {'type': 'DataProduct', 'name': 'input', 'format_id': 'fixture', 'data': {'value': 17}}})
         assert configured.status_code == 200, configured.text
         revision = configured.json()['revision']
-        graph = PipelineDefinition(name='source_graph', profile=EngineProfile(name='explicit'), steps={
+        graph = PipelineDefinition(name='source_graph', steps={
             'read': {'operation': 'inspect', 'obj': '@input', 'get': 'data'}}).to_dict()
         # An empty board must show its calls without loading even a large science project.
         from unittest.mock import patch

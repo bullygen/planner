@@ -5,6 +5,7 @@ This task selects its immutable inputs and records their provenance through MSB.
 It neither simulates the carrier again nor invents an instrument's sensitivity.
 """
 
+from planner.domain import TwinRunResult
 from copy import deepcopy
 
 from planner.domain import SyntheticDataset
@@ -13,7 +14,7 @@ from planner.domain.simulation.science import validate_measurement_model
 from planner.errors import PlannerError
 from planner.plugins.science_channels import execution_view
 from planner.ports.operation import object_schema
-from planner.ports.tasks import ProjectTask
+from planner.ports.tasks import project_task
 from planner.runtime.engines.science import run_science, science_contract
 from planner.domain.content import digest
 
@@ -65,69 +66,70 @@ def instrument_execution(execution, instrument_id, model):
     return result
 
 
-class SynthesizeInstrument(ProjectTask):
-    """Получить измерения выбранного прибора из сохранённого исполнения его носителя."""
-
-    TASK = 'synthesize_instrument'
-    PARAMETERS_SCHEMA = object_schema({
+_PARAMETERS = object_schema({
         'instrument_id': {'type': 'string', 'minLength': 1, 'title': 'ID прибора в физическом входе'},
         'input_ref': {'type': 'string', 'minLength': 1, 'title': 'Вход модели в общем исполнении',
                       'description': 'Для прямого результата одной модели поле не задаётся.'},
         'seed': {'type': 'integer', 'minimum': 0, 'title': 'Seed реализации измерений'},
     }, required=('instrument_id', 'seed'))
-    RESULT_TYPES = (SyntheticDataset,)
 
-    @classmethod
-    def validate_for_model(cls, registry, snapshot, attributes):
-        if not set(cls.PARAMETERS_SCHEMA['required']) <= attributes.keys() <= cls.PARAMETERS_SCHEMA['properties'].keys():
-            raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны instrument_id, seed и необязательный input_ref')
-        if (not isinstance(attributes['instrument_id'], str) or not attributes['instrument_id'].strip()
-                or type(attributes['seed']) is not int or attributes['seed'] < 0):
-            raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны ID прибора и неотрицательный seed')
-        if 'input_ref' in attributes:
-            if not isinstance(attributes['input_ref'], str) or not attributes['input_ref']:
-                raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Нужен ID подготовленного входа')
-            from planner.plugins.experiment.design.programs import model_programs
-            programs = model_programs(snapshot)
-            if attributes['input_ref'] not in programs:
-                raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Выбранный вход не входит в общее исполнение')
-            snapshot = programs[attributes['input_ref']][0].snapshot
-        _, model = measurement_definition(snapshot, attributes['instrument_id'])
-        selected = measurement_scene(snapshot, model)
-        observer = registry.resolve('observation', selected)
-        if observer.spec.capabilities.get('instrument_selection') is not True:
-            raise PlannerError('INSTRUMENT_MODEL_UNSUPPORTED', 'Генератор не объявил поддержку выбора отдельного прибора')
-        science_contract(observer)
-        if model.get('science'):
-            registry.resolve('science', selected)
 
-    @classmethod
-    def validate_parameters(cls, obj, attributes, context):
-        cls.validate_for_model(context.registry, obj.schedule.snapshot, attributes)
+def _validate_model(registry, snapshot, attributes):
+    if not set(_PARAMETERS['required']) <= attributes.keys() <= _PARAMETERS['properties'].keys():
+        raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны instrument_id, seed и необязательный input_ref')
+    if (not isinstance(attributes['instrument_id'], str) or not attributes['instrument_id'].strip()
+            or type(attributes['seed']) is not int or attributes['seed'] < 0):
+        raise PlannerError('INSTRUMENT_INPUT_INVALID', 'Нужны ID прибора и неотрицательный seed')
+    if 'input_ref' in attributes:
+        if not isinstance(attributes['input_ref'], str) or not attributes['input_ref']:
+            raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Нужен ID подготовленного входа')
+        from planner.plugins.experiment.design.programs import model_programs
+        programs = model_programs(snapshot)
+        if attributes['input_ref'] not in programs:
+            raise PlannerError('SYSTEM_SCIENCE_INPUTS', 'Выбранный вход не входит в общее исполнение')
+        snapshot = programs[attributes['input_ref']][0].snapshot
+    _, model = measurement_definition(snapshot, attributes['instrument_id'])
+    selected = measurement_scene(snapshot, model)
+    observer = registry.resolve('observation', selected)
+    if observer.spec.capabilities.get('instrument_selection') is not True:
+        raise PlannerError('INSTRUMENT_MODEL_UNSUPPORTED', 'Генератор не объявил поддержку выбора отдельного прибора')
+    science_contract(observer)
+    if model.get('science'):
+        registry.resolve('science', selected)
 
-    def run_twinrunresult(self, obj, attributes):
-        original = self.planner.materialize(obj)
-        execution = original
-        if 'input_ref' in attributes:
-            from planner.runtime.system_science import iter_system_executions
-            _, execution, _ = next(iter_system_executions(self.planner, original, input_refs=[attributes['input_ref']]))
-        identity = attributes['instrument_id']
-        definition, model = measurement_definition(execution.schedule.snapshot, identity)
-        view = instrument_execution(execution, identity, model)
-        selection = {'instrument_id': identity, 'carrier_id': definition.get('carrier_id'),
-            'definition_hash': digest(definition), 'source_execution_name': original.name, 'input_ref': attributes.get('input_ref')}
-        view.provenance['instrument_selection'] = selection.copy()
-        observer = self.planner.registry.resolve('observation', view.schedule.snapshot)
-        dataset = run_science(observer, 'generate', view, seed=attributes['seed'])
-        # A dataset is one instrument's stream. Preserve the provider's records
-        # and schema instead of adding undeclared fields to arbitrary records.
-        dataset.provenance['instrument_measurement'] = {
-            **selection, 'definition': definition,
-            'source_execution_hash': original.fingerprint(), 'native_execution_hash': execution.fingerprint(),
-            'source_schedule_hash': schedule_hash(execution.schedule), 'common_schedule_hash': schedule_hash(original.schedule),
-            'analysis_schedule_hash': schedule_hash(view.schedule),
-            'observation_implementation': observer.spec.implementation_digest,
-            'executed_action_ids': [action.name for action in view.executed_actions],
-            'seed': attributes['seed'], 'physical_reexecution': False,
-        }
-        return self.keep(dataset)
+
+def _validate_task(obj, attributes, context):
+    _validate_model(context.registry, obj.schedule.snapshot, attributes)
+
+
+@project_task('synthesize_instrument', (TwinRunResult,), (SyntheticDataset,),
+    parameters_schema=_PARAMETERS,
+    validate_for_model=_validate_model,
+    request_validator=_validate_task)
+def SynthesizeInstrument(task, obj, attributes):
+    """Получить измерения выбранного прибора из сохранённого исполнения его носителя."""
+    original = task.planner.materialize(obj)
+    execution = original
+    if 'input_ref' in attributes:
+        from planner.runtime.system_science import iter_system_executions
+        _, execution, _ = next(iter_system_executions(task.planner, original, input_refs=[attributes['input_ref']]))
+    identity = attributes['instrument_id']
+    definition, model = measurement_definition(execution.schedule.snapshot, identity)
+    view = instrument_execution(execution, identity, model)
+    selection = {'instrument_id': identity, 'carrier_id': definition.get('carrier_id'),
+        'definition_hash': digest(definition), 'source_execution_name': original.name, 'input_ref': attributes.get('input_ref')}
+    view.provenance['instrument_selection'] = selection.copy()
+    observer = task.planner.registry.resolve('observation', view.schedule.snapshot)
+    dataset = run_science(observer, 'generate', view, seed=attributes['seed'])
+    # A dataset is one instrument's stream. Preserve the provider's records
+    # and schema instead of adding undeclared fields to arbitrary records.
+    dataset.provenance['instrument_measurement'] = {
+        **selection, 'definition': definition,
+        'source_execution_hash': original.fingerprint(), 'native_execution_hash': execution.fingerprint(),
+        'source_schedule_hash': schedule_hash(execution.schedule), 'common_schedule_hash': schedule_hash(original.schedule),
+        'analysis_schedule_hash': schedule_hash(view.schedule),
+        'observation_implementation': observer.spec.implementation_digest,
+        'executed_action_ids': [action.name for action in view.executed_actions],
+        'seed': attributes['seed'], 'physical_reexecution': False,
+    }
+    return task.keep(dataset)

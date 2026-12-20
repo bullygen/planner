@@ -32,12 +32,12 @@ def editor_files(service, row, edits):
     repo = service.repository(row['project_id'], row['id'])
     head = row['head_commit']
     if not isinstance(edits, dict) or len(edits) > MAX_FILES:
-        raise PlannerError('INPUT_INVALID', 'Передайте открытые Python-файлы рабочей области')
+        raise PlannerError('WORKSPACE_FILE_SELECTION', 'Передайте открытые Python-файлы рабочей области')
     files = repo.files(head)
     desc = read_manifest(files, lambda path: repo.content(head, path))
     declared = project_source.declared_paths(desc) if desc else ['workflow.py']
     if any(path not in declared or not path.endswith('.py') for path in edits):
-        raise PlannerError('INPUT_INVALID', 'Выберите Python-файл, объявленный в этом графе')
+        raise PlannerError('WORKSPACE_FILE_SELECTION', 'Выберите Python-файл, объявленный в этом графе')
     for value in edits.values():
         text_file(value)
     if sum(len(edits[path].encode()) if path in edits else meta['bytes'] for path, meta in files.items()) > MAX_TREE:
@@ -95,7 +95,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
         graph = merge_fields(accepted, graph, board['graph'])
     if not hasattr(parsed, 'manifest'):
         if board.get('worlds') or board.get('inputs'):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'У этого графа нет объявленного файла мира')
+            raise PlannerError('WORLD_MODULE_SELECTION', 'У этого графа нет объявленного файла мира')
         result = managed.patch(parsed.text, graph)
         return changed_sources({'workflow.py':parsed.text}, {'workflow.py':result.text})
     bindings = parsed.bindings
@@ -105,7 +105,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
     overrides = board.get('worlds', {})
     roles = desired.manifest.get('physical_worlds', {})
     if not isinstance(overrides, dict) or set(overrides) - roles.keys():
-        raise PlannerError('WORLD_SOURCE_INVALID', 'Выберите мир или эталон из этой программы')
+        raise PlannerError('WORLD_MODULE_SELECTION', 'Выберите мир или эталон из этой программы')
     prior = dict(parsed.bindings)
     entities = {}
     private = private_worlds(parsed, snapshot) if overrides else {}
@@ -113,7 +113,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
         name = bindings[alias]
         world, models = value['world'], value['models']
         if not isinstance(world, dict) or not isinstance(models, dict):
-            raise PlannerError('WORLD_SOURCE_INVALID', 'Заполните описание мира и его моделей')
+            raise PlannerError('WORLD_DEFINITION_REQUIRED', 'Заполните описание мира и его моделей')
         if name == parsed.bindings[alias]:
             base = snapshot.get_item(name).to_dict()
             def model(key):
@@ -127,7 +127,7 @@ def board_projection(service, row, board, snapshot, base_bindings):
         # Two roles may refer to a common model; conflicting edits are incomplete.
         for key, entity in [(name, world), *models.items()]:
             if key in entities and entities[key] != entity:
-                raise PlannerError('WORLD_SOURCE_INVALID', 'У одной общей модели разные значения')
+                raise PlannerError('WORLD_SHARED_MODEL_CONFLICT', 'У одной общей модели разные значения')
             entities[key] = entity
         prior[alias] = None  # The object changed in the form before an immutable name exists.
     def get(name):
